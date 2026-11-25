@@ -42,7 +42,7 @@
   - Teste primeiro: verificar gaveta inicialmente fechada, acionar o botão ☰ “Abrir menu”, encontrar a navegação e selecionar “Criar conta”; exigir gaveta fechada, URL `/auth/sign-up` e tela entre cabeçalho e rodapé. Repetir a seleção quando já estiver nessa URL para provar que o fechamento não depende de uma mudança de rota. Conferir abertura por teclado, Escape e sincronização de aria-expanded. Os testes falham antes da integração com o Drawer. Conferir visualmente navegação em 390px/1024px e a troca entre 767px/768px.
   - Arquivos previstos: `apps/web/src/app/shared/layout/app-shell/app-shell.{ts,html,css,spec.ts}`, `apps/web/src/app/shared/layout/header/header.{ts,html,css,spec.ts}`, `apps/web/src/app/shared/layout/navigation/navigation.{ts,html,css,spec.ts}`.
 
-- [ ] **Tarefa 3 — Validar o preenchimento do cadastro**
+- [x] **Tarefa 3 — Validar o preenchimento do cadastro**
   - Cobre: CA6 e CA8, no fluxo anterior ao envio.
   - Teste primeiro: preencher campos obrigatórios, e-mail inválido, senha curta e confirmação divergente; verificar mensagens e envio impedido. Corrigir os valores deve liberar o envio. Sair da tela antes de enviar deve produzir zero gravações e zero mensagens. Os testes falham porque a página mínima ainda não contém o formulário e suas validações.
   - Arquivos previstos: `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,css,spec.ts}`.
