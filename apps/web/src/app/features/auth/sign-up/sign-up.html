@@ -1,6 +1,12 @@
 <section class="sign-up-page">
   <h1>Criar conta</h1>
 
+  @if (errorMessage()) {
+    <div id="sign-up-error" class="error-message" role="alert">
+      {{ errorMessage() }}
+    </div>
+  }
+
   <form [formGroup]="form" (ngSubmit)="onSubmit()" class="sign-up-form" novalidate>
     <div class="form-field">
       <label for="firstName">Nome</label>
@@ -101,8 +107,12 @@
       }
     </div>
 
-    <button type="submit" class="submit-button" [disabled]="form.invalid">
-      Criar conta
+    <button type="submit" class="submit-button" [disabled]="form.invalid || isLoading()">
+      @if (isLoading()) {
+        <span>Criando conta...</span>
+      } @else {
+        <span>Criar conta</span>
+      }
     </button>
   </form>
 </section>

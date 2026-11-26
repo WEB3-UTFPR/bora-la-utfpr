@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import {
   AbstractControl,
   FormControl,
@@ -7,6 +7,8 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
+import { AuthService } from '../../../core/auth/auth';
+import { AuthError } from '../../../core/auth/auth.model';
 
 export interface SignUpForm {
   firstName: FormControl<string>;
@@ -35,6 +37,11 @@ export function passwordMatchValidator(
   styleUrl: './sign-up.css',
 })
 export class SignUp {
+  private readonly authService = inject(AuthService);
+
+  readonly isLoading = signal(false);
+  readonly errorMessage = signal<string | null>(null);
+
   readonly form = new FormGroup<SignUpForm>(
     {
       firstName: new FormControl('', {
@@ -66,5 +73,30 @@ export class SignUp {
       this.form.markAllAsTouched();
       return;
     }
+
+    if (this.isLoading()) {
+      return;
+    }
+
+    this.isLoading.set(true);
+    this.errorMessage.set(null);
+
+    const { firstName, lastName, email, password } = this.form.getRawValue();
+
+    this.authService
+      .signUp({ firstName, lastName, email, password })
+      .subscribe({
+        next: () => {
+          this.isLoading.set(false);
+        },
+        error: (error: AuthError) => {
+          this.isLoading.set(false);
+          this.errorMessage.set(
+            error?.message ||
+              'Ocorreu uma falha ao enviar o cadastro. Tente novamente.'
+          );
+          // O formulário NÃO é resetado: campos permanecem preservados (CA13)
+        },
+      });
   }
 }
