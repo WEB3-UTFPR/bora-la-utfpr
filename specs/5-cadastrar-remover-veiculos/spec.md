@@ -1,6 +1,6 @@
 ---
 issue: 5
-status: rascunho
+status: aprovada
 ---
 
 # US04 — Cadastrar e remover veículos
@@ -66,3 +66,4 @@ Se a conexão cair ou o `json-server` (`npm run api`) estiver desligado no momen
 
 | # | Dúvida | Quem responde |
 | --- | --- | --- |
+
