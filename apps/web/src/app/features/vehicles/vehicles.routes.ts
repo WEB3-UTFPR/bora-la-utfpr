@@ -8,6 +8,6 @@ export const vehiclesRoutes: Routes = [
   {
     path: 'new',
     loadComponent: () => import('./vehicles-page').then((m) => m.VehiclesPage),
+    data: { showForm: true },
   },
 ];
-

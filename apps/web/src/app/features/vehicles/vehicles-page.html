@@ -6,7 +6,7 @@
         Gerencie os veículos cadastrados na sua conta ({{ vehicleCount() }}/{{ maxVehicles }}).
       </p>
     </div>
-    <a routerLink="/vehicles/new" class="vehicles-add-link">
+    <a routerLink="/vehicles/new" class="vehicles-add-link" (click)="openForm()">
       <p-button type="button" label="Cadastrar veículo" [disabled]="hasReachedLimit()" />
     </a>
   </header>
@@ -26,11 +26,20 @@
     </div>
   }
 
+  @if (isFormVisible()) {
+    <app-vehicle-form
+      [isSubmitting]="isSubmitting()"
+      [externalError]="formError()"
+      (saveVehicle)="onSaveVehicle($event)"
+      (cancelForm)="onCancelForm()"
+    />
+  }
+
   @if (!hasVehicles()) {
     <section class="vehicles-empty-state" aria-label="Nenhum veículo cadastrado">
       <h2>Você ainda não possui nenhum veículo cadastrado.</h2>
       <p>Cadastre ao menos um veículo primeiro para poder oferecer viagens como motorista.</p>
-      <a routerLink="/vehicles/new" class="vehicles-add-link">
+      <a routerLink="/vehicles/new" class="vehicles-add-link" (click)="openForm()">
         <p-button type="button" label="Cadastrar meu primeiro veículo" />
       </a>
     </section>
@@ -50,4 +59,3 @@
     </ul>
   }
 </section>
-

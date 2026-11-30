@@ -1,0 +1,77 @@
+<section class="vehicle-form-panel" aria-labelledby="vehicle-form-heading">
+  <h2 id="vehicle-form-heading">Cadastrar novo veículo</h2>
+
+  @if (externalError(); as formError) {
+    <div class="vehicle-form-alert" role="alert">
+      <p-message severity="error" [text]="formError" />
+    </div>
+  }
+
+  <form [formGroup]="vehicleForm" (ngSubmit)="onSubmit()" class="vehicle-form" novalidate>
+    <div class="vehicle-form-field">
+      <label for="licensePlate">Placa do veículo</label>
+      <input
+        pInputText
+        id="licensePlate"
+        type="text"
+        formControlName="licensePlate"
+        placeholder="Ex.: ABC1D23 ou ABC-1234"
+        autocomplete="off"
+        (blur)="onFieldBlur()"
+      />
+      @if (licensePlateError(); as plateError) {
+        <small class="vehicle-field-error" role="alert">{{ plateError }}</small>
+      }
+    </div>
+
+    <div class="vehicle-form-field">
+      <label for="color">Cor</label>
+      <input
+        pInputText
+        id="color"
+        type="text"
+        formControlName="color"
+        placeholder="Ex.: Prata"
+        autocomplete="off"
+        (blur)="onFieldBlur()"
+      />
+      @if (colorError(); as colorMessage) {
+        <small class="vehicle-field-error" role="alert">{{ colorMessage }}</small>
+      }
+    </div>
+
+    <div class="vehicle-form-field">
+      <label for="passengerCapacity">Capacidade de passageiros (1 a 6)</label>
+      <input
+        pInputText
+        id="passengerCapacity"
+        type="number"
+        min="1"
+        max="6"
+        step="1"
+        formControlName="passengerCapacity"
+        placeholder="Ex.: 4"
+        (blur)="onFieldBlur()"
+      />
+      @if (passengerCapacityError(); as capacityMessage) {
+        <small class="vehicle-field-error" role="alert">{{ capacityMessage }}</small>
+      }
+    </div>
+
+    <div class="vehicle-form-actions">
+      <p-button
+        type="submit"
+        [label]="isSubmitting() ? 'Aguarde…' : 'Salvar veículo'"
+        [disabled]="isSubmitDisabled()"
+      />
+      <p-button
+        type="button"
+        label="Cancelar"
+        severity="secondary"
+        [disabled]="isSubmitting()"
+        (onClick)="onCancel()"
+      />
+    </div>
+  </form>
+</section>
+
