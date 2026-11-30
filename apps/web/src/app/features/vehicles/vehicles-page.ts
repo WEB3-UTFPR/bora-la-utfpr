@@ -2,7 +2,11 @@ import { computed, Component, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
-import { CreateVehicleInput, VehicleServiceError } from '../../core/vehicles/vehicle.model';
+import {
+  CreateVehicleInput,
+  Vehicle,
+  VehicleServiceError,
+} from '../../core/vehicles/vehicle.model';
 import {
   MAX_VEHICLES_PER_USER,
   SERVER_UNAVAILABLE_MESSAGE,
@@ -74,6 +78,27 @@ export class VehiclesPage {
         this.isSubmitting.set(false);
         const serviceError = err as Partial<VehicleServiceError> | undefined;
         this.formError.set(serviceError?.message ?? SERVER_UNAVAILABLE_MESSAGE);
+      },
+    });
+  }
+
+  protected readonly removingVehicleId = signal<string | null>(null);
+  protected readonly removeError = signal<string | null>(null);
+
+  onRemoveVehicle(vehicle: Vehicle): void {
+    if (this.removingVehicleId() !== null) {
+      return;
+    }
+
+    this.removeError.set(null);
+    this.removingVehicleId.set(vehicle.id);
+
+    this.vehicleService.removeVehicle(vehicle.id).subscribe({
+      next: () => this.removingVehicleId.set(null),
+      error: (err: unknown) => {
+        this.removingVehicleId.set(null);
+        const serviceError = err as Partial<VehicleServiceError> | undefined;
+        this.removeError.set(serviceError?.message ?? SERVER_UNAVAILABLE_MESSAGE);
       },
     });
   }

@@ -268,3 +268,93 @@ describe('VehiclesPage', () => {
     );
   });
 });
+
+describe('VehiclesPage removal', () => {
+  let httpMock: HttpTestingController;
+  const vehicleA: Vehicle = {
+    id: 'vehicle-1',
+    userId: 'user-demo-1',
+    licensePlate: 'ABC1234',
+    color: 'Prata',
+    passengerCapacity: 4,
+  };
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [VehiclesPage],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  async function setup() {
+    const fixture = TestBed.createComponent(VehiclesPage);
+    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([vehicleA]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const button = () =>
+      compiled.querySelector('.vehicle-remove-button button') as HTMLButtonElement;
+    return { fixture, compiled, button };
+  }
+
+  it('should remove a vehicle without future trips and block repeated clicks while in flight (CA5, CA9)', async () => {
+    const { fixture, compiled, button } = await setup();
+
+    button().click();
+    fixture.detectChanges();
+    expect(button().disabled).toBe(true);
+    button().click();
+
+    const tripsReq = httpMock.expectOne('http://localhost:3000/trips?vehicleId=vehicle-1');
+    tripsReq.flush([]);
+    httpMock.expectOne('http://localhost:3000/vehicles/vehicle-1').flush({});
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(compiled.textContent).not.toContain('ABC-1234');
+    expect(compiled.textContent).toContain('0/3');
+  });
+
+  it('should keep the vehicle and show the blocked message when future trips exist (CA6)', async () => {
+    const { fixture, compiled, button } = await setup();
+
+    button().click();
+    httpMock.expectOne('http://localhost:3000/trips?vehicleId=vehicle-1').flush([
+      {
+        id: 't1',
+        vehicleId: 'vehicle-1',
+        departureAt: new Date(Date.now() + 86_400_000).toISOString(),
+        status: 'scheduled',
+      },
+    ]);
+    httpMock.expectNone('http://localhost:3000/vehicles/vehicle-1');
+    fixture.detectChanges();
+
+    expect(compiled.textContent).toContain('ABC-1234');
+    expect(compiled.textContent).toContain(
+      'Não é possível remover este veículo porque ele possui viagens futuras vinculadas. Troque o veículo dessas viagens ou cancele-as primeiro.',
+    );
+    expect(button().disabled).toBe(false);
+  });
+
+  it('should keep the vehicle, stop loading and show server unavailable on network failure (CA9)', async () => {
+    const { fixture, compiled, button } = await setup();
+
+    button().click();
+    httpMock
+      .expectOne('http://localhost:3000/trips?vehicleId=vehicle-1')
+      .error(new ProgressEvent('error'));
+    fixture.detectChanges();
+
+    expect(compiled.textContent).toContain('ABC-1234');
+    expect(compiled.textContent).toContain(
+      'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',
+    );
+    expect(button().disabled).toBe(false);
+  });
+});

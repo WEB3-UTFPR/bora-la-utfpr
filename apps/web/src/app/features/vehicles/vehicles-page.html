@@ -17,6 +17,12 @@
     </div>
   }
 
+  @if (removeError(); as removalMessage) {
+    <div class="vehicles-alert" role="alert">
+      <p-message severity="error" [text]="removalMessage" />
+    </div>
+  }
+
   @if (canOfferTrips()) {
     <div class="vehicles-eligibility" role="status">
       <p-message
@@ -54,6 +60,15 @@
               {{ vehicle.passengerCapacity === 1 ? 'passageiro' : 'passageiros' }}
             </span>
           </div>
+          <p-button
+            type="button"
+            class="vehicle-remove-button"
+            label="Remover"
+            severity="danger"
+            [disabled]="removingVehicleId() !== null"
+            [loading]="removingVehicleId() === vehicle.id"
+            (onClick)="onRemoveVehicle(vehicle)"
+          />
         </li>
       }
     </ul>

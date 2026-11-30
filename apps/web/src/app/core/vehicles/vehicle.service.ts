@@ -12,13 +12,15 @@ import {
   tap,
   throwError,
 } from 'rxjs';
-import { CreateVehicleInput, Vehicle, VehicleServiceError } from './vehicle.model';
+import { CreateVehicleInput, TripSummary, Vehicle, VehicleServiceError } from './vehicle.model';
 
 export const ACTIVE_DEMO_USER_ID = 'user-demo-1';
 export const MAX_VEHICLES_PER_USER = 3;
 export const VEHICLE_LIMIT_REACHED_MESSAGE =
   'Você já atingiu o limite máximo de 3 veículos cadastrados.';
 export const DUPLICATE_LICENSE_PLATE_MESSAGE = 'Esta placa já está cadastrada nos seus veículos.';
+export const VEHICLE_HAS_FUTURE_TRIPS_MESSAGE =
+  'Não é possível remover este veículo porque ele possui viagens futuras vinculadas. Troque o veículo dessas viagens ou cancele-as primeiro.';
 export const SERVER_UNAVAILABLE_MESSAGE =
   'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.';
 
@@ -143,5 +145,44 @@ export class VehicleService {
         return throwError(() => networkError);
       }),
     );
+  }
+
+  removeVehicle(vehicleId: string): Observable<void> {
+    const networkError: VehicleServiceError = {
+      code: 'NETWORK_ERROR',
+      message: SERVER_UNAVAILABLE_MESSAGE,
+    };
+    const blockedError: VehicleServiceError = {
+      code: 'VEHICLE_HAS_ACTIVE_FUTURE_TRIPS',
+      message: VEHICLE_HAS_FUTURE_TRIPS_MESSAGE,
+    };
+
+    return this.http
+      .get<TripSummary[]>(`${this.apiBaseUrl}/trips?vehicleId=${encodeURIComponent(vehicleId)}`)
+      .pipe(
+        catchError(() => throwError(() => networkError)),
+        switchMap((trips) => {
+          const now = Date.now();
+          const hasActiveFutureTrip = trips.some(
+            (trip) =>
+              trip.vehicleId === vehicleId &&
+              trip.status !== 'cancelled' &&
+              trip.status !== 'completed' &&
+              new Date(trip.departureAt).getTime() > now,
+          );
+          if (hasActiveFutureTrip) {
+            return throwError(() => blockedError);
+          }
+          return this.http
+            .delete<unknown>(`${this.apiBaseUrl}/vehicles/${encodeURIComponent(vehicleId)}`)
+            .pipe(catchError(() => throwError(() => networkError)));
+        }),
+        tap(() => {
+          this.loadedVehiclesState.update((vehicles) =>
+            vehicles.filter((vehicle) => vehicle.id !== vehicleId),
+          );
+        }),
+        map(() => undefined),
+      );
   }
 }
