@@ -1,0 +1,36 @@
+<aside class="demo-mailbox" aria-label="Caixa de entrada simulada">
+  <h2>Caixa de entrada simulada (demonstração)</h2>
+  <p class="demo-notice">Ambiente de demonstração: Nenhum e-mail real foi enviado.</p>
+
+  <label class="failure-toggle">
+    <input
+      type="checkbox"
+      [checked]="simulateDeliveryFailure()"
+      (change)="onToggleFailure($event)"
+    />
+    <span>Simular falha no envio de e-mail</span>
+  </label>
+
+  @if (lastDeliveryStatus() === 'delivered' && currentAccount()?.lastMessage; as message) {
+    <div class="delivery-success" data-testid="delivery-success" role="status">
+      <p class="status-title">Envio simulado concluído.</p>
+      <p><strong>Destinatário:</strong> {{ message.recipient }}</p>
+      <p>
+        <a
+          class="confirm-link"
+          [routerLink]="['/auth/confirm-email']"
+          [queryParams]="{ token: extractToken(message.link) }"
+        >
+          Confirmar e-mail
+        </a>
+      </p>
+    </div>
+  } @else if (lastDeliveryStatus() === 'failed' && currentAccount()) {
+    <div class="delivery-failure" data-testid="delivery-failure" role="alert">
+      <p class="status-title">Falha no envio simulado do e-mail de confirmação.</p>
+      <p>Sua conta foi criada e permanece pendente de confirmação.</p>
+    </div>
+  } @else {
+    <p class="empty-state">Nenhuma mensagem simulada enviada até o momento.</p>
+  }
+</aside>

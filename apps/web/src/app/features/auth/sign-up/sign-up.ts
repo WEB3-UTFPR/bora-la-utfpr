@@ -9,6 +9,7 @@ import {
 } from '@angular/forms';
 import { AuthService } from '../../../core/auth/auth';
 import { AuthError } from '../../../core/auth/auth.model';
+import { DemoMailbox } from '../components/demo-mailbox/demo-mailbox';
 
 export interface SignUpForm {
   firstName: FormControl<string>;
@@ -18,9 +19,7 @@ export interface SignUpForm {
   confirmPassword: FormControl<string>;
 }
 
-export function passwordMatchValidator(
-  control: AbstractControl
-): ValidationErrors | null {
+export function passwordMatchValidator(control: AbstractControl): ValidationErrors | null {
   const password = control.get('password')?.value;
   const confirmPassword = control.get('confirmPassword')?.value;
 
@@ -32,7 +31,7 @@ export function passwordMatchValidator(
 
 @Component({
   selector: 'app-sign-up',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, DemoMailbox],
   templateUrl: './sign-up.html',
   styleUrl: './sign-up.css',
 })
@@ -65,7 +64,7 @@ export class SignUp {
         validators: [Validators.required],
       }),
     },
-    { validators: [passwordMatchValidator] }
+    { validators: [passwordMatchValidator] },
   );
 
   onSubmit(): void {
@@ -83,20 +82,17 @@ export class SignUp {
 
     const { firstName, lastName, email, password } = this.form.getRawValue();
 
-    this.authService
-      .signUp({ firstName, lastName, email, password })
-      .subscribe({
-        next: () => {
-          this.isLoading.set(false);
-        },
-        error: (error: AuthError) => {
-          this.isLoading.set(false);
-          this.errorMessage.set(
-            error?.message ||
-              'Ocorreu uma falha ao enviar o cadastro. Tente novamente.'
-          );
-          // O formulário NÃO é resetado: campos permanecem preservados (CA13)
-        },
-      });
+    this.authService.signUp({ firstName, lastName, email, password }).subscribe({
+      next: () => {
+        this.isLoading.set(false);
+      },
+      error: (error: AuthError) => {
+        this.isLoading.set(false);
+        this.errorMessage.set(
+          error?.message || 'Ocorreu uma falha ao enviar o cadastro. Tente novamente.',
+        );
+        // O formulário NÃO é resetado: campos permanecem preservados (CA13)
+      },
+    });
   }
 }

@@ -47,12 +47,12 @@
   - Teste primeiro: preencher campos obrigatórios, e-mail inválido, senha curta e confirmação divergente; verificar mensagens e envio impedido. Corrigir os valores deve liberar o envio. Sair da tela antes de enviar deve produzir zero gravações e zero mensagens. Os testes falham porque a página mínima ainda não contém o formulário e suas validações.
   - Arquivos previstos: `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,css,spec.ts}`.
 
-- [ ] **Tarefa 4 — Enviar o cadastro sem perder o preenchimento**
+- [x] **Tarefa 4 — Enviar o cadastro sem perder o preenchimento**
   - Cobre: CA1 e CA13, no ciclo de uma tentativa de envio com a página aberta.
   - Teste primeiro: enviar dados válidos e verificar perfil e identidade simulada pendente, papel inicial de passageiro e aceite de e-mail não institucional. Verificar que senha e confirmação não integram as gravações. Durante o envio, cliques adicionais não podem disparar outra tentativa. Se a rede impedir o envio, os campos devem permanecer preenchidos e uma nova tentativa deve ser possível após o aviso. Os testes falham antes da operação de cadastro e do controle de carregamento. A retomada de uma gravação com resposta desconhecida será tratada na Tarefa 10.
   - Arquivos previstos: `db.json`, `apps/web/src/app/core/auth/auth.{ts,spec.ts}`, `apps/web/src/app/core/auth/auth.model.ts`, `apps/web/src/app/core/auth/mock-auth-data.{ts,spec.ts}`, `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,spec.ts}`.
 
-- [ ] **Tarefa 5 — Demonstrar o resultado do envio de e-mail**
+- [x] **Tarefa 5 — Demonstrar o resultado do envio de e-mail**
   - Cobre: CA2 e CA11 para o primeiro envio da mensagem.
   - Teste primeiro: após o cadastro, verificar destinatário, link navegável e aviso de envio simulado. Provocar falha de envio no painel de demonstração e verificar que a conta permanece pendente com mensagem de falha distinta do sucesso. Os testes falham antes da mensagem simulada e de seu resultado. A recuperação por reenvio, que completa CA11, fica na Tarefa 8.
   - Arquivos previstos: `apps/web/src/app/core/auth/mock-auth-data.{ts,spec.ts}`, `apps/web/src/app/core/auth/auth.{ts,spec.ts}`, `apps/web/src/app/features/auth/components/demo-mailbox/demo-mailbox.{ts,html,css,spec.ts}`, `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,spec.ts}`.

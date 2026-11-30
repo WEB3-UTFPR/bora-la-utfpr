@@ -1,25 +1,49 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { signal } from '@angular/core';
 import { of, Subject, throwError } from 'rxjs';
 import { SignUp } from './sign-up';
 import { AuthService } from '../../../core/auth/auth';
-import { AuthError, SignUpResult } from '../../../core/auth/auth.model';
+import {
+  AuthError,
+  MockAuthAccount,
+  SignUpDeliveryStatus,
+  SignUpResult,
+} from '../../../core/auth/auth.model';
 
-describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
+describe('SignUp (Tarefa 3, 4 & 5 — Cadastro, Envio e Demonstração de E-mail)', () => {
   let fixture: ComponentFixture<SignUp>;
   let component: SignUp;
   let element: HTMLElement;
+  let currentAccountSignal: ReturnType<typeof signal<MockAuthAccount | null>>;
+  let lastDeliveryStatusSignal: ReturnType<typeof signal<SignUpDeliveryStatus | null>>;
+  let simulateDeliveryFailureSignal: ReturnType<typeof signal<boolean>>;
   let authServiceMock: {
     signUp: ReturnType<typeof vi.fn>;
+    currentAccount: ReturnType<typeof signal<MockAuthAccount | null>>;
+    lastDeliveryStatus: ReturnType<typeof signal<SignUpDeliveryStatus | null>>;
+    simulateDeliveryFailure: ReturnType<typeof signal<boolean>>;
+    setSimulateDeliveryFailure: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
+    currentAccountSignal = signal<MockAuthAccount | null>(null);
+    lastDeliveryStatusSignal = signal<SignUpDeliveryStatus | null>(null);
+    simulateDeliveryFailureSignal = signal<boolean>(false);
+
     authServiceMock = {
       signUp: vi.fn(),
+      currentAccount: currentAccountSignal,
+      lastDeliveryStatus: lastDeliveryStatusSignal,
+      simulateDeliveryFailure: simulateDeliveryFailureSignal,
+      setSimulateDeliveryFailure: vi.fn((value: boolean) => {
+        simulateDeliveryFailureSignal.set(value);
+      }),
     };
 
     await TestBed.configureTestingModule({
       imports: [SignUp],
-      providers: [{ provide: AuthService, useValue: authServiceMock }],
+      providers: [provideRouter([]), { provide: AuthService, useValue: authServiceMock }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(SignUp);
@@ -38,16 +62,13 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
     it('should initialize form as invalid and submit button disabled', () => {
       expect(component.form.valid).toBe(false);
 
-      const submitButton = element.querySelector<HTMLButtonElement>(
-        'button[type="submit"]'
-      );
+      const submitButton = element.querySelector<HTMLButtonElement>('button[type="submit"]');
       expect(submitButton).toBeTruthy();
       expect(submitButton?.disabled).toBe(true);
     });
 
     it('should validate required fields when empty', () => {
-      const { firstName, lastName, email, password, confirmPassword } =
-        component.form.controls;
+      const { firstName, lastName, email, password, confirmPassword } = component.form.controls;
 
       expect(firstName.hasError('required')).toBe(true);
       expect(lastName.hasError('required')).toBe(true);
@@ -74,9 +95,7 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
 
       expect(emailControl.hasError('email')).toBe(true);
       const errorMsg = element.querySelector('#email-error');
-      expect(errorMsg?.textContent?.trim()).toContain(
-        'Informe um e-mail válido.'
-      );
+      expect(errorMsg?.textContent?.trim()).toContain('Informe um e-mail válido.');
     });
 
     it('should reject password with less than 8 characters and show message', () => {
@@ -88,9 +107,7 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
 
       expect(passwordControl.hasError('minlength')).toBe(true);
       const errorMsg = element.querySelector('#password-error');
-      expect(errorMsg?.textContent?.trim()).toContain(
-        'A senha deve ter no mínimo 8 caracteres.'
-      );
+      expect(errorMsg?.textContent?.trim()).toContain('A senha deve ter no mínimo 8 caracteres.');
     });
 
     it('should accept 8+ characters password with letters, numbers and symbols without extra rules', () => {
@@ -123,9 +140,7 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
       fixture.detectChanges();
 
       expect(component.form.valid).toBe(true);
-      const submitButton = element.querySelector<HTMLButtonElement>(
-        'button[type="submit"]'
-      );
+      const submitButton = element.querySelector<HTMLButtonElement>('button[type="submit"]');
       expect(submitButton?.disabled).toBe(false);
     });
 
@@ -210,9 +225,7 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
       const subject = new Subject<SignUpResult>();
       authServiceMock.signUp.mockReturnValue(subject.asObservable());
 
-      const submitButton = element.querySelector<HTMLButtonElement>(
-        'button[type="submit"]'
-      );
+      const submitButton = element.querySelector<HTMLButtonElement>('button[type="submit"]');
 
       // Trigger first submission
       component.onSubmit();
@@ -260,14 +273,10 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
       const errorAlert = element.querySelector('#sign-up-error');
       expect(errorAlert).toBeTruthy();
       expect(errorAlert?.getAttribute('role')).toBe('alert');
-      expect(errorAlert?.textContent?.trim()).toContain(
-        'Falha de conexão com o servidor.'
-      );
+      expect(errorAlert?.textContent?.trim()).toContain('Falha de conexão com o servidor.');
 
       // Button should be re-enabled for another attempt
-      const submitButton = element.querySelector<HTMLButtonElement>(
-        'button[type="submit"]'
-      );
+      const submitButton = element.querySelector<HTMLButtonElement>('button[type="submit"]');
       expect(submitButton?.disabled).toBe(false);
 
       // Retry submission with success
@@ -278,6 +287,116 @@ describe('SignUp (Tarefa 3 & 4 — Cadastro e Envio)', () => {
       expect(authServiceMock.signUp).toHaveBeenCalledTimes(2);
       expect(component.errorMessage()).toBeNull();
       expect(element.querySelector('#sign-up-error')).toBeNull();
+    });
+  });
+
+  describe('CA2 & CA11 — Tarefa 5: Resultado do envio simulado na demonstração', () => {
+    const validFormData = {
+      firstName: 'Lucas',
+      lastName: 'Menezes',
+      email: 'lucas.menezes@provedor-publico.com',
+      password: 'senhaForte123',
+      confirmPassword: 'senhaForte123',
+    };
+
+    beforeEach(() => {
+      component.form.setValue(validFormData);
+      fixture.detectChanges();
+    });
+
+    it('should show simulated email with recipient, navigable link and notice after sign-up (CA2)', () => {
+      const account: MockAuthAccount = {
+        id: 'a-1',
+        email: 'lucas.menezes@provedor-publico.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [
+          {
+            token: 'tok-99',
+            issuedAt: '2026-11-27T12:00:00.000Z',
+            expiresAt: '2026-11-28T12:00:00.000Z',
+            status: 'active',
+          },
+        ],
+        lastMessage: {
+          recipient: 'lucas.menezes@provedor-publico.com',
+          link: '/auth/confirm-email?token=tok-99',
+          sentAt: '2026-11-27T12:00:00.000Z',
+        },
+        registrationId: 'r-1',
+      };
+
+      authServiceMock.signUp.mockImplementation(() => {
+        currentAccountSignal.set(account);
+        lastDeliveryStatusSignal.set('delivered');
+        return of({
+          user: {
+            id: 'u-1',
+            firstName: 'Lucas',
+            lastName: 'Menezes',
+            authUserId: 'a-1',
+            recoveryStreak: 0,
+            infractionCount: 0,
+            blockCount: 0,
+          },
+          authAccount: account,
+          deliveryStatus: 'delivered',
+        });
+      });
+
+      component.onSubmit();
+      fixture.detectChanges();
+
+      const successPanel = element.querySelector('[data-testid="delivery-success"]');
+      expect(successPanel).toBeTruthy();
+      expect(successPanel?.textContent).toContain('lucas.menezes@provedor-publico.com');
+      expect(element.textContent).toContain('Nenhum e-mail real foi enviado');
+      const link = successPanel?.querySelector<HTMLAnchorElement>('a');
+      expect(link?.getAttribute('href')).toBe('/auth/confirm-email?token=tok-99');
+    });
+
+    it('should keep account pending with distinct failure message when delivery failure is provoked (CA11)', () => {
+      const pendingAccount: MockAuthAccount = {
+        id: 'a-2',
+        email: 'lucas.menezes@provedor-publico.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'r-2',
+      };
+
+      const failureCheckbox = element.querySelector<HTMLInputElement>(
+        'app-demo-mailbox input[type="checkbox"]',
+      );
+      expect(failureCheckbox).toBeTruthy();
+      failureCheckbox?.click();
+      fixture.detectChanges();
+
+      authServiceMock.signUp.mockImplementation(() => {
+        currentAccountSignal.set(pendingAccount);
+        lastDeliveryStatusSignal.set('failed');
+        return of({
+          user: {
+            id: 'u-2',
+            firstName: 'Lucas',
+            lastName: 'Menezes',
+            authUserId: 'a-2',
+            recoveryStreak: 0,
+            infractionCount: 0,
+            blockCount: 0,
+          },
+          authAccount: pendingAccount,
+          deliveryStatus: 'failed',
+        });
+      });
+
+      component.onSubmit();
+      fixture.detectChanges();
+
+      const failurePanel = element.querySelector('[data-testid="delivery-failure"]');
+      expect(failurePanel).toBeTruthy();
+      expect(element.querySelector('[data-testid="delivery-success"]')).toBeNull();
+      expect(failurePanel?.textContent).toContain('pendente');
+      expect(failurePanel?.querySelector('a')).toBeNull();
     });
   });
 });

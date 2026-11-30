@@ -17,7 +17,10 @@
         placeholder="Digite seu nome"
         aria-describedby="firstName-error"
       />
-      @if (form.controls.firstName.invalid && (form.controls.firstName.touched || form.controls.firstName.dirty)) {
+      @if (
+        form.controls.firstName.invalid &&
+        (form.controls.firstName.touched || form.controls.firstName.dirty)
+      ) {
         <span id="firstName-error" class="error-message" role="alert">
           @if (form.controls.firstName.hasError('required')) {
             O nome é obrigatório.
@@ -35,7 +38,10 @@
         placeholder="Digite seu sobrenome"
         aria-describedby="lastName-error"
       />
-      @if (form.controls.lastName.invalid && (form.controls.lastName.touched || form.controls.lastName.dirty)) {
+      @if (
+        form.controls.lastName.invalid &&
+        (form.controls.lastName.touched || form.controls.lastName.dirty)
+      ) {
         <span id="lastName-error" class="error-message" role="alert">
           @if (form.controls.lastName.hasError('required')) {
             O sobrenome é obrigatório.
@@ -53,7 +59,9 @@
         placeholder="seu.email@exemplo.com"
         aria-describedby="email-error"
       />
-      @if (form.controls.email.invalid && (form.controls.email.touched || form.controls.email.dirty)) {
+      @if (
+        form.controls.email.invalid && (form.controls.email.touched || form.controls.email.dirty)
+      ) {
         <span id="email-error" class="error-message" role="alert">
           @if (form.controls.email.hasError('required')) {
             O e-mail é obrigatório.
@@ -73,7 +81,10 @@
         placeholder="Mínimo de 8 caracteres"
         aria-describedby="password-error"
       />
-      @if (form.controls.password.invalid && (form.controls.password.touched || form.controls.password.dirty)) {
+      @if (
+        form.controls.password.invalid &&
+        (form.controls.password.touched || form.controls.password.dirty)
+      ) {
         <span id="password-error" class="error-message" role="alert">
           @if (form.controls.password.hasError('required')) {
             A senha é obrigatória.
@@ -115,4 +126,6 @@
       }
     </button>
   </form>
+
+  <app-demo-mailbox />
 </section>

@@ -9,19 +9,18 @@ describe('AuthService', () => {
   let mockAuthData: {
     createAccount: ReturnType<typeof vi.fn>;
     createUser: ReturnType<typeof vi.fn>;
+    sendConfirmationMessage: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
     mockAuthData = {
       createAccount: vi.fn(),
       createUser: vi.fn(),
+      sendConfirmationMessage: vi.fn(),
     };
 
     TestBed.configureTestingModule({
-      providers: [
-        AuthService,
-        { provide: MockAuthData, useValue: mockAuthData },
-      ],
+      providers: [AuthService, { provide: MockAuthData, useValue: mockAuthData }],
     });
 
     service = TestBed.inject(AuthService);
@@ -55,8 +54,26 @@ describe('AuthService', () => {
         blockCount: 0,
       };
 
+      const updatedAccount: MockAuthAccount = {
+        ...mockAccount,
+        confirmationLinks: [
+          {
+            token: 'tok-1',
+            issuedAt: '2026-11-27T12:00:00.000Z',
+            expiresAt: '2026-11-28T12:00:00.000Z',
+            status: 'active',
+          },
+        ],
+        lastMessage: {
+          recipient: 'ana.paula@provedor-publico.com',
+          link: '/auth/confirm-email?token=tok-1',
+          sentAt: '2026-11-27T12:00:00.000Z',
+        },
+      };
+
       mockAuthData.createAccount.mockReturnValue(of(mockAccount));
       mockAuthData.createUser.mockReturnValue(of(mockUser));
+      mockAuthData.sendConfirmationMessage.mockReturnValue(of(updatedAccount));
 
       let result: SignUpResult | undefined;
       service.signUp(payload).subscribe((res) => {
@@ -71,12 +88,63 @@ describe('AuthService', () => {
         lastName: 'Paula',
         authUserId: 'account-1',
       });
+      expect(mockAuthData.sendConfirmationMessage).toHaveBeenCalledWith(mockAccount);
 
       expect(result).toBeDefined();
       expect(result?.user).toEqual(mockUser);
-      expect(result?.authAccount).toEqual(mockAccount);
+      expect(result?.authAccount).toEqual(updatedAccount);
+      expect(result?.deliveryStatus).toBe('delivered');
       expect(service.currentUser()).toEqual(mockUser);
+      expect(service.currentAccount()).toEqual(updatedAccount);
+      expect(service.lastDeliveryStatus()).toBe('delivered');
+      expect(service.isEmailConfirmed()).toBe(false);
+    });
+  });
+
+  describe('CA11 — Falha no primeiro envio simulado', () => {
+    it('should keep account pending and return failed deliveryStatus when simulated failure is enabled', () => {
+      const payload: SignUpPayload = {
+        firstName: 'Ana',
+        lastName: 'Paula',
+        email: 'ana@exemplo.com',
+        password: 'senhaSegura123',
+      };
+
+      const mockAccount: MockAuthAccount = {
+        id: 'account-2',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-2',
+      };
+
+      const mockUser: User = {
+        id: 'user-2',
+        firstName: 'Ana',
+        lastName: 'Paula',
+        authUserId: 'account-2',
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+
+      mockAuthData.createAccount.mockReturnValue(of(mockAccount));
+      mockAuthData.createUser.mockReturnValue(of(mockUser));
+
+      service.setSimulateDeliveryFailure(true);
+
+      let result: SignUpResult | undefined;
+      service.signUp(payload).subscribe((res) => {
+        result = res;
+      });
+
+      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
+      expect(result?.deliveryStatus).toBe('failed');
+      expect(result?.authAccount.emailConfirmedAt).toBeNull();
+      expect(result?.authAccount.lastMessage).toBeNull();
       expect(service.currentAccount()).toEqual(mockAccount);
+      expect(service.lastDeliveryStatus()).toBe('failed');
       expect(service.isEmailConfirmed()).toBe(false);
     });
   });
@@ -90,9 +158,7 @@ describe('AuthService', () => {
         password: 'senhaSegura123',
       };
 
-      mockAuthData.createAccount.mockReturnValue(
-        throwError(() => new Error('Failed to fetch'))
-      );
+      mockAuthData.createAccount.mockReturnValue(throwError(() => new Error('Failed to fetch')));
 
       let caughtError: AuthError | undefined;
       service.signUp(payload).subscribe({
@@ -106,9 +172,7 @@ describe('AuthService', () => {
 
       expect(caughtError).toBeDefined();
       expect(caughtError?.code).toBe('NETWORK_ERROR');
-      expect(caughtError?.message).toContain(
-        'Não foi possível concluir o cadastro'
-      );
+      expect(caughtError?.message).toContain('Não foi possível concluir o cadastro');
     });
   });
 });

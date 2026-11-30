@@ -1,16 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import {
-  HttpTestingController,
-  provideHttpClientTesting,
-} from '@angular/common/http/testing';
-import { AUTH_API_URL, MockAuthData } from './mock-auth-data';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AUTH_API_URL, AUTH_CLOCK, AUTH_TOKEN_GENERATOR, MockAuthData } from './mock-auth-data';
 import { MockAuthAccount, User } from './auth.model';
 
 describe('MockAuthData', () => {
   let service: MockAuthData;
   let httpMock: HttpTestingController;
   const baseUrl = 'http://localhost:3000';
+  const fixedNow = new Date('2026-11-27T12:00:00.000Z');
+  const fixedToken = 'token-fixo-123';
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -19,6 +18,8 @@ describe('MockAuthData', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AUTH_API_URL, useValue: baseUrl },
+        { provide: AUTH_CLOCK, useValue: () => fixedNow },
+        { provide: AUTH_TOKEN_GENERATOR, useValue: () => fixedToken },
       ],
     });
 
@@ -34,11 +35,9 @@ describe('MockAuthData', () => {
     it('should POST mockAuthAccounts with normalized email and null emailConfirmedAt', () => {
       let createdAccount: MockAuthAccount | undefined;
 
-      service
-        .createAccount({ email: '  Test.User@Exemplo.com  ' })
-        .subscribe((account) => {
-          createdAccount = account;
-        });
+      service.createAccount({ email: '  Test.User@Exemplo.com  ' }).subscribe((account) => {
+        createdAccount = account;
+      });
 
       const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
       expect(req.request.method).toBe('POST');
@@ -80,6 +79,48 @@ describe('MockAuthData', () => {
       req.flush(req.request.body);
       expect(createdUser?.firstName).toBe('João');
       expect(createdUser?.recoveryStreak).toBe(0);
+    });
+  });
+
+  describe('sendConfirmationMessage', () => {
+    it('should PATCH mockAuthAccounts with active 24h confirmation link and lastMessage', () => {
+      const account: MockAuthAccount = {
+        id: 'acc-1',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-1',
+      };
+
+      let updatedAccount: MockAuthAccount | undefined;
+      service.sendConfirmationMessage(account).subscribe((acc) => {
+        updatedAccount = acc;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-1`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body.confirmationLinks).toEqual([
+        {
+          token: fixedToken,
+          issuedAt: '2026-11-27T12:00:00.000Z',
+          expiresAt: '2026-11-28T12:00:00.000Z',
+          status: 'active',
+        },
+      ]);
+      expect(req.request.body.lastMessage).toEqual({
+        recipient: 'ana@exemplo.com',
+        link: `/auth/confirm-email?token=${fixedToken}`,
+        sentAt: '2026-11-27T12:00:00.000Z',
+      });
+
+      const responseAccount: MockAuthAccount = {
+        ...account,
+        ...req.request.body,
+      };
+      req.flush(responseAccount);
+
+      expect(updatedAccount).toEqual(responseAccount);
     });
   });
 });
