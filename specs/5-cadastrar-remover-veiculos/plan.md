@@ -24,7 +24,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Estruturar camada de dados de veículos, pipe de placa e listagem com estado vazio**
+- [x] **Tarefa 1 — Estruturar camada de dados de veículos, pipe de placa e listagem com estado vazio**
   - Cobre: CA3, CA4.
   - Teste primeiro: verificar em `vehicle.service.spec.ts` que a consulta carrega via `HttpClient` apenas os veículos pertencentes ao usuário ativo (CA3) e deriva o estado de elegibilidade como motorista; verificar em `license-plate.pipe.spec.ts` a formatação de placas antigas e Mercosul; verificar em `vehicles-page.spec.ts` e `app.spec.ts` que, quando o usuário não possui veículos, a tela `/vehicles` exibe a orientação de estado vazio informando a necessidade de cadastrar um veículo primeiro para oferecer viagens (CA4). Os testes falham antes da criação do serviço, do pipe, das rotas e da página.
   - Arquivos previstos: `db.json`, `apps/web/src/styles.css`, `apps/web/src/app/app.ts`, `apps/web/src/app/app.html`, `apps/web/src/app/app.spec.ts`, `apps/web/src/app/app.routes.ts`, `apps/web/src/app/core/vehicles/vehicle.model.ts`, `apps/web/src/app/core/vehicles/vehicle.service.ts`, `apps/web/src/app/core/vehicles/vehicle.service.spec.ts`, `apps/web/src/app/shared/pipes/license-plate.pipe.ts`, `apps/web/src/app/shared/pipes/license-plate.pipe.spec.ts`, `apps/web/src/app/features/vehicles/vehicles.routes.ts`, `apps/web/src/app/features/vehicles/vehicles-page.ts`, `apps/web/src/app/features/vehicles/vehicles-page.html`, `apps/web/src/app/features/vehicles/vehicles-page.spec.ts`.
