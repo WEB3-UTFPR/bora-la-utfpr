@@ -175,4 +175,52 @@ describe('AuthService', () => {
       expect(caughtError?.message).toContain('Não foi possível concluir o cadastro');
     });
   });
+
+  describe('CA3 — Permissões derivadas da confirmação do e-mail', () => {
+    const pendingAccount: MockAuthAccount = {
+      id: 'account-3',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-3',
+    };
+
+    it('should allow trip search but block ride request and offer with confirmation reasons while pending', () => {
+      service.currentAccount.set(pendingAccount);
+
+      const permissions = service.permissions();
+
+      expect(permissions.searchTrips.allowed).toBe(true);
+      expect(permissions.searchTrips.reason).toBeNull();
+      expect(permissions.requestRide.allowed).toBe(false);
+      expect(permissions.requestRide.reason).toContain('Confirme seu e-mail');
+      expect(permissions.requestRide.reason).toContain('solicitar caronas');
+      expect(permissions.offerRide.allowed).toBe(false);
+      expect(permissions.offerRide.reason).toContain('Confirme seu e-mail');
+      expect(permissions.offerRide.reason).toContain('oferecer caronas');
+    });
+
+    it('should derive permissions from confirmation without granting a driver role', () => {
+      service.currentAccount.set(pendingAccount);
+      expect(service.permissions().requestRide.allowed).toBe(false);
+
+      service.currentAccount.set({
+        ...pendingAccount,
+        emailConfirmedAt: '2026-11-30T12:00:00.000Z',
+      });
+
+      expect(service.isEmailConfirmed()).toBe(true);
+      expect(service.permissions()).toEqual({
+        searchTrips: { allowed: true, reason: null },
+        requestRide: { allowed: true, reason: null },
+        offerRide: { allowed: true, reason: null },
+      });
+      expect(Object.keys(service.permissions()).sort()).toEqual([
+        'offerRide',
+        'requestRide',
+        'searchTrips',
+      ]);
+    });
+  });
 });

@@ -11,18 +11,26 @@ import {
   SignUpResult,
 } from '../../../core/auth/auth.model';
 
-describe('SignUp (Tarefa 3, 4 & 5 — Cadastro, Envio e Demonstração de E-mail)', () => {
+interface PermissionMap {
+  searchTrips: { allowed: boolean; reason: string | null };
+  requestRide: { allowed: boolean; reason: string | null };
+  offerRide: { allowed: boolean; reason: string | null };
+}
+
+describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)', () => {
   let fixture: ComponentFixture<SignUp>;
   let component: SignUp;
   let element: HTMLElement;
   let currentAccountSignal: ReturnType<typeof signal<MockAuthAccount | null>>;
   let lastDeliveryStatusSignal: ReturnType<typeof signal<SignUpDeliveryStatus | null>>;
   let simulateDeliveryFailureSignal: ReturnType<typeof signal<boolean>>;
+  let permissionsSignal: ReturnType<typeof signal<PermissionMap>>;
   let authServiceMock: {
     signUp: ReturnType<typeof vi.fn>;
     currentAccount: ReturnType<typeof signal<MockAuthAccount | null>>;
     lastDeliveryStatus: ReturnType<typeof signal<SignUpDeliveryStatus | null>>;
     simulateDeliveryFailure: ReturnType<typeof signal<boolean>>;
+    permissions: ReturnType<typeof signal<PermissionMap>>;
     setSimulateDeliveryFailure: ReturnType<typeof vi.fn>;
   };
 
@@ -30,12 +38,18 @@ describe('SignUp (Tarefa 3, 4 & 5 — Cadastro, Envio e Demonstração de E-mail
     currentAccountSignal = signal<MockAuthAccount | null>(null);
     lastDeliveryStatusSignal = signal<SignUpDeliveryStatus | null>(null);
     simulateDeliveryFailureSignal = signal<boolean>(false);
+    permissionsSignal = signal<PermissionMap>({
+      searchTrips: { allowed: true, reason: null },
+      requestRide: { allowed: false, reason: 'Confirme seu e-mail para solicitar caronas.' },
+      offerRide: { allowed: false, reason: 'Confirme seu e-mail para oferecer caronas.' },
+    });
 
     authServiceMock = {
       signUp: vi.fn(),
       currentAccount: currentAccountSignal,
       lastDeliveryStatus: lastDeliveryStatusSignal,
       simulateDeliveryFailure: simulateDeliveryFailureSignal,
+      permissions: permissionsSignal,
       setSimulateDeliveryFailure: vi.fn((value: boolean) => {
         simulateDeliveryFailureSignal.set(value);
       }),
@@ -397,6 +411,74 @@ describe('SignUp (Tarefa 3, 4 & 5 — Cadastro, Envio e Demonstração de E-mail
       expect(element.querySelector('[data-testid="delivery-success"]')).toBeNull();
       expect(failurePanel?.textContent).toContain('pendente');
       expect(failurePanel?.querySelector('a')).toBeNull();
+    });
+  });
+
+  describe('CA3 — Demonstração das permissões da conta pendente', () => {
+    const validFormData = {
+      firstName: 'Lucas',
+      lastName: 'Menezes',
+      email: 'lucas.menezes@provedor-publico.com',
+      password: 'senhaForte123',
+      confirmPassword: 'senhaForte123',
+    };
+
+    beforeEach(() => {
+      component.form.setValue(validFormData);
+      fixture.detectChanges();
+    });
+
+    it('should show trip search allowed and ride request/offer blocked with explanations after sign-up', () => {
+      const pendingAccount: MockAuthAccount = {
+        id: 'a-3',
+        email: validFormData.email,
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'r-3',
+      };
+
+      authServiceMock.signUp.mockImplementation(() => {
+        currentAccountSignal.set(pendingAccount);
+        permissionsSignal.set({
+          searchTrips: { allowed: true, reason: null },
+          requestRide: {
+            allowed: false,
+            reason: 'Confirme seu e-mail para solicitar caronas.',
+          },
+          offerRide: { allowed: false, reason: 'Confirme seu e-mail para oferecer caronas.' },
+        });
+        return of({
+          user: {
+            id: 'u-3',
+            firstName: validFormData.firstName,
+            lastName: validFormData.lastName,
+            authUserId: pendingAccount.id,
+            recoveryStreak: 0,
+            infractionCount: 0,
+            blockCount: 0,
+          },
+          authAccount: pendingAccount,
+          deliveryStatus: 'delivered',
+        });
+      });
+
+      component.onSubmit();
+      fixture.detectChanges();
+
+      const panel = element.querySelector('[data-testid="account-permissions"]');
+      expect(panel).toBeTruthy();
+      expect(panel?.textContent).toContain('Permissões da conta');
+      expect(panel?.textContent).toContain('Consultar viagens');
+      expect(panel?.textContent).toContain('Permitido');
+      expect(panel?.textContent).toContain('Solicitar carona');
+      expect(panel?.textContent).toContain('Impedido');
+      expect(panel?.textContent).toContain('Confirme seu e-mail para solicitar caronas.');
+      expect(panel?.textContent).toContain('Oferecer carona');
+      expect(panel?.textContent).toContain('Confirme seu e-mail para oferecer caronas.');
+
+      expect(element.querySelector('app-demo-mailbox')).toBeTruthy();
+      expect(element.textContent).toContain('Nenhum e-mail real foi enviado');
     });
   });
 });

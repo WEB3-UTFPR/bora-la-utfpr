@@ -9,6 +9,7 @@ import {
 } from '@angular/forms';
 import { AuthService } from '../../../core/auth/auth';
 import { AuthError } from '../../../core/auth/auth.model';
+import { AccountPermissions } from '../components/account-permissions/account-permissions';
 import { DemoMailbox } from '../components/demo-mailbox/demo-mailbox';
 
 export interface SignUpForm {
@@ -31,7 +32,7 @@ export function passwordMatchValidator(control: AbstractControl): ValidationErro
 
 @Component({
   selector: 'app-sign-up',
-  imports: [ReactiveFormsModule, DemoMailbox],
+  imports: [ReactiveFormsModule, DemoMailbox, AccountPermissions],
   templateUrl: './sign-up.html',
   styleUrl: './sign-up.css',
 })

@@ -57,7 +57,7 @@
   - Teste primeiro: após o cadastro, verificar destinatário, link navegável e aviso de envio simulado. Provocar falha de envio no painel de demonstração e verificar que a conta permanece pendente com mensagem de falha distinta do sucesso. Os testes falham antes da mensagem simulada e de seu resultado. A recuperação por reenvio, que completa CA11, fica na Tarefa 8.
   - Arquivos previstos: `apps/web/src/app/core/auth/mock-auth-data.{ts,spec.ts}`, `apps/web/src/app/core/auth/auth.{ts,spec.ts}`, `apps/web/src/app/features/auth/components/demo-mailbox/demo-mailbox.{ts,html,css,spec.ts}`, `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,spec.ts}`.
 
-- [ ] **Tarefa 6 — Demonstrar as permissões da conta pendente**
+- [x] **Tarefa 6 — Demonstrar as permissões da conta pendente**
   - Cobre: CA3.
   - Teste primeiro: cadastrar uma conta pela página e verificar na demonstração que consultar é permitido, enquanto solicitar e oferecer estão impedidos com explicação. A consulta às permissões no serviço deve produzir o mesmo resultado. O teste falha enquanto não existir o estado derivado nem sua apresentação.
   - Arquivos previstos: `apps/web/src/app/core/auth/auth.{ts,spec.ts}`, `apps/web/src/app/features/auth/components/account-permissions/account-permissions.{ts,html,css,spec.ts}`, `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,spec.ts}`.
