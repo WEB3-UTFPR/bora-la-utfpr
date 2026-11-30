@@ -2,8 +2,12 @@ import { computed, Component, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
-import { CreateVehicleInput } from '../../core/vehicles/vehicle.model';
-import { MAX_VEHICLES_PER_USER, VehicleService } from '../../core/vehicles/vehicle.service';
+import { CreateVehicleInput, VehicleServiceError } from '../../core/vehicles/vehicle.model';
+import {
+  MAX_VEHICLES_PER_USER,
+  SERVER_UNAVAILABLE_MESSAGE,
+  VehicleService,
+} from '../../core/vehicles/vehicle.service';
 import { LicensePlatePipe } from '../../shared/pipes/license-plate.pipe';
 import { VehicleForm } from './vehicle-form/vehicle-form';
 
@@ -49,7 +53,28 @@ export class VehiclesPage {
   }
 
   onSaveVehicle(vehicleInput: CreateVehicleInput): void {
-    // O fluxo de persistência POST /vehicles com limite e tratamento de erro será conectado na Tarefa 3.
+    if (this.isSubmitting()) {
+      return;
+    }
+
+    this.formError.set(null);
     this.pendingVehicleInput.set(vehicleInput);
+    this.isSubmitting.set(true);
+
+    this.vehicleService.createVehicle(vehicleInput).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.pendingVehicleInput.set(null);
+        this.manualFormVisible.set(false);
+        if (this.router.url.endsWith('/new')) {
+          void this.router.navigateByUrl('/vehicles').catch(() => false);
+        }
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        const serviceError = err as Partial<VehicleServiceError> | undefined;
+        this.formError.set(serviceError?.message ?? SERVER_UNAVAILABLE_MESSAGE);
+      },
+    });
   }
 }

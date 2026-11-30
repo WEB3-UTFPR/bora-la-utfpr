@@ -185,5 +185,40 @@ describe('VehicleForm', () => {
     const postRequests = httpMock.match((req) => req.method === 'POST');
     expect(postRequests.length).toBe(0);
   });
-});
 
+  it('should disable submit button when isSubmitting is true and display externalError preserving form values (CA9)', () => {
+    const fixture = TestBed.createComponent(VehicleForm);
+    fixture.detectChanges();
+
+    const form = fixture.componentInstance.vehicleForm;
+    form.controls.licensePlate.setValue('ABC1D23');
+    form.controls.color.setValue('Azul');
+    form.controls.passengerCapacity.setValue('4');
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const submitButton = compiled.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(false);
+
+    fixture.componentRef.setInput('isSubmitting', true);
+    fixture.detectChanges();
+    expect(submitButton.disabled).toBe(true);
+
+    fixture.componentRef.setInput('isSubmitting', false);
+    fixture.componentRef.setInput(
+      'externalError',
+      'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',
+    );
+    fixture.detectChanges();
+
+    expect(submitButton.disabled).toBe(false);
+    expect(compiled.textContent).toContain(
+      'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',
+    );
+    expect(form.getRawValue()).toEqual({
+      licensePlate: 'ABC1D23',
+      color: 'Azul',
+      passengerCapacity: '4',
+    });
+  });
+});

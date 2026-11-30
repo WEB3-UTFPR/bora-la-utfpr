@@ -186,9 +186,9 @@ export class VehicleForm {
 
     const rawValues = this.vehicleForm.getRawValue();
     this.saveVehicle.emit({
-      licensePlate: normalizeLicensePlateInput(rawValues.licensePlate.trim()),
-      color: rawValues.color.trim(),
-      passengerCapacity: Number(rawValues.passengerCapacity.trim()),
+      licensePlate: normalizeLicensePlateInput(String(rawValues.licensePlate ?? '').trim()),
+      color: String(rawValues.color ?? '').trim(),
+      passengerCapacity: Number(String(rawValues.passengerCapacity ?? '').trim()),
     });
   }
 
@@ -203,4 +203,3 @@ export class VehicleForm {
     void this.router.navigateByUrl('/vehicles');
   }
 }
-

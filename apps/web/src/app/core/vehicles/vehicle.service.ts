@@ -1,13 +1,30 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, distinctUntilChanged, map, of, startWith, switchMap, tap } from 'rxjs';
-import { Vehicle, VehicleServiceError } from './vehicle.model';
+import {
+  catchError,
+  distinctUntilChanged,
+  map,
+  Observable,
+  of,
+  startWith,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
+import { CreateVehicleInput, Vehicle, VehicleServiceError } from './vehicle.model';
 
 export const ACTIVE_DEMO_USER_ID = 'user-demo-1';
 export const MAX_VEHICLES_PER_USER = 3;
+export const VEHICLE_LIMIT_REACHED_MESSAGE =
+  'Você já atingiu o limite máximo de 3 veículos cadastrados.';
+export const DUPLICATE_LICENSE_PLATE_MESSAGE = 'Esta placa já está cadastrada nos seus veículos.';
 export const SERVER_UNAVAILABLE_MESSAGE =
   'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.';
+
+export function normalizeLicensePlate(plate: string): string {
+  return plate.replace(/[\s-]/g, '').toUpperCase();
+}
 
 @Injectable({
   providedIn: 'root',
@@ -83,5 +100,48 @@ export class VehicleService {
 
   reload(): void {
     this.reloadTrigger.update((current) => current + 1);
+  }
+
+  createVehicle(input: CreateVehicleInput): Observable<Vehicle> {
+    const currentVehicles = this.vehicles();
+    if (currentVehicles.length >= MAX_VEHICLES_PER_USER) {
+      const limitError: VehicleServiceError = {
+        code: 'VEHICLE_LIMIT_REACHED',
+        message: VEHICLE_LIMIT_REACHED_MESSAGE,
+      };
+      return throwError(() => limitError);
+    }
+
+    const normalizedPlate = normalizeLicensePlate(input.licensePlate);
+    const hasDuplicatePlate = currentVehicles.some(
+      (vehicle) => normalizeLicensePlate(vehicle.licensePlate) === normalizedPlate,
+    );
+    if (hasDuplicatePlate) {
+      const duplicateError: VehicleServiceError = {
+        code: 'DUPLICATE_LICENSE_PLATE',
+        message: DUPLICATE_LICENSE_PLATE_MESSAGE,
+      };
+      return throwError(() => duplicateError);
+    }
+
+    const payload: Omit<Vehicle, 'id'> = {
+      userId: this.activeUserId(),
+      licensePlate: normalizedPlate,
+      color: input.color.trim(),
+      passengerCapacity: Number(input.passengerCapacity),
+    };
+
+    return this.http.post<Vehicle>(`${this.apiBaseUrl}/vehicles`, payload).pipe(
+      tap((createdVehicle) => {
+        this.loadedVehiclesState.update((vehicles) => [...vehicles, createdVehicle]);
+      }),
+      catchError(() => {
+        const networkError: VehicleServiceError = {
+          code: 'NETWORK_ERROR',
+          message: SERVER_UNAVAILABLE_MESSAGE,
+        };
+        return throwError(() => networkError);
+      }),
+    );
   }
 }
