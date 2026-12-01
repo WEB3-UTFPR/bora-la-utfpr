@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import {
   AbstractControl,
   FormControl,
@@ -30,6 +30,20 @@ export function passwordMatchValidator(control: AbstractControl): ValidationErro
   return null;
 }
 
+export function trimmedEmailValidator(control: AbstractControl): ValidationErrors | null {
+  const value = control.value;
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return value.length > 0 ? { required: true } : null;
+  }
+
+  return Validators.email(new FormControl(trimmed));
+}
+
 @Component({
   selector: 'app-sign-up',
   imports: [ReactiveFormsModule, DemoMailbox, AccountPermissions],
@@ -41,6 +55,14 @@ export class SignUp {
 
   readonly isLoading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      if (this.authService.lastDeliveryStatus() === 'delivered') {
+        this.errorMessage.set(null);
+      }
+    });
+  }
 
   readonly form = new FormGroup<SignUpForm>(
     {
@@ -54,7 +76,7 @@ export class SignUp {
       }),
       email: new FormControl('', {
         nonNullable: true,
-        validators: [Validators.required, Validators.email],
+        validators: [Validators.required, trimmedEmailValidator],
       }),
       password: new FormControl('', {
         nonNullable: true,

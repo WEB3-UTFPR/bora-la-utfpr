@@ -72,7 +72,7 @@
   - Teste primeiro: solicitar reenvio pela página após expiração ou falha do envio inicial; verificar resultado, nova validade de 24 horas e ausência de recriação da conta. O link anterior deve ser recusado e o novo aceito. Provocar falha no reenvio deve apresentar o problema e permitir outra tentativa sem publicar uma mensagem nova nem invalidar o link anterior por uma operação não concluída. Os testes falham antes da operação de reenvio.
   - Arquivos previstos: `apps/web/src/app/core/auth/auth.{ts,spec.ts}`, `apps/web/src/app/core/auth/mock-auth-data.{ts,spec.ts}`, `apps/web/src/app/features/auth/confirm-email/confirm-email.{ts,html,spec.ts}`, `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,spec.ts}`, `apps/web/src/app/features/auth/components/demo-mailbox/demo-mailbox.{ts,html,spec.ts}`.
 
-- [ ] **Tarefa 9 — Impedir a duplicação de uma conta existente**
+- [x] **Tarefa 9 — Impedir a duplicação de uma conta existente**
   - Cobre: CA7; prepara a prevenção de duplicação reutilizada em CA12.
   - Teste primeiro: repetir o cadastro do mesmo endereço, inclusive com variação de caixa e espaços externos; exigir orientação de acesso e nenhuma conta duplicada. Para a conta pendente, oferecer o reenvio já implementado. Incluir registros parcialmente persistidos de perfil/identidade: reconciliar o vínculo existente sem criar uma segunda conta nem deixar dois perfis para a mesma identidade. Os testes falham antes da identificação e reconciliação de cadastro existente. Esta tarefa não trata timeout, navegação ou estado visual do formulário.
   - Arquivos previstos: `apps/web/src/app/core/auth/auth.{ts,spec.ts}`, `apps/web/src/app/core/auth/mock-auth-data.{ts,spec.ts}`, `apps/web/src/app/features/auth/sign-up/sign-up.{ts,html,spec.ts}`.

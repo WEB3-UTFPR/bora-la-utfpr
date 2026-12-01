@@ -61,6 +61,17 @@ function normalizeResendError(error: unknown): AuthError {
   };
 }
 
+function isAuthError(error: unknown): error is AuthError {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof (error as AuthError).code === 'string' &&
+    'message' in error &&
+    typeof (error as AuthError).message === 'string'
+  );
+}
+
 export type ResendStatus = 'sent' | 'not-found' | 'already-confirmed';
 
 export interface ResendResult {
@@ -183,59 +194,79 @@ export class AuthService {
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
     const { firstName, lastName, email } = payload;
 
-    return this.mockAuthData.createAccount({ email }).pipe(
-      switchMap((authAccount) =>
-        this.mockAuthData
-          .createUser({
-            firstName,
-            lastName,
-            authUserId: authAccount.id,
-          })
-          .pipe(
-            switchMap((user) => {
-              if (this.simulateDeliveryFailure()) {
-                this.currentUser.set(user);
-                this.currentAccount.set(authAccount);
-                this.lastDeliveryStatus.set('failed');
+    return this.mockAuthData.registerOrReconcileAccount({ firstName, lastName, email }).pipe(
+      switchMap((registration) => {
+        if (registration.status === 'existing-confirmed') {
+          const confirmedError: AuthError = {
+            code: 'EMAIL_ALREADY_EXISTS',
+            message:
+              'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
+            fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+          };
+          return throwError(() => confirmedError);
+        }
 
-                const failedResult: SignUpResult = {
-                  user,
-                  authAccount,
-                  deliveryStatus: 'failed',
-                };
-                return of(failedResult);
-              }
+        if (registration.status === 'existing-pending') {
+          this.currentUser.set(registration.user);
+          this.currentAccount.set(registration.authAccount);
+          this.lastDeliveryStatus.set(null);
 
-              return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
-                map((updatedAccount) => {
-                  this.currentUser.set(user);
-                  this.currentAccount.set(updatedAccount);
-                  this.lastDeliveryStatus.set('delivered');
+          const pendingError: AuthError = {
+            code: 'EMAIL_ALREADY_EXISTS_PENDING',
+            message:
+              'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
+            fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+          };
+          return throwError(() => pendingError);
+        }
 
-                  const result: SignUpResult = {
-                    user,
-                    authAccount: updatedAccount,
-                    deliveryStatus: 'delivered',
-                  };
-                  return result;
-                }),
-                catchError(() => {
-                  this.currentUser.set(user);
-                  this.currentAccount.set(authAccount);
-                  this.lastDeliveryStatus.set('failed');
+        const { authAccount, user } = registration;
 
-                  const failedResult: SignUpResult = {
-                    user,
-                    authAccount,
-                    deliveryStatus: 'failed',
-                  };
-                  return of(failedResult);
-                }),
-              );
-            }),
-          ),
-      ),
-      catchError(() => {
+        if (this.simulateDeliveryFailure()) {
+          this.currentUser.set(user);
+          this.currentAccount.set(authAccount);
+          this.lastDeliveryStatus.set('failed');
+
+          const failedResult: SignUpResult = {
+            user,
+            authAccount,
+            deliveryStatus: 'failed',
+          };
+          return of(failedResult);
+        }
+
+        return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
+          map((updatedAccount) => {
+            this.currentUser.set(user);
+            this.currentAccount.set(updatedAccount);
+            this.lastDeliveryStatus.set('delivered');
+
+            const result: SignUpResult = {
+              user,
+              authAccount: updatedAccount,
+              deliveryStatus: 'delivered',
+            };
+            return result;
+          }),
+          catchError(() => {
+            this.currentUser.set(user);
+            this.currentAccount.set(authAccount);
+            this.lastDeliveryStatus.set('failed');
+
+            const failedResult: SignUpResult = {
+              user,
+              authAccount,
+              deliveryStatus: 'failed',
+            };
+            return of(failedResult);
+          }),
+        );
+      }),
+      catchError((error: unknown) => {
+        if (isAuthError(error)) {
+          return throwError(() => error);
+        }
+
         const authError: AuthError = {
           code: 'NETWORK_ERROR',
           message:

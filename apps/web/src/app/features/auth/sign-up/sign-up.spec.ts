@@ -565,4 +565,107 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
       );
     });
   });
+
+  describe('CA7 — Tarefa 9: Impedir duplicação de conta existente', () => {
+    it('should display access guidance when email is already registered and confirmed, without offering resend', () => {
+      component.form.setValue({
+        firstName: 'Ana',
+        lastName: 'Paula',
+        email: '  ANA@EXEMPLO.COM  ',
+        password: 'senhaForte123',
+        confirmPassword: 'senhaForte123',
+      });
+      fixture.detectChanges();
+
+      const duplicateError: AuthError = {
+        code: 'EMAIL_ALREADY_EXISTS',
+        message:
+          'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
+        fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+      };
+      authServiceMock.signUp.mockReturnValue(throwError(() => duplicateError));
+
+      component.onSubmit();
+      fixture.detectChanges();
+
+      const errorAlert = element.querySelector('#sign-up-error');
+      expect(errorAlert?.textContent).toContain('Acesse sua conta existente');
+      expect(element.querySelector('[data-testid="resend-mailbox"]')).toBeNull();
+    });
+
+    it('should display access guidance and offer resend when existing account is pending confirmation', () => {
+      const pendingAccount: MockAuthAccount = {
+        id: 'acc-pending',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-pending',
+      };
+
+      component.form.setValue({
+        firstName: 'Ana',
+        lastName: 'Paula',
+        email: '  ANA@EXEMPLO.COM  ',
+        password: 'senhaForte123',
+        confirmPassword: 'senhaForte123',
+      });
+      fixture.detectChanges();
+
+      const duplicatePendingError: AuthError = {
+        code: 'EMAIL_ALREADY_EXISTS_PENDING',
+        message:
+          'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
+        fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+      };
+
+      authServiceMock.signUp.mockImplementation(() => {
+        currentAccountSignal.set(pendingAccount);
+        lastDeliveryStatusSignal.set(null);
+        return throwError(() => duplicatePendingError);
+      });
+
+      component.onSubmit();
+      fixture.detectChanges();
+
+      const errorAlert = element.querySelector('#sign-up-error');
+      expect(errorAlert?.textContent).toContain('Acesse sua conta existente');
+      expect(errorAlert?.textContent).toContain('reenvio');
+
+      const resendButton = element.querySelector<HTMLButtonElement>(
+        '[data-testid="resend-mailbox"]',
+      );
+      expect(resendButton).toBeTruthy();
+
+      const resentAccount: MockAuthAccount = {
+        ...pendingAccount,
+        confirmationLinks: [
+          {
+            token: 'tok-resent',
+            issuedAt: '2026-11-28T13:00:00.000Z',
+            expiresAt: '2026-11-29T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+        lastMessage: {
+          recipient: 'ana@exemplo.com',
+          link: '/auth/confirm-email?token=tok-resent',
+          sentAt: '2026-11-28T13:00:00.000Z',
+        },
+      };
+
+      authServiceMock.resendConfirmation.mockImplementation(() => {
+        currentAccountSignal.set(resentAccount);
+        lastDeliveryStatusSignal.set('delivered');
+        return of<ResendResult>({ status: 'sent', account: resentAccount });
+      });
+
+      resendButton?.click();
+      fixture.detectChanges();
+
+      expect(authServiceMock.resendConfirmation).toHaveBeenCalledTimes(1);
+      expect(element.querySelector('[data-testid="delivery-success"]')).toBeTruthy();
+      expect(element.querySelector('#sign-up-error')).toBeNull();
+    });
+  });
 });

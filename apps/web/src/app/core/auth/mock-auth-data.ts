@@ -29,6 +29,14 @@ export const AUTH_TOKEN_GENERATOR = new InjectionToken<() => string>('AUTH_TOKEN
   factory: () => () => crypto.randomUUID(),
 });
 
+export type RegisterAccountStatus = 'created' | 'existing-pending' | 'existing-confirmed';
+
+export interface RegisterAccountResult {
+  status: RegisterAccountStatus;
+  authAccount: MockAuthAccount;
+  user: User;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -68,6 +76,83 @@ export class MockAuthData {
     };
 
     return this.http.post<User>(`${this.apiUrl}/users`, user);
+  }
+
+  registerOrReconcileAccount(data: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    registrationId?: string;
+  }): Observable<RegisterAccountResult> {
+    const normalizedEmail = data.email.trim().toLowerCase();
+
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      switchMap((accounts) => {
+        const existingAccount = accounts.find(
+          (account) =>
+            account.email.trim().toLowerCase() === normalizedEmail ||
+            (!!data.registrationId && account.registrationId === data.registrationId),
+        );
+
+        if (!existingAccount) {
+          return this.createAccount({
+            email: normalizedEmail,
+            registrationId: data.registrationId,
+          }).pipe(
+            switchMap((authAccount) =>
+              this.createUser({
+                firstName: data.firstName,
+                lastName: data.lastName,
+                authUserId: authAccount.id,
+              }).pipe(
+                map((user) => ({
+                  status: 'created' as const,
+                  authAccount,
+                  user,
+                })),
+              ),
+            ),
+          );
+        }
+
+        const existingStatus: RegisterAccountStatus = existingAccount.emailConfirmedAt
+          ? 'existing-confirmed'
+          : 'existing-pending';
+
+        return this.reconcileUserForAccount(existingAccount, existingStatus, data);
+      }),
+    );
+  }
+
+  private reconcileUserForAccount(
+    account: MockAuthAccount,
+    status: RegisterAccountStatus,
+    data: { firstName: string; lastName: string },
+  ): Observable<RegisterAccountResult> {
+    return this.http.get<User[]>(`${this.apiUrl}/users`).pipe(
+      switchMap((users) => {
+        const existingUser = users.find((user) => user.authUserId === account.id);
+        if (existingUser) {
+          return of<RegisterAccountResult>({
+            status,
+            authAccount: account,
+            user: existingUser,
+          });
+        }
+
+        return this.createUser({
+          firstName: data.firstName,
+          lastName: data.lastName,
+          authUserId: account.id,
+        }).pipe(
+          map((user) => ({
+            status,
+            authAccount: account,
+            user,
+          })),
+        );
+      }),
+    );
   }
 
   sendConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {

@@ -1,7 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { AUTH_API_URL, AUTH_CLOCK, AUTH_TOKEN_GENERATOR, MockAuthData } from './mock-auth-data';
+import {
+  AUTH_API_URL,
+  AUTH_CLOCK,
+  AUTH_TOKEN_GENERATOR,
+  MockAuthData,
+  RegisterAccountResult,
+} from './mock-auth-data';
 import {
   ConfirmationLink,
   ConfirmationResult,
@@ -419,6 +425,148 @@ describe('MockAuthData', () => {
       httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-token`);
 
       expect(savedAccount).toEqual(confirmedAccount);
+    });
+  });
+
+  describe('registerOrReconcileAccount (CA7 — prevenção de duplicação e reconciliação parcial)', () => {
+    const existingAccount: MockAuthAccount = {
+      id: 'acc-existing',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-existing',
+    };
+
+    const existingUser: User = {
+      id: 'usr-existing',
+      firstName: 'Ana',
+      lastName: 'Silva',
+      authUserId: 'acc-existing',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+
+    it('should create account and user when email does not exist yet', () => {
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: '  Ana.Nova@Exemplo.com  ',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      const getAccountsReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(getAccountsReq.request.method).toBe('GET');
+      getAccountsReq.flush([existingAccount]);
+
+      const postAccountReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(postAccountReq.request.method).toBe('POST');
+      expect(postAccountReq.request.body.email).toBe('ana.nova@exemplo.com');
+      const createdAccount: MockAuthAccount = postAccountReq.request.body;
+      postAccountReq.flush(createdAccount);
+
+      const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(postUserReq.request.method).toBe('POST');
+      expect(postUserReq.request.body.authUserId).toBe(createdAccount.id);
+      const createdUser: User = postUserReq.request.body;
+      postUserReq.flush(createdUser);
+
+      expect(result).toEqual({
+        status: 'created',
+        authAccount: createdAccount,
+        user: createdUser,
+      });
+    });
+
+    it('should detect duplicate email with case/whitespace variations without creating a second account or user', () => {
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: '  ANA@EXEMPLO.COM  ',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([existingAccount]);
+
+      const getUsersReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(getUsersReq.request.method).toBe('GET');
+      getUsersReq.flush([existingUser]);
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+      httpMock.expectNone(`${baseUrl}/users`);
+
+      expect(result).toEqual({
+        status: 'existing-pending',
+        authAccount: existingAccount,
+        user: existingUser,
+      });
+    });
+
+    it('should return existing-confirmed when existing account already has emailConfirmedAt', () => {
+      const confirmedAccount: MockAuthAccount = {
+        ...existingAccount,
+        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+      };
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([confirmedAccount]);
+      httpMock.expectOne(`${baseUrl}/users`).flush([existingUser]);
+
+      expect(result).toEqual({
+        status: 'existing-confirmed',
+        authAccount: confirmedAccount,
+        user: existingUser,
+      });
+    });
+
+    it('should reconcile a partially persisted account without profile by creating only the missing user', () => {
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([existingAccount]);
+      httpMock.expectOne(`${baseUrl}/users`).flush([]);
+
+      const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(postUserReq.request.method).toBe('POST');
+      expect(postUserReq.request.body.authUserId).toBe(existingAccount.id);
+      const createdUser: User = postUserReq.request.body;
+      postUserReq.flush(createdUser);
+
+      expect(result).toEqual({
+        status: 'existing-pending',
+        authAccount: existingAccount,
+        user: createdUser,
+      });
     });
   });
 });

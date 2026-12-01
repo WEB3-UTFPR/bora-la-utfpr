@@ -17,6 +17,7 @@ describe('AuthService', () => {
   let mockAuthData: {
     createAccount: ReturnType<typeof vi.fn>;
     createUser: ReturnType<typeof vi.fn>;
+    registerOrReconcileAccount: ReturnType<typeof vi.fn>;
     sendConfirmationMessage: ReturnType<typeof vi.fn>;
     confirmEmail: ReturnType<typeof vi.fn>;
     resendConfirmationMessage: ReturnType<typeof vi.fn>;
@@ -27,6 +28,7 @@ describe('AuthService', () => {
     mockAuthData = {
       createAccount: vi.fn(),
       createUser: vi.fn(),
+      registerOrReconcileAccount: vi.fn(),
       sendConfirmationMessage: vi.fn(),
       confirmEmail: vi.fn(),
       resendConfirmationMessage: vi.fn(),
@@ -85,8 +87,13 @@ describe('AuthService', () => {
         },
       };
 
-      mockAuthData.createAccount.mockReturnValue(of(mockAccount));
-      mockAuthData.createUser.mockReturnValue(of(mockUser));
+      mockAuthData.registerOrReconcileAccount.mockReturnValue(
+        of({
+          status: 'created',
+          authAccount: mockAccount,
+          user: mockUser,
+        }),
+      );
       mockAuthData.sendConfirmationMessage.mockReturnValue(of(updatedAccount));
 
       let result: SignUpResult | undefined;
@@ -94,13 +101,10 @@ describe('AuthService', () => {
         result = res;
       });
 
-      expect(mockAuthData.createAccount).toHaveBeenCalledWith({
-        email: 'ana.paula@provedor-publico.com',
-      });
-      expect(mockAuthData.createUser).toHaveBeenCalledWith({
+      expect(mockAuthData.registerOrReconcileAccount).toHaveBeenCalledWith({
         firstName: 'Ana',
         lastName: 'Paula',
-        authUserId: 'account-1',
+        email: 'ana.paula@provedor-publico.com',
       });
       expect(mockAuthData.sendConfirmationMessage).toHaveBeenCalledWith(mockAccount);
 
@@ -143,8 +147,13 @@ describe('AuthService', () => {
         blockCount: 0,
       };
 
-      mockAuthData.createAccount.mockReturnValue(of(mockAccount));
-      mockAuthData.createUser.mockReturnValue(of(mockUser));
+      mockAuthData.registerOrReconcileAccount.mockReturnValue(
+        of({
+          status: 'created',
+          authAccount: mockAccount,
+          user: mockUser,
+        }),
+      );
 
       service.setSimulateDeliveryFailure(true);
 
@@ -172,7 +181,9 @@ describe('AuthService', () => {
         password: 'senhaSegura123',
       };
 
-      mockAuthData.createAccount.mockReturnValue(throwError(() => new Error('Failed to fetch')));
+      mockAuthData.registerOrReconcileAccount.mockReturnValue(
+        throwError(() => new Error('Failed to fetch')),
+      );
 
       let caughtError: AuthError | undefined;
       service.signUp(payload).subscribe({
@@ -546,6 +557,91 @@ describe('AuthService', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('CA7 — Impedir a duplicação de uma conta existente', () => {
+    const payload: SignUpPayload = {
+      firstName: 'Ana',
+      lastName: 'Paula',
+      email: '  ANA@EXEMPLO.COM  ',
+      password: 'senhaSegura123',
+    };
+
+    const existingUser: User = {
+      id: 'user-existing',
+      firstName: 'Ana',
+      lastName: 'Paula',
+      authUserId: 'acc-existing',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+
+    it('should guide access to existing account without creating a duplicate when account is already confirmed', () => {
+      const confirmedAccount: MockAuthAccount = {
+        id: 'acc-existing',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-existing',
+      };
+
+      mockAuthData.registerOrReconcileAccount.mockReturnValue(
+        of({
+          status: 'existing-confirmed',
+          authAccount: confirmedAccount,
+          user: existingUser,
+        }),
+      );
+
+      let caughtError: AuthError | undefined;
+      service.signUp(payload).subscribe({
+        error: (err: AuthError) => {
+          caughtError = err;
+        },
+      });
+
+      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
+      expect(caughtError?.code).toBe('EMAIL_ALREADY_EXISTS');
+      expect(caughtError?.message).toContain('Acesse sua conta existente');
+      expect(caughtError?.fieldErrors?.['email']).toBeDefined();
+      expect(service.currentAccount()).toBeNull();
+    });
+
+    it('should expose pending existing account for resend and guide access without creating a duplicate', () => {
+      const pendingAccount: MockAuthAccount = {
+        id: 'acc-existing',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-existing',
+      };
+
+      mockAuthData.registerOrReconcileAccount.mockReturnValue(
+        of({
+          status: 'existing-pending',
+          authAccount: pendingAccount,
+          user: existingUser,
+        }),
+      );
+
+      let caughtError: AuthError | undefined;
+      service.signUp(payload).subscribe({
+        error: (err: AuthError) => {
+          caughtError = err;
+        },
+      });
+
+      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
+      expect(caughtError?.code).toBe('EMAIL_ALREADY_EXISTS_PENDING');
+      expect(caughtError?.message).toContain('Acesse sua conta existente');
+      expect(caughtError?.message).toContain('reenvio');
+      expect(service.currentAccount()).toEqual(pendingAccount);
+      expect(service.currentUser()).toEqual(existingUser);
+      expect(service.isEmailConfirmed()).toBe(false);
     });
   });
 });
