@@ -1,1 +1,37 @@
-{}
+{
+  "vehicles": [
+    {
+      "id": "vehicle-1",
+      "userId": "user-demo-1",
+      "licensePlate": "ABC1D23",
+      "color": "Prata",
+      "passengerCapacity": 4
+    },
+    {
+      "id": "vehicle-2",
+      "userId": "user-demo-1",
+      "licensePlate": "UTF2026",
+      "color": "Preto",
+      "passengerCapacity": 3
+    },
+    {
+      "id": "vehicle-other-user",
+      "userId": "user-demo-2",
+      "licensePlate": "XYZ9K88",
+      "color": "Branco",
+      "passengerCapacity": 4
+    }
+  ],
+  "trips": [
+    {
+      "id": "trip-1",
+      "driverId": "user-demo-1",
+      "vehicleId": "vehicle-1",
+      "origin": "Centro, Guarapuava",
+      "destination": "UTFPR Campus Guarapuava",
+      "departureAt": "2099-12-01T07:30:00.000Z",
+      "offeredSeats": 3,
+      "status": "scheduled"
+    }
+  ]
+}
