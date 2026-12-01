@@ -407,9 +407,17 @@ de desenvolvimento. Referência: [gerenciamento de ambientes](https://supabase.c
 > implementada** — a spec é que define rota e contrato. Aqui fica só o mapa de
 > quem já existe.
 
-Nenhuma história foi implementada nesta fase. O mapa de rotas **planejadas** está
-na seção 4; este índice receberá os Services e guards efetivamente criados
-conforme cada história for implementada.
+Uma linha por história implementada; o mapa de rotas **planejadas** está na seção 4.
+
+| História | Rota | Componente | Service / contrato | Dados (MVP) |
+| :------- | :--- | :--------- | :----------------- | :---------- |
+| US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | `db.json`: coleções `vehicles` e `trips` |
+| US04 (#5) | `/vehicles/new` | `VehiclesPage` com `VehicleForm` (`showForm` via rota) | idem | idem |
+
+Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. O usuário ativo é um
+substituto fixo (`user-demo-1`, `// TODO #22`) até o Supabase Auth da E3.
+Enquanto `/trips` não existe, a rota raiz `/` redireciona para `/vehicles`; o
+destino definitivo (`/trips`, seção 4) entra com a US07.
 
 ---
 
@@ -419,6 +427,7 @@ conforme cada história for implementada.
 | :--- | :----- | :---------- |
 | 2026-10-21 | 1.0.0 | Decisões da entrevista `/utf-architecture`; revisão e commit pela equipe antes do setup. |
 | 2026-10-24 | 1.1.0 | Ratificação dos ajustes da Atividade 07: npm, dependências hoisted, opções do gerador e demonstração do tema. |
+| 2026-11-30 | 1.2.0 | US04 implementada: mapa de domínios e rotas (§6) com `/vehicles`, `VehicleService` e `LicensePlatePipe`. |
 
 ## Conferência das declarações exigidas pela disciplina
 

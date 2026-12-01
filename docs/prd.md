@@ -119,7 +119,7 @@ meu e-mail **para que** eu possa definir uma nova senha e recuperar o acesso.
 
 **Regras relacionadas:** RN03.
 
-### US04 — Cadastrar e remover veículos · `Must Have` · `M` · Status: `Ready`
+### US04 — Cadastrar e remover veículos · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa cadastrada, **eu quero** gerenciar meus veículos **para que** eu
 possa escolher com qual deles oferecerei caronas.
