@@ -71,6 +71,36 @@ export class MockAuthData {
   }
 
   sendConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {
+    return this.publishConfirmationMessage(account);
+  }
+
+  resendConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {
+    return this.publishConfirmationMessage(account);
+  }
+
+  resendConfirmationByToken(token: string): Observable<MockAuthAccount | null> {
+    // TODO #22: o json-server não filtra arrays aninhados; a migração para o
+    // Supabase deve localizar o link pelo token sem trazer todas as contas ao navegador.
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      switchMap((accounts) => {
+        const account = accounts.find((candidate) =>
+          candidate.confirmationLinks.some((link) => link.token === token),
+        );
+
+        if (!account) {
+          return of<MockAuthAccount | null>(null);
+        }
+
+        if (account.emailConfirmedAt) {
+          return of<MockAuthAccount | null>(account);
+        }
+
+        return this.resendConfirmationMessage(account);
+      }),
+    );
+  }
+
+  private publishConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {
     const now = this.clock();
     const issuedAt = now.toISOString();
     const expiresAt = new Date(now.getTime() + TWENTY_FOUR_HOURS_MS).toISOString();
@@ -83,6 +113,10 @@ export class MockAuthData {
       status: 'active',
     };
 
+    const confirmationLinks = account.confirmationLinks.map((link) =>
+      link.status === 'active' ? { ...link, status: 'superseded' as const } : link,
+    );
+
     const lastMessage: MockAuthMessage = {
       recipient: account.email,
       link: `/auth/confirm-email?token=${token}`,
@@ -90,7 +124,7 @@ export class MockAuthData {
     };
 
     return this.http.patch<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${account.id}`, {
-      confirmationLinks: [...account.confirmationLinks, newLink],
+      confirmationLinks: [...confirmationLinks, newLink],
       lastMessage,
     });
   }

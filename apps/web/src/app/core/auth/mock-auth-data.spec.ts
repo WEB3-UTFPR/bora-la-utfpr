@@ -16,16 +16,21 @@ describe('MockAuthData', () => {
   const baseUrl = 'http://localhost:3000';
   const fixedNow = new Date('2026-11-27T12:00:00.000Z');
   const fixedToken = 'token-fixo-123';
+  let currentNow: Date;
+  let generatedToken: string;
 
   beforeEach(() => {
+    currentNow = fixedNow;
+    generatedToken = fixedToken;
+
     TestBed.configureTestingModule({
       providers: [
         MockAuthData,
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AUTH_API_URL, useValue: baseUrl },
-        { provide: AUTH_CLOCK, useValue: () => fixedNow },
-        { provide: AUTH_TOKEN_GENERATOR, useValue: () => fixedToken },
+        { provide: AUTH_CLOCK, useValue: () => currentNow },
+        { provide: AUTH_TOKEN_GENERATOR, useValue: () => generatedToken },
       ],
     });
 
@@ -197,6 +202,12 @@ describe('MockAuthData', () => {
         }),
         expectedStatus: 'invalid',
       },
+      {
+        label: 'a link superseded by a resend',
+        token: 'tok-active',
+        account: activeAccount({ status: 'superseded' }),
+        expectedStatus: 'invalid',
+      },
     ];
 
     it.each(confirmationCases)('should interpret $label', ({ token, account, expectedStatus }) => {
@@ -271,6 +282,143 @@ describe('MockAuthData', () => {
       httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-confirm`);
 
       expect(result).toEqual({ status: 'already-confirmed', account });
+    });
+  });
+
+  describe('resendConfirmationMessage (CA5 & CA9 — reenvio concluído)', () => {
+    const previousActiveLink: ConfirmationLink = {
+      token: 'tok-old',
+      issuedAt: '2026-11-27T12:00:00.000Z',
+      expiresAt: '2026-11-28T12:00:00.000Z',
+      status: 'active',
+    };
+
+    const usedLink: ConfirmationLink = {
+      token: 'tok-used',
+      issuedAt: '2026-11-26T12:00:00.000Z',
+      expiresAt: '2026-11-27T12:00:00.000Z',
+      status: 'used',
+    };
+
+    const pendingAccount = (): MockAuthAccount => ({
+      id: 'acc-resend',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [previousActiveLink, usedLink],
+      lastMessage: {
+        recipient: 'ana@exemplo.com',
+        link: '/auth/confirm-email?token=tok-old',
+        sentAt: '2026-11-27T12:00:00.000Z',
+      },
+      registrationId: 'reg-resend',
+    });
+
+    it('should supersede the previous active link and publish a new 24h link in a single PATCH', () => {
+      const account = pendingAccount();
+      currentNow = new Date('2026-11-28T13:00:00.000Z');
+      generatedToken = 'tok-new';
+
+      let updatedAccount: MockAuthAccount | undefined;
+      service.resendConfirmationMessage(account).subscribe((saved) => {
+        updatedAccount = saved;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-resend`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body).toEqual({
+        confirmationLinks: [
+          { ...previousActiveLink, status: 'superseded' },
+          usedLink,
+          {
+            token: 'tok-new',
+            issuedAt: '2026-11-28T13:00:00.000Z',
+            expiresAt: '2026-11-29T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+        lastMessage: {
+          recipient: 'ana@exemplo.com',
+          link: '/auth/confirm-email?token=tok-new',
+          sentAt: '2026-11-28T13:00:00.000Z',
+        },
+      });
+
+      req.flush({ ...account, ...req.request.body });
+      expect(updatedAccount?.lastMessage?.link).toBe('/auth/confirm-email?token=tok-new');
+      expect(updatedAccount?.emailConfirmedAt).toBeNull();
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+    });
+  });
+
+  describe('resendConfirmationByToken (CA5 — recuperação a partir do link)', () => {
+    const account: MockAuthAccount = {
+      id: 'acc-token',
+      email: 'bia@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [
+        {
+          token: 'tok-expired',
+          issuedAt: '2026-11-26T12:00:00.000Z',
+          expiresAt: '2026-11-27T12:00:00.000Z',
+          status: 'active',
+        },
+      ],
+      lastMessage: {
+        recipient: 'bia@exemplo.com',
+        link: '/auth/confirm-email?token=tok-expired',
+        sentAt: '2026-11-26T12:00:00.000Z',
+      },
+      registrationId: 'reg-token',
+    };
+
+    it('should locate the account by token and publish a new link', () => {
+      generatedToken = 'tok-new';
+
+      let savedAccount: MockAuthAccount | null | undefined;
+      service.resendConfirmationByToken('tok-expired').subscribe((saved) => {
+        savedAccount = saved;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-token`);
+      expect(req.request.method).toBe('PATCH');
+      req.flush({ ...account, ...req.request.body });
+
+      expect(savedAccount?.lastMessage?.link).toBe('/auth/confirm-email?token=tok-new');
+      expect(savedAccount?.confirmationLinks.map((link) => link.status)).toEqual([
+        'superseded',
+        'active',
+      ]);
+    });
+
+    it('should return null for an unknown token without writing', () => {
+      let savedAccount: MockAuthAccount | null | undefined;
+      service.resendConfirmationByToken('tok-unknown').subscribe((saved) => {
+        savedAccount = saved;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-token`);
+
+      expect(savedAccount).toBeNull();
+    });
+
+    it('should not resend a link for an already-confirmed account', () => {
+      const confirmedAccount: MockAuthAccount = {
+        ...account,
+        emailConfirmedAt: '2026-11-27T10:00:00.000Z',
+      };
+
+      let savedAccount: MockAuthAccount | null | undefined;
+      service.resendConfirmationByToken('tok-expired').subscribe((saved) => {
+        savedAccount = saved;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([confirmedAccount]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-token`);
+
+      expect(savedAccount).toEqual(confirmedAccount);
     });
   });
 });

@@ -1,9 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { ConfirmEmail } from './confirm-email';
 import { AccountPermissions, AuthService } from '../../../core/auth/auth';
-import { AUTH_CLOCK } from '../../../core/auth/mock-auth-data';
+import { AUTH_CLOCK, AUTH_TOKEN_GENERATOR } from '../../../core/auth/mock-auth-data';
 import { ConfirmationLink, MockAuthAccount } from '../../../core/auth/auth.model';
 
 describe('ConfirmEmail (Tarefa 7 — Interpretar o estado do link)', () => {
@@ -14,6 +15,7 @@ describe('ConfirmEmail (Tarefa 7 — Interpretar o estado do link)', () => {
   let element: HTMLElement;
   let httpMock: HttpTestingController;
   let authService: AuthService;
+  let generatedToken: string;
 
   const activeLink: ConfirmationLink = {
     token: 'tok-active',
@@ -36,12 +38,16 @@ describe('ConfirmEmail (Tarefa 7 — Interpretar o estado do link)', () => {
   });
 
   beforeEach(async () => {
+    generatedToken = 'tok-new';
+
     await TestBed.configureTestingModule({
       imports: [ConfirmEmail],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
         { provide: AUTH_CLOCK, useValue: () => fixedNow },
+        { provide: AUTH_TOKEN_GENERATOR, useValue: () => generatedToken },
       ],
     }).compileComponents();
 
@@ -257,5 +263,110 @@ describe('ConfirmEmail (Tarefa 7 — Interpretar o estado do link)', () => {
     const success = element.querySelector('[data-testid="confirmation-success"]');
     expect(success).toBeTruthy();
     expect(authService.currentAccount()?.id).toBe('account-8');
+  });
+
+  describe('CA5, CA9 & CA11 — Recuperação por reenvio', () => {
+    const expiredAccount = (): MockAuthAccount =>
+      accountWith({
+        issuedAt: '2026-11-26T12:00:00.000Z',
+        expiresAt: '2026-11-27T12:00:00.000Z',
+      });
+
+    it('should publish a new link for an expired one, show the new message and accept the new link (CA5/CA9)', () => {
+      const account = expiredAccount();
+      render('tok-active');
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/account-7`);
+      fixture.detectChanges();
+
+      expect(element.querySelector('[data-testid="confirmation-invalid"]')).toBeTruthy();
+
+      element.querySelector<HTMLButtonElement>('[data-testid="resend-confirmation"]')?.click();
+      fixture.detectChanges();
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      const resendPatch = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/account-7`);
+      expect(resendPatch.request.method).toBe('PATCH');
+
+      const resendBody = resendPatch.request.body as {
+        confirmationLinks: ConfirmationLink[];
+        lastMessage: { recipient: string; link: string; sentAt: string };
+      };
+      expect(resendBody.confirmationLinks).toEqual([
+        { ...account.confirmationLinks[0], status: 'superseded' },
+        {
+          token: 'tok-new',
+          issuedAt: fixedNow.toISOString(),
+          expiresAt: '2026-11-28T12:00:00.000Z',
+          status: 'active',
+        },
+      ]);
+      expect(resendBody.lastMessage).toEqual({
+        recipient: account.email,
+        link: '/auth/confirm-email?token=tok-new',
+        sentAt: fixedNow.toISOString(),
+      });
+      resendPatch.flush({ ...account, ...resendBody });
+      fixture.detectChanges();
+
+      const resendSent = element.querySelector('[data-testid="resend-sent"]');
+      expect(resendSent).toBeTruthy();
+      expect(resendSent?.textContent).toContain('Novo link de confirmação enviado');
+      const messageLink = element.querySelector<HTMLAnchorElement>(
+        '[data-testid="delivery-success"] a',
+      );
+      expect(messageLink?.getAttribute('href')).toBe('/auth/confirm-email?token=tok-new');
+
+      const updatedAccount: MockAuthAccount = { ...account, ...resendBody };
+      fixture.componentRef.setInput('token', 'tok-new');
+      fixture.detectChanges();
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([updatedAccount]);
+      const confirmPatch = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/account-7`);
+      expect(confirmPatch.request.body.emailConfirmedAt).toBe(fixedNow.toISOString());
+      confirmPatch.flush({ ...updatedAccount, ...confirmPatch.request.body });
+      fixture.detectChanges();
+
+      expect(element.querySelector('[data-testid="confirmation-success"]')).toBeTruthy();
+    });
+
+    it('should report a resend failure, keep the previous link untouched and allow retrying (CA11)', () => {
+      const account = expiredAccount();
+      render('tok-active');
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      fixture.detectChanges();
+
+      authService.setSimulateDeliveryFailure(true);
+
+      element.querySelector<HTMLButtonElement>('[data-testid="resend-confirmation"]')?.click();
+      fixture.detectChanges();
+
+      expect(httpMock.match(`${baseUrl}/mockAuthAccounts`)).toHaveLength(0);
+      expect(httpMock.match(`${baseUrl}/mockAuthAccounts/account-7`)).toHaveLength(0);
+      const errorPanel = element.querySelector('[data-testid="resend-error"]');
+      expect(errorPanel).toBeTruthy();
+      expect(errorPanel?.getAttribute('role')).toBe('alert');
+      expect(errorPanel?.textContent).toContain('Não foi possível reenviar');
+      expect(element.querySelector('[data-testid="confirmation-invalid"]')).toBeTruthy();
+      expect(element.querySelector('[data-testid="resend-sent"]')).toBeNull();
+
+      authService.setSimulateDeliveryFailure(false);
+      const retryButton = element.querySelector<HTMLButtonElement>(
+        '[data-testid="resend-confirmation"]',
+      );
+      expect(retryButton?.disabled).toBe(false);
+      retryButton?.click();
+      fixture.detectChanges();
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      const resendPatch = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/account-7`);
+      resendPatch.flush({ ...account, ...resendPatch.request.body });
+      fixture.detectChanges();
+
+      expect(element.querySelector('[data-testid="resend-error"]')).toBeNull();
+      expect(element.querySelector('[data-testid="resend-sent"]')).toBeTruthy();
+    });
   });
 });

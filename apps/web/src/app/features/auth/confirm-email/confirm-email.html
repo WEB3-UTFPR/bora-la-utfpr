@@ -28,6 +28,29 @@
       <div class="confirmation-invalid" data-testid="confirmation-invalid" role="alert">
         <p>Este link de confirmação é inválido ou expirou.</p>
         <p>Solicite outro link de confirmação.</p>
+        @if (token()) {
+          <button
+            type="button"
+            data-testid="resend-confirmation"
+            [disabled]="isResending()"
+            (click)="requestNewLink()"
+          >
+            @if (isResending()) {
+              Solicitando novo link...
+            } @else {
+              Solicitar novo link
+            }
+          </button>
+        }
+        @if (resendError()) {
+          <p class="resend-error" data-testid="resend-error" role="alert">{{ resendError() }}</p>
+        }
+      </div>
+    }
+    @case ('resend-sent') {
+      <div class="confirmation-resend-sent" data-testid="resend-sent" role="status">
+        <p>Novo link de confirmação enviado.</p>
+        <p>O link anterior não é mais válido.</p>
       </div>
     }
     @case ('error') {
@@ -47,4 +70,6 @@
       </div>
     }
   }
+
+  <app-demo-mailbox />
 </section>

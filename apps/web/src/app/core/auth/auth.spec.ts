@@ -1,9 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { NEVER, of, throwError } from 'rxjs';
-import { AccountPermissions, AuthService } from './auth';
+import { AccountPermissions, AuthService, ResendResult } from './auth';
 import { MockAuthData } from './mock-auth-data';
 import {
   AuthError,
+  ConfirmationLink,
   ConfirmationResult,
   MockAuthAccount,
   SignUpPayload,
@@ -18,6 +19,8 @@ describe('AuthService', () => {
     createUser: ReturnType<typeof vi.fn>;
     sendConfirmationMessage: ReturnType<typeof vi.fn>;
     confirmEmail: ReturnType<typeof vi.fn>;
+    resendConfirmationMessage: ReturnType<typeof vi.fn>;
+    resendConfirmationByToken: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -26,6 +29,8 @@ describe('AuthService', () => {
       createUser: vi.fn(),
       sendConfirmationMessage: vi.fn(),
       confirmEmail: vi.fn(),
+      resendConfirmationMessage: vi.fn(),
+      resendConfirmationByToken: vi.fn(),
     };
 
     TestBed.configureTestingModule({
@@ -353,6 +358,191 @@ describe('AuthService', () => {
         expect(caughtError?.message).toContain('15 segundos');
         expect(caughtError?.fieldErrors).toBeUndefined();
         expect(mockAuthData.confirmEmail).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('CA5, CA9 & CA11 — Recuperação por reenvio', () => {
+    const previousActiveLink: ConfirmationLink = {
+      token: 'tok-old',
+      issuedAt: '2026-11-27T12:00:00.000Z',
+      expiresAt: '2026-11-28T12:00:00.000Z',
+      status: 'active',
+    };
+
+    const pendingAccount: MockAuthAccount = {
+      id: 'account-resend',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [previousActiveLink],
+      lastMessage: {
+        recipient: 'ana@exemplo.com',
+        link: '/auth/confirm-email?token=tok-old',
+        sentAt: '2026-11-27T12:00:00.000Z',
+      },
+      registrationId: 'reg-resend',
+    };
+
+    const resentAccount: MockAuthAccount = {
+      ...pendingAccount,
+      confirmationLinks: [
+        { ...previousActiveLink, status: 'superseded' },
+        {
+          token: 'tok-new',
+          issuedAt: '2026-11-28T13:00:00.000Z',
+          expiresAt: '2026-11-29T13:00:00.000Z',
+          status: 'active',
+        },
+      ],
+      lastMessage: {
+        recipient: 'ana@exemplo.com',
+        link: '/auth/confirm-email?token=tok-new',
+        sentAt: '2026-11-28T13:00:00.000Z',
+      },
+    };
+
+    it('should publish a new link, update the message and keep the same pending account (CA5)', () => {
+      service.currentAccount.set(pendingAccount);
+      service.lastDeliveryStatus.set('failed');
+      mockAuthData.resendConfirmationMessage.mockReturnValue(of(resentAccount));
+
+      let result: ResendResult | undefined;
+      service.resendConfirmation().subscribe((res) => {
+        result = res;
+      });
+
+      expect(mockAuthData.resendConfirmationMessage).toHaveBeenCalledWith(pendingAccount);
+      expect(mockAuthData.createAccount).not.toHaveBeenCalled();
+      expect(mockAuthData.createUser).not.toHaveBeenCalled();
+      expect(result).toEqual({ status: 'sent', account: resentAccount });
+      expect(service.currentAccount()).toEqual(resentAccount);
+      expect(service.currentAccount()?.id).toBe(pendingAccount.id);
+      expect(service.lastDeliveryStatus()).toBe('delivered');
+      expect(service.isEmailConfirmed()).toBe(false);
+    });
+
+    it('should locate the account by the expired token and publish a new link (CA5 & CA9)', () => {
+      mockAuthData.resendConfirmationByToken.mockReturnValue(of(resentAccount));
+
+      let result: ResendResult | undefined;
+      service.resendConfirmation('tok-old').subscribe((res) => {
+        result = res;
+      });
+
+      expect(mockAuthData.resendConfirmationByToken).toHaveBeenCalledWith('tok-old');
+      expect(mockAuthData.resendConfirmationMessage).not.toHaveBeenCalled();
+      expect(result?.status).toBe('sent');
+      expect(service.currentAccount()).toEqual(resentAccount);
+      expect(service.lastDeliveryStatus()).toBe('delivered');
+    });
+
+    it('should not publish another link for an already-confirmed account', () => {
+      const confirmedAccount: MockAuthAccount = {
+        ...resentAccount,
+        emailConfirmedAt: '2026-11-28T14:00:00.000Z',
+      };
+      mockAuthData.resendConfirmationByToken.mockReturnValue(of(confirmedAccount));
+
+      let result: ResendResult | undefined;
+      service.resendConfirmation('tok-old').subscribe((res) => {
+        result = res;
+      });
+
+      expect(result).toEqual({ status: 'already-confirmed', account: confirmedAccount });
+      expect(service.currentAccount()).toEqual(confirmedAccount);
+      expect(service.isEmailConfirmed()).toBe(true);
+      expect(service.lastDeliveryStatus()).toBeNull();
+    });
+
+    it('should report not-found without changing the state when the token belongs to no account', () => {
+      mockAuthData.resendConfirmationByToken.mockReturnValue(of(null));
+
+      let result: ResendResult | undefined;
+      service.resendConfirmation('tok-unknown').subscribe((res) => {
+        result = res;
+      });
+
+      expect(result).toEqual({ status: 'not-found', account: null });
+      expect(service.currentAccount()).toBeNull();
+      expect(service.lastDeliveryStatus()).toBeNull();
+    });
+
+    it('should keep the previous message and link when the simulated resend fails, then allow retrying (CA11)', () => {
+      service.currentAccount.set(pendingAccount);
+      service.lastDeliveryStatus.set('delivered');
+      service.setSimulateDeliveryFailure(true);
+
+      let caughtError: AuthError | undefined;
+      service.resendConfirmation().subscribe({
+        error: (error: AuthError) => {
+          caughtError = error;
+        },
+      });
+
+      expect(mockAuthData.resendConfirmationMessage).not.toHaveBeenCalled();
+      expect(caughtError?.code).toBe('DELIVERY_FAILED');
+      expect(caughtError?.message).toContain('Não foi possível reenviar');
+      expect(service.currentAccount()).toEqual(pendingAccount);
+      expect(service.currentAccount()?.lastMessage?.link).toBe('/auth/confirm-email?token=tok-old');
+      expect(service.lastDeliveryStatus()).toBe('delivered');
+
+      service.setSimulateDeliveryFailure(false);
+      mockAuthData.resendConfirmationMessage.mockReturnValue(of(resentAccount));
+
+      let result: ResendResult | undefined;
+      service.resendConfirmation().subscribe((res) => {
+        result = res;
+      });
+
+      expect(mockAuthData.resendConfirmationMessage).toHaveBeenCalledTimes(1);
+      expect(result?.status).toBe('sent');
+      expect(service.currentAccount()).toEqual(resentAccount);
+    });
+
+    it('should normalize a transport failure without changing the pending account', () => {
+      service.currentAccount.set(pendingAccount);
+      service.lastDeliveryStatus.set('failed');
+      mockAuthData.resendConfirmationMessage.mockReturnValue(
+        throwError(() => new Error('Failed to fetch')),
+      );
+
+      let caughtError: AuthError | undefined;
+      service.resendConfirmation().subscribe({
+        error: (error: AuthError) => {
+          caughtError = error;
+        },
+      });
+
+      expect(caughtError?.code).toBe('NETWORK_ERROR');
+      expect(caughtError?.message).toContain('Não foi possível reenviar');
+      expect(caughtError?.fieldErrors).toBeUndefined();
+      expect(service.currentAccount()).toEqual(pendingAccount);
+      expect(service.lastDeliveryStatus()).toBe('failed');
+    });
+
+    it('should time out after 15 seconds without an automatic retry', () => {
+      vi.useFakeTimers();
+      try {
+        service.currentAccount.set(pendingAccount);
+        mockAuthData.resendConfirmationMessage.mockReturnValue(NEVER);
+
+        let caughtError: AuthError | undefined;
+        service.resendConfirmation().subscribe({
+          error: (error: AuthError) => {
+            caughtError = error;
+          },
+        });
+
+        vi.advanceTimersByTime(14_999);
+        expect(caughtError).toBeUndefined();
+        expect(mockAuthData.resendConfirmationMessage).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(1);
+        expect(caughtError?.code).toBe('TIMEOUT');
+        expect(caughtError?.message).toContain('15 segundos');
+        expect(mockAuthData.resendConfirmationMessage).toHaveBeenCalledTimes(1);
       } finally {
         vi.useRealTimers();
       }

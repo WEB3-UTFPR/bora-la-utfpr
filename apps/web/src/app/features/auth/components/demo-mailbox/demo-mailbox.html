@@ -33,4 +33,25 @@
   } @else {
     <p class="empty-state">Nenhuma mensagem simulada enviada até o momento.</p>
   }
+
+  @if (canResend()) {
+    <div class="resend-action">
+      <button
+        type="button"
+        data-testid="resend-mailbox"
+        [disabled]="isResending()"
+        (click)="onResend()"
+      >
+        @if (isResending()) {
+          Solicitando novo link...
+        } @else {
+          Solicitar novo link
+        }
+      </button>
+    </div>
+  }
+
+  @if (resendError()) {
+    <p class="resend-error" data-testid="resend-error" role="alert">{{ resendError() }}</p>
+  }
 </aside>

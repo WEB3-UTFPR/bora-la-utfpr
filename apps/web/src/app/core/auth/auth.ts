@@ -28,6 +28,7 @@ export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 // Na E3 será substituído pela integração com o Supabase Auth.
 
 const CONFIRMATION_TIMEOUT_MS = 15_000;
+const RESEND_TIMEOUT_MS = 15_000;
 
 function normalizeConfirmationError(error: unknown): AuthError {
   if (error instanceof TimeoutError) {
@@ -42,6 +43,29 @@ function normalizeConfirmationError(error: unknown): AuthError {
     code: 'NETWORK_ERROR',
     message: 'Não foi possível confirmar o e-mail. Verifique sua conexão e tente novamente.',
   };
+}
+
+function normalizeResendError(error: unknown): AuthError {
+  if (error instanceof TimeoutError) {
+    return {
+      code: 'TIMEOUT',
+      message:
+        'O reenvio do link de confirmação demorou mais de 15 segundos. Verifique sua conexão e tente novamente.',
+    };
+  }
+
+  return {
+    code: 'NETWORK_ERROR',
+    message:
+      'Não foi possível reenviar o link de confirmação. Verifique sua conexão e tente novamente.',
+  };
+}
+
+export type ResendStatus = 'sent' | 'not-found' | 'already-confirmed';
+
+export interface ResendResult {
+  status: ResendStatus;
+  account: MockAuthAccount | null;
 }
 
 export interface AccountPermission {
@@ -100,6 +124,60 @@ export class AuthService {
       }),
       catchError((error: unknown) => throwError(() => normalizeConfirmationError(error))),
     );
+  }
+
+  resendConfirmation(token?: string): Observable<ResendResult> {
+    if (this.simulateDeliveryFailure()) {
+      const deliveryError: AuthError = {
+        code: 'DELIVERY_FAILED',
+        message: 'Não foi possível reenviar o link de confirmação. Tente novamente.',
+      };
+      return throwError(() => deliveryError);
+    }
+
+    const currentAccount = this.currentAccount();
+    let operation: Observable<MockAuthAccount | null>;
+
+    if (token) {
+      operation = this.mockAuthData.resendConfirmationByToken(token);
+    } else if (currentAccount) {
+      if (currentAccount.emailConfirmedAt) {
+        return of<ResendResult>({ status: 'already-confirmed', account: currentAccount });
+      }
+      operation = this.mockAuthData.resendConfirmationMessage(currentAccount);
+    } else {
+      return of<ResendResult>({ status: 'not-found', account: null });
+    }
+
+    return operation.pipe(
+      timeout(RESEND_TIMEOUT_MS),
+      map((saved) => this.toResendResult(saved)),
+      tap((result) => {
+        if (!result.account) {
+          return;
+        }
+
+        if (result.status === 'sent') {
+          this.currentAccount.set(result.account);
+          this.lastDeliveryStatus.set('delivered');
+        } else if (result.status === 'already-confirmed') {
+          this.currentAccount.set(result.account);
+        }
+      }),
+      catchError((error: unknown) => throwError(() => normalizeResendError(error))),
+    );
+  }
+
+  private toResendResult(saved: MockAuthAccount | null): ResendResult {
+    if (!saved) {
+      return { status: 'not-found', account: null };
+    }
+
+    if (saved.emailConfirmedAt) {
+      return { status: 'already-confirmed', account: saved };
+    }
+
+    return { status: 'sent', account: saved };
   }
 
   signUp(payload: SignUpPayload): Observable<SignUpResult> {

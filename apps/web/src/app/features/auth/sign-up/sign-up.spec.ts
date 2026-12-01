@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { of, Subject, throwError } from 'rxjs';
 import { SignUp } from './sign-up';
-import { AuthService } from '../../../core/auth/auth';
+import { AuthService, ResendResult } from '../../../core/auth/auth';
 import {
   AuthError,
   MockAuthAccount,
@@ -32,6 +32,7 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
     simulateDeliveryFailure: ReturnType<typeof signal<boolean>>;
     permissions: ReturnType<typeof signal<PermissionMap>>;
     setSimulateDeliveryFailure: ReturnType<typeof vi.fn>;
+    resendConfirmation: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -53,6 +54,7 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
       setSimulateDeliveryFailure: vi.fn((value: boolean) => {
         simulateDeliveryFailureSignal.set(value);
       }),
+      resendConfirmation: vi.fn(),
     };
 
     await TestBed.configureTestingModule({
@@ -479,6 +481,88 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
 
       expect(element.querySelector('app-demo-mailbox')).toBeTruthy();
       expect(element.textContent).toContain('Nenhum e-mail real foi enviado');
+    });
+  });
+
+  describe('CA11 — Recuperar a confirmação por reenvio sem repetir o cadastro', () => {
+    it('should request a new link after the failed first delivery without submitting the form again', () => {
+      component.form.setValue({
+        firstName: 'Lucas',
+        lastName: 'Menezes',
+        email: 'lucas.menezes@provedor-publico.com',
+        password: 'senhaForte123',
+        confirmPassword: 'senhaForte123',
+      });
+      fixture.detectChanges();
+
+      const pendingAccount: MockAuthAccount = {
+        id: 'a-resend',
+        email: 'lucas.menezes@provedor-publico.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'r-resend',
+      };
+
+      const resentAccount: MockAuthAccount = {
+        ...pendingAccount,
+        confirmationLinks: [
+          {
+            token: 'tok-new',
+            issuedAt: '2026-11-28T13:00:00.000Z',
+            expiresAt: '2026-11-29T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+        lastMessage: {
+          recipient: 'lucas.menezes@provedor-publico.com',
+          link: '/auth/confirm-email?token=tok-new',
+          sentAt: '2026-11-28T13:00:00.000Z',
+        },
+      };
+
+      authServiceMock.signUp.mockImplementation(() => {
+        currentAccountSignal.set(pendingAccount);
+        lastDeliveryStatusSignal.set('failed');
+        return of({
+          user: {
+            id: 'u-resend',
+            firstName: 'Lucas',
+            lastName: 'Menezes',
+            authUserId: pendingAccount.id,
+            recoveryStreak: 0,
+            infractionCount: 0,
+            blockCount: 0,
+          },
+          authAccount: pendingAccount,
+          deliveryStatus: 'failed',
+        });
+      });
+
+      component.onSubmit();
+      fixture.detectChanges();
+
+      expect(element.querySelector('[data-testid="delivery-failure"]')).toBeTruthy();
+      expect(element.querySelector('[data-testid="resend-mailbox"]')).toBeTruthy();
+
+      authServiceMock.resendConfirmation.mockImplementation(() => {
+        currentAccountSignal.set(resentAccount);
+        lastDeliveryStatusSignal.set('delivered');
+        return of<ResendResult>({ status: 'sent', account: resentAccount });
+      });
+
+      const resendButton = element.querySelector<HTMLButtonElement>(
+        '[data-testid="resend-mailbox"]',
+      );
+      resendButton?.click();
+      fixture.detectChanges();
+
+      expect(authServiceMock.signUp).toHaveBeenCalledTimes(1);
+      expect(authServiceMock.resendConfirmation).toHaveBeenCalledTimes(1);
+      const successPanel = element.querySelector('[data-testid="delivery-success"]');
+      expect(successPanel?.querySelector('a')?.getAttribute('href')).toBe(
+        '/auth/confirm-email?token=tok-new',
+      );
     });
   });
 });
