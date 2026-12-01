@@ -1,7 +1,13 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { ConfirmationLink, MockAuthAccount, MockAuthMessage, User } from './auth.model';
+import { map, Observable, of, switchMap } from 'rxjs';
+import {
+  ConfirmationLink,
+  ConfirmationResult,
+  MockAuthAccount,
+  MockAuthMessage,
+  User,
+} from './auth.model';
 
 // TODO #22: Mock de dados para autenticação e confirmação no MVP via json-server.
 // Na E3 será substituído pela integração com o BaaS Supabase.
@@ -87,5 +93,58 @@ export class MockAuthData {
       confirmationLinks: [...account.confirmationLinks, newLink],
       lastMessage,
     });
+  }
+
+  confirmEmail(token: string): Observable<ConfirmationResult> {
+    // TODO #22: o json-server não filtra arrays aninhados; a migração para o
+    // Supabase deve localizar o link pelo token sem trazer todas as contas ao navegador.
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      switchMap((accounts) => {
+        let match: { account: MockAuthAccount; link: ConfirmationLink } | null = null;
+
+        for (const account of accounts) {
+          const link = account.confirmationLinks.find((candidate) => candidate.token === token);
+          if (link) {
+            match = { account, link };
+            break;
+          }
+        }
+
+        if (!match) {
+          return of<ConfirmationResult>({ status: 'invalid', account: null });
+        }
+
+        const { account, link } = match;
+
+        if (link.status === 'used') {
+          return of<ConfirmationResult>({ status: 'already-confirmed', account });
+        }
+
+        if (link.status !== 'active') {
+          return of<ConfirmationResult>({ status: 'invalid', account: null });
+        }
+
+        if (account.emailConfirmedAt) {
+          return of<ConfirmationResult>({ status: 'already-confirmed', account });
+        }
+
+        const now = this.clock();
+        if (now.getTime() >= new Date(link.expiresAt).getTime()) {
+          return of<ConfirmationResult>({ status: 'invalid', account: null });
+        }
+
+        const emailConfirmedAt = now.toISOString();
+        const confirmationLinks = account.confirmationLinks.map((candidate) =>
+          candidate.token === token ? { ...candidate, status: 'used' as const } : candidate,
+        );
+
+        return this.http
+          .patch<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${account.id}`, {
+            emailConfirmedAt,
+            confirmationLinks,
+          })
+          .pipe(map((saved) => ({ status: 'confirmed' as const, account: saved })));
+      }),
+    );
   }
 }

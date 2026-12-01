@@ -1,3 +1,50 @@
 <section class="confirm-email-page">
   <h1>Confirmar e-mail</h1>
+
+  @switch (status()) {
+    @case ('idle') {
+      <p role="status">Aguardando o link de confirmação...</p>
+    }
+    @case ('loading') {
+      <p data-testid="confirmation-loading" role="status">Confirmando seu e-mail...</p>
+    }
+    @case ('confirmed') {
+      <div class="confirmation-success" data-testid="confirmation-success" role="status">
+        <p>E-mail confirmado com sucesso.</p>
+        <p>Suas permissões já consideram a confirmação.</p>
+      </div>
+      <app-account-permissions />
+    }
+    @case ('already-confirmed') {
+      <div
+        class="confirmation-already-confirmed"
+        data-testid="confirmation-already-confirmed"
+        role="status"
+      >
+        <p>E-mail já confirmado.</p>
+      </div>
+    }
+    @case ('invalid') {
+      <div class="confirmation-invalid" data-testid="confirmation-invalid" role="alert">
+        <p>Este link de confirmação é inválido ou expirou.</p>
+        <p>Solicite outro link de confirmação.</p>
+      </div>
+    }
+    @case ('error') {
+      <div class="confirmation-error" data-testid="confirmation-error" role="alert">
+        <p>{{ errorMessage() }}</p>
+        <button type="button" data-testid="confirmation-retry" (click)="retry()">
+          Tentar novamente
+        </button>
+      </div>
+    }
+    @default {
+      <div class="confirmation-unknown" data-testid="confirmation-unknown" role="alert">
+        <p>Não foi possível interpretar o estado da confirmação.</p>
+        <button type="button" data-testid="confirmation-retry" (click)="retry()">
+          Tentar novamente
+        </button>
+      </div>
+    }
+  }
 </section>

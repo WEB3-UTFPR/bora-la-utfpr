@@ -35,6 +35,13 @@ export interface MockAuthAccount {
   registrationId: string;
 }
 
+export type ConfirmationStatus = 'confirmed' | 'already-confirmed' | 'invalid';
+
+export interface ConfirmationResult {
+  status: ConfirmationStatus;
+  account: MockAuthAccount | null;
+}
+
 export interface SignUpPayload {
   firstName: string;
   lastName: string;

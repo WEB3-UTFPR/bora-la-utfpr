@@ -1,7 +1,18 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { catchError, map, Observable, of, switchMap, throwError } from 'rxjs';
+import {
+  catchError,
+  map,
+  Observable,
+  of,
+  switchMap,
+  tap,
+  throwError,
+  timeout,
+  TimeoutError,
+} from 'rxjs';
 import {
   AuthError,
+  ConfirmationResult,
   MockAuthAccount,
   SignUpDeliveryStatus,
   SignUpPayload,
@@ -10,9 +21,28 @@ import {
 } from './auth.model';
 import { MockAuthData } from './mock-auth-data';
 
+export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
+
 // TODO #22: Serviço de Autenticação para MVP (E2).
 // Concentra operações de cadastro, confirmação e estado simulado.
 // Na E3 será substituído pela integração com o Supabase Auth.
+
+const CONFIRMATION_TIMEOUT_MS = 15_000;
+
+function normalizeConfirmationError(error: unknown): AuthError {
+  if (error instanceof TimeoutError) {
+    return {
+      code: 'TIMEOUT',
+      message:
+        'A confirmação do e-mail demorou mais de 15 segundos. Verifique sua conexão e tente novamente.',
+    };
+  }
+
+  return {
+    code: 'NETWORK_ERROR',
+    message: 'Não foi possível confirmar o e-mail. Verifique sua conexão e tente novamente.',
+  };
+}
 
 export interface AccountPermission {
   readonly allowed: boolean;
@@ -58,6 +88,18 @@ export class AuthService {
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {
     this.simulateDeliveryFailure.set(shouldFail);
+  }
+
+  confirmEmail(token: string): Observable<ConfirmationResult> {
+    return this.mockAuthData.confirmEmail(token).pipe(
+      timeout(CONFIRMATION_TIMEOUT_MS),
+      tap((result) => {
+        if (result.account) {
+          this.currentAccount.set(result.account);
+        }
+      }),
+      catchError((error: unknown) => throwError(() => normalizeConfirmationError(error))),
+    );
   }
 
   signUp(payload: SignUpPayload): Observable<SignUpResult> {

@@ -1,8 +1,15 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { AuthService } from './auth';
+import { NEVER, of, throwError } from 'rxjs';
+import { AccountPermissions, AuthService } from './auth';
 import { MockAuthData } from './mock-auth-data';
-import { AuthError, MockAuthAccount, SignUpPayload, SignUpResult, User } from './auth.model';
+import {
+  AuthError,
+  ConfirmationResult,
+  MockAuthAccount,
+  SignUpPayload,
+  SignUpResult,
+  User,
+} from './auth.model';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -10,6 +17,7 @@ describe('AuthService', () => {
     createAccount: ReturnType<typeof vi.fn>;
     createUser: ReturnType<typeof vi.fn>;
     sendConfirmationMessage: ReturnType<typeof vi.fn>;
+    confirmEmail: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -17,6 +25,7 @@ describe('AuthService', () => {
       createAccount: vi.fn(),
       createUser: vi.fn(),
       sendConfirmationMessage: vi.fn(),
+      confirmEmail: vi.fn(),
     };
 
     TestBed.configureTestingModule({
@@ -215,12 +224,138 @@ describe('AuthService', () => {
         searchTrips: { allowed: true, reason: null },
         requestRide: { allowed: true, reason: null },
         offerRide: { allowed: true, reason: null },
+      } satisfies AccountPermissions);
+    });
+  });
+
+  describe('CA4 & CA10 — Interpretação do link de confirmação', () => {
+    const pendingAccount: MockAuthAccount = {
+      id: 'account-5',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-5',
+    };
+
+    const confirmedAccount: MockAuthAccount = {
+      ...pendingAccount,
+      emailConfirmedAt: '2026-11-30T12:00:00.000Z',
+    };
+
+    it('should update the current account and permissions after an active link confirms the email without granting a driver role', () => {
+      service.currentAccount.set(pendingAccount);
+      mockAuthData.confirmEmail.mockReturnValue(
+        of({ status: 'confirmed', account: confirmedAccount } satisfies ConfirmationResult),
+      );
+
+      let result: ConfirmationResult | undefined;
+      service.confirmEmail('tok-active').subscribe((res) => {
+        result = res;
       });
-      expect(Object.keys(service.permissions()).sort()).toEqual([
-        'offerRide',
-        'requestRide',
-        'searchTrips',
-      ]);
+
+      expect(mockAuthData.confirmEmail).toHaveBeenCalledWith('tok-active');
+      expect(result?.status).toBe('confirmed');
+      expect(service.currentAccount()).toEqual(confirmedAccount);
+      expect(service.isEmailConfirmed()).toBe(true);
+      expect(service.permissions()).toEqual({
+        searchTrips: { allowed: true, reason: null },
+        requestRide: { allowed: true, reason: null },
+        offerRide: { allowed: true, reason: null },
+      } satisfies AccountPermissions);
+    });
+
+    it('should surface an already-confirmed email for a used link and keep the confirmed account', () => {
+      mockAuthData.confirmEmail.mockReturnValue(
+        of({ status: 'already-confirmed', account: confirmedAccount } satisfies ConfirmationResult),
+      );
+
+      let result: ConfirmationResult | undefined;
+      service.confirmEmail('tok-used').subscribe((res) => {
+        result = res;
+      });
+
+      expect(result?.status).toBe('already-confirmed');
+      expect(service.currentAccount()).toEqual(confirmedAccount);
+      expect(service.isEmailConfirmed()).toBe(true);
+    });
+
+    it('should keep a pending account unchanged for an invalid or unknown token', () => {
+      service.currentAccount.set(pendingAccount);
+      mockAuthData.confirmEmail.mockReturnValue(
+        of({ status: 'invalid', account: null } satisfies ConfirmationResult),
+      );
+
+      let result: ConfirmationResult | undefined;
+      service.confirmEmail('tok-unknown').subscribe((res) => {
+        result = res;
+      });
+
+      expect(result).toEqual({ status: 'invalid', account: null });
+      expect(service.currentAccount()).toEqual(pendingAccount);
+      expect(service.isEmailConfirmed()).toBe(false);
+      expect(service.permissions().requestRide.allowed).toBe(false);
+      expect(service.permissions().offerRide.allowed).toBe(false);
+    });
+  });
+
+  describe('CA4 — Falha de transporte na confirmação', () => {
+    const pendingAccount: MockAuthAccount = {
+      id: 'account-6',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-6',
+    };
+
+    it('should normalize network failures into an AuthError without changing the pending account', () => {
+      service.currentAccount.set(pendingAccount);
+      mockAuthData.confirmEmail.mockReturnValue(throwError(() => new Error('Failed to fetch')));
+
+      let result: ConfirmationResult | undefined;
+      let caughtError: AuthError | undefined;
+      service.confirmEmail('tok-active').subscribe({
+        next: (res) => {
+          result = res;
+        },
+        error: (error: AuthError) => {
+          caughtError = error;
+        },
+      });
+
+      expect(result).toBeUndefined();
+      expect(caughtError?.code).toBe('NETWORK_ERROR');
+      expect(caughtError?.message).toContain('Não foi possível confirmar o e-mail');
+      expect(caughtError?.fieldErrors).toBeUndefined();
+      expect(service.currentAccount()).toEqual(pendingAccount);
+      expect(service.isEmailConfirmed()).toBe(false);
+    });
+
+    it('should time out after 15 seconds with a normalized error and no automatic retry', () => {
+      vi.useFakeTimers();
+      try {
+        mockAuthData.confirmEmail.mockReturnValue(NEVER);
+
+        let caughtError: AuthError | undefined;
+        service.confirmEmail('tok-active').subscribe({
+          error: (error: AuthError) => {
+            caughtError = error;
+          },
+        });
+
+        vi.advanceTimersByTime(14_999);
+        expect(caughtError).toBeUndefined();
+        expect(mockAuthData.confirmEmail).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(1);
+        expect(caughtError?.code).toBe('TIMEOUT');
+        expect(caughtError?.message).toContain('15 segundos');
+        expect(caughtError?.fieldErrors).toBeUndefined();
+        expect(mockAuthData.confirmEmail).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
