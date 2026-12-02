@@ -105,6 +105,7 @@ describe('AuthService', () => {
         firstName: 'Ana',
         lastName: 'Paula',
         email: 'ana.paula@provedor-publico.com',
+        registrationId: expect.any(String),
       });
       expect(mockAuthData.sendConfirmationMessage).toHaveBeenCalledWith(mockAccount);
 
@@ -198,6 +199,147 @@ describe('AuthService', () => {
       expect(caughtError).toBeDefined();
       expect(caughtError?.code).toBe('NETWORK_ERROR');
       expect(caughtError?.message).toContain('Não foi possível concluir o cadastro');
+    });
+  });
+
+  describe('CA12 — Retomar uma tentativa com resultado desconhecido', () => {
+    const payload: SignUpPayload = {
+      firstName: 'Ana',
+      lastName: 'Paula',
+      email: 'ana@exemplo.com',
+      password: 'senhaSegura123',
+    };
+
+    it('should report an unknown outcome on timeout without claiming failure or success', () => {
+      vi.useFakeTimers();
+      try {
+        mockAuthData.registerOrReconcileAccount.mockReturnValue(NEVER);
+
+        let result: SignUpResult | undefined;
+        let caughtError: AuthError | undefined;
+        service.signUp(payload).subscribe({
+          next: (res) => {
+            result = res;
+          },
+          error: (err: AuthError) => {
+            caughtError = err;
+          },
+        });
+
+        vi.advanceTimersByTime(14_999);
+        expect(caughtError).toBeUndefined();
+        expect(result).toBeUndefined();
+
+        vi.advanceTimersByTime(1);
+        expect(result).toBeUndefined();
+        expect(caughtError).toBeDefined();
+        expect(caughtError?.code).toBe('UNKNOWN_OUTCOME');
+        expect(caughtError?.message).toContain('Não foi possível confirmar');
+        expect(caughtError?.message).not.toContain('falhou');
+        expect(caughtError?.message).not.toContain('concluído com sucesso');
+        expect(service.currentUser()).toBeNull();
+        expect(service.currentAccount()).toBeNull();
+        expect(service.lastDeliveryStatus()).toBe('unknown');
+        expect(mockAuthData.registerOrReconcileAccount).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should propagate a data-layer unknown result without claiming failure or success', () => {
+      mockAuthData.registerOrReconcileAccount.mockReturnValue(
+        throwError(
+          () =>
+            ({
+              code: 'UNKNOWN_OUTCOME',
+              message:
+                'Não foi possível confirmar se o cadastro foi concluído. Tente novamente e, se a conta já existir, siga a orientação de acesso ou reenvio.',
+            }) satisfies AuthError,
+        ),
+      );
+
+      let caughtError: AuthError | undefined;
+      service.signUp(payload).subscribe({
+        error: (err: AuthError) => {
+          caughtError = err;
+        },
+      });
+
+      expect(caughtError?.code).toBe('UNKNOWN_OUTCOME');
+      expect(caughtError?.message).toContain('Não foi possível confirmar');
+      expect(service.lastDeliveryStatus()).toBe('unknown');
+      expect(service.currentAccount()).toBeNull();
+      expect(service.currentUser()).toBeNull();
+    });
+
+    it('should allow retry after unknown outcome and reuse existing-account guidance without duplication', () => {
+      mockAuthData.registerOrReconcileAccount.mockReturnValueOnce(
+        throwError(
+          () =>
+            ({
+              code: 'UNKNOWN_OUTCOME',
+              message: 'Não foi possível confirmar se o cadastro foi concluído.',
+            }) satisfies AuthError,
+        ),
+      );
+
+      let firstError: AuthError | undefined;
+      service.signUp(payload).subscribe({
+        error: (err: AuthError) => {
+          firstError = err;
+        },
+      });
+      expect(firstError?.code).toBe('UNKNOWN_OUTCOME');
+
+      const firstCallPayload = mockAuthData.registerOrReconcileAccount.mock.calls[0][0] as {
+        registrationId?: string;
+      };
+      expect(firstCallPayload.registrationId).toEqual(expect.any(String));
+
+      const pendingAccount: MockAuthAccount = {
+        id: 'acc-existing',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-existing',
+      };
+      const existingUser: User = {
+        id: 'user-existing',
+        firstName: 'Ana',
+        lastName: 'Paula',
+        authUserId: 'acc-existing',
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+
+      mockAuthData.registerOrReconcileAccount.mockReturnValueOnce(
+        of({
+          status: 'existing-pending',
+          authAccount: pendingAccount,
+          user: existingUser,
+        }),
+      );
+
+      let secondError: AuthError | undefined;
+      service.signUp(payload).subscribe({
+        error: (err: AuthError) => {
+          secondError = err;
+        },
+      });
+
+      const secondCallPayload = mockAuthData.registerOrReconcileAccount.mock.calls[1][0] as {
+        registrationId?: string;
+      };
+      expect(secondCallPayload.registrationId).toBe(firstCallPayload.registrationId);
+
+      expect(secondError?.code).toBe('EMAIL_ALREADY_EXISTS_PENDING');
+      expect(service.currentAccount()).toEqual(pendingAccount);
+      expect(service.currentUser()).toEqual(existingUser);
+      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
+      expect(mockAuthData.createAccount).not.toHaveBeenCalled();
+      expect(mockAuthData.createUser).not.toHaveBeenCalled();
     });
   });
 

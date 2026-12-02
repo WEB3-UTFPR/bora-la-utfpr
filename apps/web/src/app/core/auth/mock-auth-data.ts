@@ -1,7 +1,8 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { map, Observable, of, switchMap } from 'rxjs';
+import { catchError, map, Observable, of, switchMap, throwError } from 'rxjs';
 import {
+  AuthError,
   ConfirmationLink,
   ConfirmationResult,
   MockAuthAccount,
@@ -35,6 +36,14 @@ export interface RegisterAccountResult {
   status: RegisterAccountStatus;
   authAccount: MockAuthAccount;
   user: User;
+}
+
+export function createUnknownOutcomeError(): AuthError {
+  return {
+    code: 'UNKNOWN_OUTCOME',
+    message:
+      'Não foi possível confirmar se o cadastro foi concluído. Verifique sua conexão e tente novamente. Se a conta já existir, siga a orientação de acesso ou reenvio.',
+  };
 }
 
 @Injectable({
@@ -112,6 +121,9 @@ export class MockAuthData {
                 })),
               ),
             ),
+            // Uma gravação já iniciada sem resposta impede afirmar se a conta
+            // ou o perfil foram persistidos (CA12).
+            catchError(() => throwError(() => createUnknownOutcomeError())),
           );
         }
 
@@ -119,7 +131,9 @@ export class MockAuthData {
           ? 'existing-confirmed'
           : 'existing-pending';
 
-        return this.reconcileUserForAccount(existingAccount, existingStatus, data);
+        return this.reconcileUserForAccount(existingAccount, existingStatus, data).pipe(
+          catchError(() => throwError(() => createUnknownOutcomeError())),
+        );
       }),
     );
   }

@@ -7,6 +7,12 @@
     </div>
   }
 
+  @if (unknownOutcomeMessage()) {
+    <div id="sign-up-unknown" class="unknown-message" data-testid="sign-up-unknown" role="status">
+      {{ unknownOutcomeMessage() }}
+    </div>
+  }
+
   <form [formGroup]="form" (ngSubmit)="onSubmit()" class="sign-up-form" novalidate>
     <div class="form-field">
       <label for="firstName">Nome</label>

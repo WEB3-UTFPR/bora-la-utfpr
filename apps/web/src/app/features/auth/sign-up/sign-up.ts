@@ -55,6 +55,7 @@ export class SignUp {
 
   readonly isLoading = signal(false);
   readonly errorMessage = signal<string | null>(null);
+  readonly unknownOutcomeMessage = signal<string | null>(null);
 
   constructor() {
     effect(() => {
@@ -102,6 +103,7 @@ export class SignUp {
 
     this.isLoading.set(true);
     this.errorMessage.set(null);
+    this.unknownOutcomeMessage.set(null);
 
     const { firstName, lastName, email, password } = this.form.getRawValue();
 
@@ -111,6 +113,14 @@ export class SignUp {
       },
       error: (error: AuthError) => {
         this.isLoading.set(false);
+        if (error?.code === 'UNKNOWN_OUTCOME') {
+          this.unknownOutcomeMessage.set(
+            error.message ||
+              'Não foi possível confirmar se o cadastro foi concluído. Tente novamente.',
+          );
+          return;
+        }
+
         this.errorMessage.set(
           error?.message || 'Ocorreu uma falha ao enviar o cadastro. Tente novamente.',
         );

@@ -19,7 +19,7 @@ import {
   SignUpResult,
   User,
 } from './auth.model';
-import { MockAuthData } from './mock-auth-data';
+import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
@@ -29,6 +29,7 @@ export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
 const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
+const SIGN_UP_TIMEOUT_MS = 15_000;
 
 function normalizeConfirmationError(error: unknown): AuthError {
   if (error instanceof TimeoutError) {
@@ -118,6 +119,10 @@ export class AuthService {
   readonly lastDeliveryStatus = signal<SignUpDeliveryStatus | null>(null);
   readonly simulateDeliveryFailure = signal<boolean>(false);
 
+  // Reutilizado na retomada de um cadastro cuja resposta não foi confirmada,
+  // para que a nova tentativa não repita cegamente as gravações (CA12).
+  private pendingRegistration: { email: string; registrationId: string } | null = null;
+
   readonly isEmailConfirmed = computed(() => !!this.currentAccount()?.emailConfirmedAt);
   readonly permissions = computed(() => deriveAccountPermissions(this.isEmailConfirmed()));
 
@@ -193,62 +198,46 @@ export class AuthService {
 
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
     const { firstName, lastName, email } = payload;
+    const normalizedEmail = email.trim().toLowerCase();
+    const registrationId = this.registrationIdFor(normalizedEmail);
 
-    return this.mockAuthData.registerOrReconcileAccount({ firstName, lastName, email }).pipe(
-      switchMap((registration) => {
-        if (registration.status === 'existing-confirmed') {
-          const confirmedError: AuthError = {
-            code: 'EMAIL_ALREADY_EXISTS',
-            message:
-              'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
-            fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-          };
-          return throwError(() => confirmedError);
-        }
+    this.pendingRegistration = { email: normalizedEmail, registrationId };
 
-        if (registration.status === 'existing-pending') {
-          this.currentUser.set(registration.user);
-          this.currentAccount.set(registration.authAccount);
-          this.lastDeliveryStatus.set(null);
+    return this.mockAuthData
+      .registerOrReconcileAccount({ firstName, lastName, email, registrationId })
+      .pipe(
+        switchMap((registration) => {
+          if (registration.status === 'existing-confirmed') {
+            this.pendingRegistration = null;
 
-          const pendingError: AuthError = {
-            code: 'EMAIL_ALREADY_EXISTS_PENDING',
-            message:
-              'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
-            fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-          };
-          return throwError(() => pendingError);
-        }
-
-        const { authAccount, user } = registration;
-
-        if (this.simulateDeliveryFailure()) {
-          this.currentUser.set(user);
-          this.currentAccount.set(authAccount);
-          this.lastDeliveryStatus.set('failed');
-
-          const failedResult: SignUpResult = {
-            user,
-            authAccount,
-            deliveryStatus: 'failed',
-          };
-          return of(failedResult);
-        }
-
-        return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
-          map((updatedAccount) => {
-            this.currentUser.set(user);
-            this.currentAccount.set(updatedAccount);
-            this.lastDeliveryStatus.set('delivered');
-
-            const result: SignUpResult = {
-              user,
-              authAccount: updatedAccount,
-              deliveryStatus: 'delivered',
+            const confirmedError: AuthError = {
+              code: 'EMAIL_ALREADY_EXISTS',
+              message:
+                'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
+              fieldErrors: { email: 'Este e-mail já está cadastrado.' },
             };
-            return result;
-          }),
-          catchError(() => {
+            return throwError(() => confirmedError);
+          }
+
+          if (registration.status === 'existing-pending') {
+            this.pendingRegistration = null;
+            this.currentUser.set(registration.user);
+            this.currentAccount.set(registration.authAccount);
+            this.lastDeliveryStatus.set(null);
+
+            const pendingError: AuthError = {
+              code: 'EMAIL_ALREADY_EXISTS_PENDING',
+              message:
+                'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
+              fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+            };
+            return throwError(() => pendingError);
+          }
+
+          const { authAccount, user } = registration;
+
+          if (this.simulateDeliveryFailure()) {
+            this.pendingRegistration = null;
             this.currentUser.set(user);
             this.currentAccount.set(authAccount);
             this.lastDeliveryStatus.set('failed');
@@ -259,21 +248,67 @@ export class AuthService {
               deliveryStatus: 'failed',
             };
             return of(failedResult);
-          }),
-        );
-      }),
-      catchError((error: unknown) => {
-        if (isAuthError(error)) {
-          return throwError(() => error);
-        }
+          }
 
-        const authError: AuthError = {
-          code: 'NETWORK_ERROR',
-          message:
-            'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
-        };
-        return throwError(() => authError);
-      }),
-    );
+          return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
+            map((updatedAccount) => {
+              this.pendingRegistration = null;
+              this.currentUser.set(user);
+              this.currentAccount.set(updatedAccount);
+              this.lastDeliveryStatus.set('delivered');
+
+              const result: SignUpResult = {
+                user,
+                authAccount: updatedAccount,
+                deliveryStatus: 'delivered',
+              };
+              return result;
+            }),
+            catchError(() => {
+              this.pendingRegistration = null;
+              this.currentUser.set(user);
+              this.currentAccount.set(authAccount);
+              this.lastDeliveryStatus.set('failed');
+
+              const failedResult: SignUpResult = {
+                user,
+                authAccount,
+                deliveryStatus: 'failed',
+              };
+              return of(failedResult);
+            }),
+          );
+        }),
+        timeout(SIGN_UP_TIMEOUT_MS),
+        catchError((error: unknown) => {
+          if (isAuthError(error)) {
+            if (error.code === 'UNKNOWN_OUTCOME') {
+              this.lastDeliveryStatus.set('unknown');
+            }
+            return throwError(() => error);
+          }
+
+          if (error instanceof TimeoutError) {
+            this.lastDeliveryStatus.set('unknown');
+            return throwError(() => createUnknownOutcomeError());
+          }
+
+          const authError: AuthError = {
+            code: 'NETWORK_ERROR',
+            message:
+              'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
+          };
+          return throwError(() => authError);
+        }),
+      );
+  }
+
+  private registrationIdFor(normalizedEmail: string): string {
+    const pending = this.pendingRegistration;
+    if (pending && pending.email === normalizedEmail) {
+      return pending.registrationId;
+    }
+
+    return crypto.randomUUID();
   }
 }

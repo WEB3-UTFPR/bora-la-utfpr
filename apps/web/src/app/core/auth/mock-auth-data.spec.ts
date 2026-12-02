@@ -9,6 +9,7 @@ import {
   RegisterAccountResult,
 } from './mock-auth-data';
 import {
+  AuthError,
   ConfirmationLink,
   ConfirmationResult,
   ConfirmationStatus,
@@ -537,6 +538,73 @@ describe('MockAuthData', () => {
         status: 'existing-confirmed',
         authAccount: confirmedAccount,
         user: existingUser,
+      });
+    });
+
+    it('should report an unknown outcome when a write loses its response after the account was persisted', () => {
+      let caughtError: AuthError | undefined;
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+          registrationId: 'reg-attempt',
+        })
+        .subscribe({
+          error: (error: AuthError) => {
+            caughtError = error;
+          },
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
+
+      const postAccountReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      const persistedAccount: MockAuthAccount = {
+        ...existingAccount,
+        id: 'acc-partial',
+        registrationId: 'reg-attempt',
+      };
+      postAccountReq.flush(persistedAccount);
+
+      httpMock
+        .expectOne(`${baseUrl}/users`)
+        .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+      expect(caughtError?.code).toBe('UNKNOWN_OUTCOME');
+      expect(caughtError?.message).toContain('Não foi possível confirmar');
+      expect(caughtError?.message).not.toContain('falhou');
+    });
+
+    it('should reconcile a partial account after an unknown outcome without creating a second account', () => {
+      let result: RegisterAccountResult | undefined;
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+          registrationId: 'reg-attempt',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([existingAccount]);
+
+      const getUsersReq = httpMock.expectOne(`${baseUrl}/users`);
+      getUsersReq.flush([]);
+
+      const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(postUserReq.request.method).toBe('POST');
+      expect(postUserReq.request.body.authUserId).toBe(existingAccount.id);
+      const createdUser: User = postUserReq.request.body;
+      postUserReq.flush(createdUser);
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+
+      expect(result).toEqual({
+        status: 'existing-pending',
+        authAccount: existingAccount,
+        user: createdUser,
       });
     });
 
