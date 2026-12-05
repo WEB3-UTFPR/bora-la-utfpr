@@ -80,6 +80,44 @@ main,
   padding: var(--space-xl) var(--layout-margin);
 }
 
+.app-header {
+  margin-bottom: var(--space-lg);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--color-disabled);
+}
+
+.app-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+
+.app-nav-link {
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--color-text-muted);
+  font-family: var(--font-heading);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+
+.app-nav-link:hover,
+.app-nav-link-active {
+  color: var(--color-text);
+  border-bottom-color: var(--color-primary);
+}
+
+.app-nav-link:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.trips-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
 .vehicles-page {
   display: flex;
   flex-direction: column;

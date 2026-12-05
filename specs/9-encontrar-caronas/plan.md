@@ -20,7 +20,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Criar o layout comum com rotas filhas e `/` levando à busca**
+- [x] **Tarefa 1 — Criar o layout comum com rotas filhas e `/` levando à busca**
   - Cobre: passo técnico que destrava CA1 e CA4 (ID18).
   - Teste primeiro: `app.spec.ts` navega para `/` e espera cair em `/trips` com o cabeçalho e os dois links; navega para `/vehicles` e espera o mesmo cabeçalho com a página de veículos dentro. Falha porque hoje `/` vai para `/vehicles` e não há cabeçalho.
   - Arquivos previstos: `apps/web/src/app/app.routes.ts`, `apps/web/src/app/app.spec.ts`, `apps/web/src/app/layout/app-shell.ts`, `apps/web/src/app/layout/app-shell.html`, `apps/web/src/app/features/trips/trips.routes.ts`, `apps/web/src/app/features/trips/trips-page.ts`, `apps/web/src/app/features/trips/trips-page.html`, `apps/web/src/styles.css`.

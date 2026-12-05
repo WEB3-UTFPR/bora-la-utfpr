@@ -27,11 +27,46 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
+  it('should redirect / to /trips inside the common layout with the header links (ID18)', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(router.url).toBe('/trips');
+    const compiled = fixture.nativeElement as HTMLElement;
+    const links = Array.from(compiled.querySelectorAll<HTMLAnchorElement>('header nav a'));
+    expect(links.map((link) => link.textContent?.trim())).toEqual(['Caronas', 'Meus veículos']);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/trips', '/vehicles']);
+    expect(compiled.querySelector('h1')?.textContent).toContain('Encontrar caronas');
+  });
+
+  it('should render /vehicles inside the same common layout (ID18)', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/vehicles');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const links = Array.from(compiled.querySelectorAll<HTMLAnchorElement>('header nav a'));
+    expect(links.map((link) => link.textContent?.trim())).toEqual(['Caronas', 'Meus veículos']);
+    expect(compiled.querySelector('h1')?.textContent).toContain('Meus veículos');
+  });
+
   it('should navigate to /vehicles and display the empty state orientation when the user has no vehicles (CA4)', async () => {
     const fixture = TestBed.createComponent(App);
     const router = TestBed.inject(Router);
 
     await router.navigateByUrl('/vehicles');
+    fixture.detectChanges();
+    await fixture.whenStable();
     const req = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
     req.flush([]);
 
