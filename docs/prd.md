@@ -172,7 +172,7 @@ manualmente.
 
 **Regras relacionadas:** RN06, RN07, RN11.
 
-### US07 — Encontrar caronas próximas · `Must Have` · `M` · Status: `Ready`
+### US07 — Encontrar caronas próximas · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa interessada em caronas, **eu quero** pesquisar viagens por local,
 sentido e data **para que** eu possa encontrar uma opção adequada ao meu
@@ -396,3 +396,4 @@ conclusão da viagem **para que** o histórico de viagens realizadas permaneça 
 | Data | Versão | O que mudou |
 | :--- | :----- | :---------- |
 | 2026-09-15 | 1.0.0 | Versão inicial produzida pela entrevista `/utf-prd`. |
+| 2026-12-05 | 1.0.1 | US07 passa a `Live` (#9). |
