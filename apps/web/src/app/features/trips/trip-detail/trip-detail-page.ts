@@ -7,6 +7,7 @@ import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { PublicTrip, TripServiceError } from '../../../core/trips/trip.model';
 import { TripService } from '../../../core/trips/trip.service';
+import { TripRouteMap } from '../trip-route-map/trip-route-map';
 
 type TripDetailState =
   | { status: 'loading' }
@@ -16,7 +17,7 @@ type TripDetailState =
 
 @Component({
   selector: 'app-trip-detail-page',
-  imports: [DatePipe, I18nPluralPipe, RouterLink, Button, Message],
+  imports: [DatePipe, I18nPluralPipe, RouterLink, Button, Message, TripRouteMap],
   templateUrl: './trip-detail-page.html',
 })
 export class TripDetailPage {

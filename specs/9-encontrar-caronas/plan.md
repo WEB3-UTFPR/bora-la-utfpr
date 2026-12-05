@@ -45,7 +45,7 @@
   - Teste primeiro: `trip.service.spec.ts` prova `getPublicTrip` (disponível, indisponível por cancelada/lotada/passada/404, erro de rede) e que placa/cor não saem do service; `trip-detail-page.spec.ts` usa `RouterTestingHarness` em `/trips/trip-1` e prova que o `tripId` chega pelo `input()`, que aparecem origem, destino, data, horário e vagas, que não aparece placa nem cor, a mensagem de indisponível e a de falha com "Tentar novamente"; `trips-page.spec.ts` prova que tocar num resultado leva a `/trips/<id>`.
   - Arquivos previstos: `trip.service.ts`, `trip.service.spec.ts`, `apps/web/src/app/features/trips/trips.routes.ts`, `apps/web/src/app/features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `trips-page.html`, `trips-page.spec.ts`, `apps/web/src/styles.css`.
 
-- [ ] **Tarefa 6 — Carregar o mapa do trajeto sob demanda com `@defer`**
+- [x] **Tarefa 6 — Carregar o mapa do trajeto sob demanda com `@defer`**
   - Cobre: CA10 (e o "trajeto no mapa" do CA4).
   - Teste primeiro: `trip-detail-page.spec.ts` com `DeferBlockBehavior.Manual` prova o texto de espera antes, o mapa depois de liberado e a mensagem de mapa indisponível no estado de erro, com os dados da viagem visíveis nos três; `trip-route-map.spec.ts` prova que o componente recebe a rota por `input()` e cria a camada com atribuição do OpenStreetMap (Leaflet simulado no teste).
   - Arquivos previstos: `apps/web/package.json`, `package-lock.json`, `apps/web/angular.json`, `apps/web/src/app/features/trips/trip-route-map/trip-route-map.ts`, `trip-route-map.spec.ts`, `trip-detail-page.html`, `trip-detail-page.spec.ts`, `apps/web/src/styles.css`.

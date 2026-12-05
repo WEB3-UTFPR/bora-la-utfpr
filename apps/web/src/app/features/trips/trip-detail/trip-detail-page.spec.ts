@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -6,6 +6,19 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TripDetailPage } from './trip-detail-page';
 import { tripsRoutes } from '../trips.routes';
 
+vi.mock('leaflet', () => {
+  const layer = { addTo: vi.fn() };
+  layer.addTo.mockReturnValue(layer);
+  return {
+    map: vi.fn(() => ({ fitBounds: vi.fn(), remove: vi.fn() })),
+    tileLayer: vi.fn(() => layer),
+    polyline: vi.fn(() => ({ addTo: vi.fn(), getBounds: vi.fn() })),
+  };
+});
+
+const MAP_WAITING_MESSAGE = 'Carregando o mapa do trajeto...';
+const MAP_FAILED_MESSAGE =
+  'Não foi possível carregar o mapa. As informações da viagem continuam abaixo.';
 const UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
 const SEARCH_FAILED_MESSAGE =
   'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
@@ -41,6 +54,7 @@ describe('TripDetailPage', () => {
     vi.setSystemTime(new Date(2099, 0, 15, 6, 0));
 
     TestBed.configureTestingModule({
+      deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
         provideRouter([{ path: 'trips', children: tripsRoutes }], withComponentInputBinding()),
         provideHttpClient(),
@@ -147,5 +161,63 @@ describe('TripDetailPage', () => {
 
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(root.textContent).toContain('Centro, Guarapuava');
+  });
+
+  describe('route map loaded on demand (CA10)', () => {
+    async function openLoadedTrip(): Promise<HTMLElement> {
+      await openTrip();
+      httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      return settle();
+    }
+
+    function expectTripInfoVisible(root: HTMLElement): void {
+      const text = root.textContent ?? '';
+      expect(text).toContain('Centro, Guarapuava');
+      expect(text).toContain('UTFPR Campus Guarapuava');
+      expect(text).toContain('07:30');
+      expect(text).toContain('3 vagas disponíveis');
+    }
+
+    it('should show the waiting text before the map is loaded, with the trip info visible', async () => {
+      const root = await openLoadedTrip();
+
+      expect(root.textContent).toContain(MAP_WAITING_MESSAGE);
+      expect(root.querySelector('app-trip-route-map')).toBeNull();
+      expectTripInfoVisible(root);
+    });
+
+    it('should show the waiting text while the map is loading, with the trip info visible', async () => {
+      const root = await openLoadedTrip();
+      const [mapBlock] = await harness.fixture.getDeferBlocks();
+
+      await mapBlock.render(DeferBlockState.Loading);
+
+      expect(root.textContent).toContain(MAP_WAITING_MESSAGE);
+      expect(root.querySelector('app-trip-route-map')).toBeNull();
+      expectTripInfoVisible(root);
+    });
+
+    it('should show the route map once the deferred block is released, with the trip info visible', async () => {
+      const root = await openLoadedTrip();
+      const [mapBlock] = await harness.fixture.getDeferBlocks();
+
+      await mapBlock.render(DeferBlockState.Complete);
+
+      expect(root.querySelector('app-trip-route-map')).toBeTruthy();
+      expect(root.textContent).not.toContain(MAP_WAITING_MESSAGE);
+      expect(root.textContent).not.toContain(MAP_FAILED_MESSAGE);
+      expectTripInfoVisible(root);
+    });
+
+    it('should show the map unavailable message when the map fails to load, with the trip info visible', async () => {
+      const root = await openLoadedTrip();
+      const [mapBlock] = await harness.fixture.getDeferBlocks();
+
+      await mapBlock.render(DeferBlockState.Error);
+
+      expect(root.textContent).toContain(MAP_FAILED_MESSAGE);
+      expect(root.querySelector('app-trip-route-map')).toBeNull();
+      expectTripInfoVisible(root);
+    });
   });
 });

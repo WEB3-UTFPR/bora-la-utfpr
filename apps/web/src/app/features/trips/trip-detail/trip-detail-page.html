@@ -25,6 +25,18 @@
         <dd>{{ trip.availableSeats | i18nPlural: seatsLabel }}</dd>
       </div>
     </dl>
+
+    @defer (on viewport) {
+      <app-trip-route-map [route]="trip.route" />
+    } @placeholder {
+      <p class="trip-route-map-status" role="status">Carregando o mapa do trajeto...</p>
+    } @loading {
+      <p class="trip-route-map-status" role="status">Carregando o mapa do trajeto...</p>
+    } @error {
+      <p class="trip-route-map-status" role="status">
+        Não foi possível carregar o mapa. As informações da viagem continuam abaixo.
+      </p>
+    }
   } @else if (unavailable(); as unavailableError) {
     <p class="trip-detail-unavailable" role="status">{{ unavailableError.message }}</p>
   } @else if (failure(); as failureError) {
