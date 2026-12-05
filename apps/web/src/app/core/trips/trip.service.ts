@@ -1,8 +1,18 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { forkJoin, map, Observable } from 'rxjs';
+import { catchError, forkJoin, map, Observable, throwError } from 'rxjs';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
-import { Place, PublicTrip, TripDirection, TripSearch, TripSearchResult } from './trip.model';
+import {
+  Place,
+  PublicTrip,
+  TripDirection,
+  TripSearch,
+  TripSearchResult,
+  TripServiceError,
+} from './trip.model';
+
+export const SEARCH_FAILED_MESSAGE =
+  'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
 
 /** Formato bruto da viagem no json-server; não sai deste arquivo. */
 interface TripRecord {
@@ -33,6 +43,12 @@ function toSearchResult(trip: PublicTrip, place: Place): TripSearchResult {
   return { ...trip, distanceMeters, isNearby: distanceMeters <= NEARBY_LIMIT_METERS };
 }
 
+/** Servidor fora do ar, sem internet ou resposta de erro: a tela só recebe o erro normalizado (CA7). */
+function toNetworkError(): Observable<never> {
+  const error: TripServiceError = { code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE };
+  return throwError(() => error);
+}
+
 function toPublicTrip(record: TripRecord): PublicTrip {
   return {
     id: record.id,
@@ -55,7 +71,7 @@ export class TripService {
   private readonly apiBaseUrl = 'http://localhost:3000';
 
   getPlaces(): Observable<Place[]> {
-    return this.http.get<Place[]>(`${this.apiBaseUrl}/places`);
+    return this.http.get<Place[]>(`${this.apiBaseUrl}/places`).pipe(catchError(toNetworkError));
   }
 
   search(search: TripSearch): Observable<TripSearchResult[]> {
@@ -84,6 +100,7 @@ export class TripService {
             .sort((a, b) => a.distanceMeters - b.distanceMeters)
         );
       }),
+      catchError(toNetworkError),
     );
   }
 }

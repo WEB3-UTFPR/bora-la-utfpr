@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { toLocalDateKey, TripService } from './trip.service';
-import { Place, TripSearchResult } from './trip.model';
+import { SEARCH_FAILED_MESSAGE, toLocalDateKey, TripService } from './trip.service';
+import { Place, TripSearchResult, TripServiceError } from './trip.model';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -205,6 +205,49 @@ describe('TripService', () => {
       ['trip-back-near', true],
       ['trip-back-far', false],
     ]);
+  });
+
+  it('should normalize a network failure while searching into NETWORK_ERROR (CA7)', () => {
+    let error: TripServiceError | undefined;
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: TripServiceError) => (error = err) });
+
+    const tripsReq = httpMock.expectOne('http://localhost:3000/trips?direction=to-campus');
+    httpMock
+      .expectOne('http://localhost:3000/places/place-centro')
+      .error(new ProgressEvent('error'));
+
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    expect(tripsReq.cancelled).toBe(true);
+    expect(SEARCH_FAILED_MESSAGE).toBe(
+      'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.',
+    );
+  });
+
+  it('should normalize a server failure on GET /trips into NETWORK_ERROR (CA7)', () => {
+    let error: TripServiceError | undefined;
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: TripServiceError) => (error = err) });
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock
+      .expectOne('http://localhost:3000/trips?direction=to-campus')
+      .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
+
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+  });
+
+  it('should normalize a network failure while loading the places into NETWORK_ERROR (CA7)', () => {
+    let error: TripServiceError | undefined;
+
+    service.getPlaces().subscribe({ error: (err: TripServiceError) => (error = err) });
+    httpMock.expectOne('http://localhost:3000/places').error(new ProgressEvent('error'));
+
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
   });
 
   it('should format a date as the local calendar day (YYYY-MM-DD)', () => {

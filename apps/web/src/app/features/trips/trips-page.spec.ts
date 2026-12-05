@@ -1,9 +1,16 @@
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TripsPage } from './trips-page';
 import { Place } from '../../core/trips/trip.model';
+import { TripSearchForm } from './trip-search-form/trip-search-form';
+
+const EMPTY_SEARCH_MESSAGE =
+  'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
+const SEARCH_FAILED_MESSAGE =
+  'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
 
 const PLACES: Place[] = [
   { id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 },
@@ -175,5 +182,145 @@ describe('TripsPage', () => {
     expect(items[0].textContent).toContain('Passa perto de você');
     expect(items[1].textContent).toContain('Trianon, Guarapuava');
     expect(items[1].textContent).not.toContain('Passa perto de você');
+  });
+
+  /** Abre a tela, carrega os locais e preenche Centro, volta e dia 20. */
+  async function openFilledPage(): Promise<ComponentFixture<TripsPage>> {
+    const fixture = TestBed.createComponent(TripsPage);
+    fixture.detectChanges();
+    httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const page = fixture.componentInstance;
+    page.placeId.set('place-centro');
+    page.direction.set('from-campus');
+    page.date.set('2099-01-20');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture;
+  }
+
+  async function submitSearch(fixture: ComponentFixture<TripsPage>): Promise<void> {
+    const compiled = fixture.nativeElement as HTMLElement;
+    (compiled.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  function formValue(fixture: ComponentFixture<TripsPage>): unknown {
+    const form = fixture.debugElement.query(By.directive(TripSearchForm))
+      .componentInstance as TripSearchForm;
+    return form.searchForm.getRawValue();
+  }
+
+  const FILLED = { placeId: 'place-centro', direction: 'from-campus', date: '2099-01-20' };
+
+  it('should show the empty search message and keep the form filled when nothing matches (CA6)', async () => {
+    const fixture = await openFilledPage();
+    await submitSearch(fixture);
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain(EMPTY_SEARCH_MESSAGE);
+    expect(compiled.querySelectorAll('.trip-result').length).toBe(0);
+    expect(formValue(fixture)).toEqual(FILLED);
+    expect((compiled.querySelector('#trip-search-date') as HTMLInputElement).value).toBe(
+      '2099-01-20',
+    );
+  });
+
+  it('should show the failure message with "Tentar novamente", keep the form and redo the same search (CA7)', async () => {
+    const fixture = await openFilledPage();
+    await submitSearch(fixture);
+
+    const pendingTrips = httpMock.expectOne('http://localhost:3000/trips?direction=from-campus');
+    httpMock
+      .expectOne('http://localhost:3000/places/place-centro')
+      .error(new ProgressEvent('error'));
+    expect(pendingTrips.cancelled).toBe(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const alert = compiled.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert).toBeTruthy();
+    expect(alert.textContent).toContain(SEARCH_FAILED_MESSAGE);
+    expect(compiled.textContent).not.toContain(EMPTY_SEARCH_MESSAGE);
+    expect(formValue(fixture)).toEqual(FILLED);
+
+    const retry = Array.from(compiled.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    ) as HTMLButtonElement;
+    expect(retry).toBeTruthy();
+    retry.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([
+      {
+        id: 'trip-back',
+        driverId: 'user-demo-2',
+        vehicleId: 'vehicle-other-user',
+        direction: 'from-campus',
+        origin: 'UTFPR Campus Guarapuava',
+        destination: 'Centro, Guarapuava',
+        route: [[-25.3935, -51.4562]],
+        departureAt: localIso(2099, 0, 20, 18, 0),
+        offeredSeats: 2,
+        status: 'scheduled',
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(compiled.querySelector('[role="alert"]')).toBeNull();
+    expect(compiled.querySelectorAll('.trip-result').length).toBe(1);
+    expect(formValue(fixture)).toEqual(FILLED);
+  });
+
+  it('should not break when the places fail to load, and retry loading them (CA7)', async () => {
+    const fixture = TestBed.createComponent(TripsPage);
+    fixture.detectChanges();
+    httpMock.expectOne('http://localhost:3000/places').error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('form')).toBeTruthy();
+    expect((compiled.querySelector('[role="alert"]') as HTMLElement).textContent).toContain(
+      SEARCH_FAILED_MESSAGE,
+    );
+
+    const retry = Array.from(compiled.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    ) as HTMLButtonElement;
+    retry.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(compiled.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('should discard a search response that arrives after leaving the screen', async () => {
+    const fixture = await openFilledPage();
+    await submitSearch(fixture);
+
+    const placeReq = httpMock.expectOne('http://localhost:3000/places/place-centro');
+    const tripsReq = httpMock.expectOne('http://localhost:3000/trips?direction=from-campus');
+
+    fixture.destroy();
+
+    expect(placeReq.cancelled).toBe(true);
+    expect(tripsReq.cancelled).toBe(true);
   });
 });

@@ -32,3 +32,11 @@ export type TripSearchResult = PublicTrip & {
   /** Rota passa a até `NEARBY_LIMIT_METERS` do local. */
   isNearby: boolean;
 };
+
+export type TripErrorCode = 'NETWORK_ERROR';
+
+/** Erro normalizado da camada de dados de viagens (architecture §2.1). */
+export interface TripServiceError {
+  code: TripErrorCode;
+  message: string;
+}

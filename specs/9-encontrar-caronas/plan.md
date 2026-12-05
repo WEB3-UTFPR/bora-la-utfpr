@@ -35,7 +35,7 @@
   - Teste primeiro: `geo.spec.ts` prova a distância de um ponto até a rota (perto de 0 m, ~100 m, longe); `trip.service.spec.ts` prova que as de até 100 m vêm primeiro com `isNearby` e as demais em ordem crescente; `trip-search-form.spec.ts` prova que o rótulo é "Onde você embarca" na ida e "Onde você desce" na volta; `trips-page.spec.ts` prova o selo "Passa perto de você".
   - Arquivos previstos: `apps/web/src/app/core/trips/geo.ts`, `geo.spec.ts`, `trip.service.ts`, `trip.service.spec.ts`, arquivos de `trip-search-form/` e `trips-page.*`.
 
-- [ ] **Tarefa 4 — Tratar busca sem resultado e falha na consulta**
+- [x] **Tarefa 4 — Tratar busca sem resultado e falha na consulta**
   - Cobre: CA6, CA7 (na busca).
   - Teste primeiro: `trip.service.spec.ts` prova que erro de rede vira `{ code: 'NETWORK_ERROR', message }`; `trips-page.spec.ts` prova a mensagem de busca vazia com o formulário preenchido, e a mensagem de falha com "Tentar novamente" que refaz a mesma busca sem perder os campos; resposta de busca antiga que chega depois de sair da tela é descartada.
   - Arquivos previstos: `trip.service.ts`, `trip.service.spec.ts`, `trips-page.ts`, `trips-page.html`, `trips-page.spec.ts`.
