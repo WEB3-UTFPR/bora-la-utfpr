@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { DatePipe, I18nPluralPipe } from '@angular/common';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of, Subscription, switchMap, tap } from 'rxjs';
+import { RouterLink } from '@angular/router';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { Tag } from 'primeng/tag';
@@ -20,7 +21,7 @@ export const EMPTY_SEARCH_MESSAGE =
 
 @Component({
   selector: 'app-trips-page',
-  imports: [DatePipe, I18nPluralPipe, Button, Message, Tag, TripSearchForm],
+  imports: [DatePipe, I18nPluralPipe, RouterLink, Button, Message, Tag, TripSearchForm],
   templateUrl: './trips-page.html',
 })
 export class TripsPage {

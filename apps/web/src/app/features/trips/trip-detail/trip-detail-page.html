@@ -1,0 +1,38 @@
+<section class="trip-detail-page" aria-labelledby="trip-detail-heading">
+  <a routerLink="/trips" class="trip-detail-back">Voltar para a busca</a>
+  <h1 id="trip-detail-heading">Detalhes da carona</h1>
+
+  @if (trip(); as trip) {
+    <dl class="trip-detail-info">
+      <div class="trip-detail-item">
+        <dt>Origem</dt>
+        <dd>{{ trip.origin }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Destino</dt>
+        <dd>{{ trip.destination }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Data</dt>
+        <dd>{{ trip.departureAt | date: 'dd/MM/yyyy' }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Horário de saída</dt>
+        <dd>{{ trip.departureAt | date: 'HH:mm' }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Vagas</dt>
+        <dd>{{ trip.availableSeats | i18nPlural: seatsLabel }}</dd>
+      </div>
+    </dl>
+  } @else if (unavailable(); as unavailableError) {
+    <p class="trip-detail-unavailable" role="status">{{ unavailableError.message }}</p>
+  } @else if (failure(); as failureError) {
+    <div class="trip-detail-alert" role="alert">
+      <p-message severity="error" [text]="failureError.message" />
+      <p-button type="button" label="Tentar novamente" (onClick)="onRetry()" />
+    </div>
+  } @else {
+    <p role="status">Carregando a carona...</p>
+  }
+</section>

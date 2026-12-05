@@ -1,8 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { SEARCH_FAILED_MESSAGE, toLocalDateKey, TripService } from './trip.service';
-import { Place, TripSearchResult, TripServiceError } from './trip.model';
+import {
+  SEARCH_FAILED_MESSAGE,
+  toLocalDateKey,
+  TRIP_UNAVAILABLE_MESSAGE,
+  TripService,
+} from './trip.service';
+import { Place, PublicTrip, TripSearchResult, TripServiceError } from './trip.model';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -248,6 +253,96 @@ describe('TripService', () => {
     httpMock.expectOne('http://localhost:3000/places').error(new ProgressEvent('error'));
 
     expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+  });
+
+  describe('getPublicTrip', () => {
+    const UNAVAILABLE: TripServiceError = {
+      code: 'TRIP_UNAVAILABLE',
+      message: 'Esta carona não está mais disponível.',
+    };
+
+    function fetchTrip(id: string): { trip?: PublicTrip; error?: TripServiceError } {
+      const outcome: { trip?: PublicTrip; error?: TripServiceError } = {};
+      service.getPublicTrip(id).subscribe({
+        next: (trip) => (outcome.trip = trip),
+        error: (err: TripServiceError) => (outcome.error = err),
+      });
+      return outcome;
+    }
+
+    it('should load an available trip from GET /trips/:id with only public fields (CA4, RN28)', () => {
+      const departureAt = localIso(2099, 0, 15, 7, 30);
+      const outcome = fetchTrip('trip-1');
+
+      const req = httpMock.expectOne('http://localhost:3000/trips/trip-1');
+      expect(req.request.method).toBe('GET');
+      req.flush({ ...baseRecord, id: 'trip-1', departureAt });
+
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.trip).toEqual({
+        id: 'trip-1',
+        direction: 'to-campus',
+        origin: 'Centro, Guarapuava',
+        destination: 'UTFPR Campus Guarapuava',
+        departureAt,
+        availableSeats: 3,
+        route: baseRecord.route,
+      });
+      const exposed = outcome.trip as unknown as Record<string, unknown>;
+      expect(exposed['vehicleId']).toBeUndefined();
+      expect(exposed['licensePlate']).toBeUndefined();
+      expect(exposed['color']).toBeUndefined();
+      expect(exposed['driverId']).toBeUndefined();
+    });
+
+    it('should encode the trip id in the URL', () => {
+      fetchTrip('trip/1');
+      httpMock.expectOne('http://localhost:3000/trips/trip%2F1').flush({
+        ...baseRecord,
+        id: 'trip/1',
+        departureAt: localIso(2099, 0, 15, 7, 30),
+      });
+    });
+
+    it.each([
+      ['cancelled', { status: 'cancelled', departureAt: localIso(2099, 0, 15, 7, 30) }],
+      ['full', { offeredSeats: 0, departureAt: localIso(2099, 0, 15, 7, 30) }],
+      ['already departed', { departureAt: localIso(2099, 0, 15, 5, 30) }],
+    ])('should report a %s trip as unavailable (CA5)', (_label, override) => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush({ ...baseRecord, id: 'trip-1', ...override });
+
+      expect(outcome.trip).toBeUndefined();
+      expect(outcome.error).toEqual(UNAVAILABLE);
+    });
+
+    it('should report a trip that does not exist (404) as unavailable, not as a network failure (CA5)', () => {
+      const outcome = fetchTrip('trip-missing');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-missing')
+        .flush('Not Found', { status: 404, statusText: 'Not Found' });
+
+      expect(outcome.error).toEqual(UNAVAILABLE);
+      expect(TRIP_UNAVAILABLE_MESSAGE).toBe('Esta carona não está mais disponível.');
+    });
+
+    it('should normalize a network failure into NETWORK_ERROR (CA7)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock.expectOne('http://localhost:3000/trips/trip-1').error(new ProgressEvent('error'));
+
+      expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+
+    it('should normalize a server failure (500) into NETWORK_ERROR (CA7)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
+
+      expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
   });
 
   it('should format a date as the local calendar day (YYYY-MM-DD)', () => {

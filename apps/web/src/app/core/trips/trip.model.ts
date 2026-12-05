@@ -33,7 +33,8 @@ export type TripSearchResult = PublicTrip & {
   isNearby: boolean;
 };
 
-export type TripErrorCode = 'NETWORK_ERROR';
+/** `TRIP_UNAVAILABLE`: a viagem não existe, foi cancelada, lotou ou já saiu (CA5). */
+export type TripErrorCode = 'NETWORK_ERROR' | 'TRIP_UNAVAILABLE';
 
 /** Erro normalizado da camada de dados de viagens (architecture §2.1). */
 export interface TripServiceError {

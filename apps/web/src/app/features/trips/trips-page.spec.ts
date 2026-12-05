@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { Component } from '@angular/core';
+import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TripsPage } from './trips-page';
@@ -21,6 +22,9 @@ function localIso(year: number, monthIndex: number, day: number, hour: number, m
   return new Date(year, monthIndex, day, hour, minute).toISOString();
 }
 
+@Component({ template: '' })
+class TripDetailStub {}
+
 describe('TripsPage', () => {
   let httpMock: HttpTestingController;
 
@@ -30,7 +34,11 @@ describe('TripsPage', () => {
 
     await TestBed.configureTestingModule({
       imports: [TripsPage],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([{ path: 'trips/:tripId', component: TripDetailStub }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
@@ -126,6 +134,48 @@ describe('TripsPage', () => {
     expect(items[1].textContent).not.toContain('1 vagas');
 
     expect(compiled.textContent).not.toContain('Lotada, Guarapuava');
+  });
+
+  it('should take me to /trips/<id> when I tap a result (CA4)', async () => {
+    const fixture = TestBed.createComponent(TripsPage);
+    fixture.detectChanges();
+    httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    fixture.componentInstance.placeId.set('place-centro');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    (compiled.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+      {
+        id: 'trip-1',
+        driverId: 'user-demo-1',
+        vehicleId: 'vehicle-1',
+        direction: 'to-campus',
+        origin: 'Centro, Guarapuava',
+        destination: 'UTFPR Campus Guarapuava',
+        route: [[-25.3935, -51.4562]],
+        departureAt: localIso(2099, 0, 15, 7, 30),
+        offeredSeats: 3,
+        status: 'scheduled',
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const link = compiled.querySelector('.trip-result a') as HTMLAnchorElement;
+    expect(link).toBeTruthy();
+    expect(link.getAttribute('href')).toBe('/trips/trip-1');
+    link.click();
+    await fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/trips/trip-1');
   });
 
   it('should mark trips passing up to 100 m with "Passa perto de você" and list them first (CA3)', async () => {

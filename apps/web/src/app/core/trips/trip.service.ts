@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { catchError, forkJoin, map, Observable, throwError } from 'rxjs';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { catchError, forkJoin, map, Observable, of, switchMap, throwError } from 'rxjs';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
 import {
   Place,
@@ -13,6 +13,8 @@ import {
 
 export const SEARCH_FAILED_MESSAGE =
   'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
+
+export const TRIP_UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
 
 /** Formato bruto da viagem no json-server; não sai deste arquivo. */
 interface TripRecord {
@@ -47,6 +49,34 @@ function toSearchResult(trip: PublicTrip, place: Place): TripSearchResult {
 function toNetworkError(): Observable<never> {
   const error: TripServiceError = { code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE };
   return throwError(() => error);
+}
+
+const UNAVAILABLE_ERROR: TripServiceError = {
+  code: 'TRIP_UNAVAILABLE',
+  message: TRIP_UNAVAILABLE_MESSAGE,
+};
+
+/**
+ * No detalhe, só erro HTTP é traduzido: 404 é viagem inexistente (indisponível, CA5) e os
+ * demais são falha de consulta (CA7). Qualquer outro erro segue adiante sem disfarce.
+ */
+function toTripDetailError(error: unknown): Observable<never> {
+  if (!(error instanceof HttpErrorResponse)) {
+    return throwError(() => error);
+  }
+  if (error.status === 404) {
+    return throwError(() => UNAVAILABLE_ERROR);
+  }
+  return toNetworkError();
+}
+
+/** Disponível = agendada, com vaga e saída ainda por vir (CA5). */
+function isAvailable(record: TripRecord, now: number): boolean {
+  return (
+    record.status === 'scheduled' &&
+    record.offeredSeats > 0 &&
+    new Date(record.departureAt).getTime() > now
+  );
 }
 
 function toPublicTrip(record: TripRecord): PublicTrip {
@@ -90,9 +120,7 @@ export class TripService {
             .filter(
               (record) =>
                 record.direction === search.direction &&
-                record.status === 'scheduled' &&
-                record.offeredSeats > 0 &&
-                new Date(record.departureAt).getTime() > now &&
+                isAvailable(record, now) &&
                 toLocalDateKey(new Date(record.departureAt)) === search.date,
             )
             .map((record) => toSearchResult(toPublicTrip(record), place))
@@ -101,6 +129,17 @@ export class TripService {
         );
       }),
       catchError(toNetworkError),
+    );
+  }
+
+  getPublicTrip(id: string): Observable<PublicTrip> {
+    return this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${encodeURIComponent(id)}`).pipe(
+      catchError(toTripDetailError),
+      switchMap((record) =>
+        isAvailable(record, Date.now())
+          ? of(toPublicTrip(record))
+          : throwError(() => UNAVAILABLE_ERROR),
+      ),
     );
   }
 }

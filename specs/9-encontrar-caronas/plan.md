@@ -40,7 +40,7 @@
   - Teste primeiro: `trip.service.spec.ts` prova que erro de rede vira `{ code: 'NETWORK_ERROR', message }`; `trips-page.spec.ts` prova a mensagem de busca vazia com o formulário preenchido, e a mensagem de falha com "Tentar novamente" que refaz a mesma busca sem perder os campos; resposta de busca antiga que chega depois de sair da tela é descartada.
   - Arquivos previstos: `trip.service.ts`, `trip.service.spec.ts`, `trips-page.ts`, `trips-page.html`, `trips-page.spec.ts`.
 
-- [ ] **Tarefa 5 — Mostrar o detalhe da viagem pela rota `/trips/:tripId`**
+- [x] **Tarefa 5 — Mostrar o detalhe da viagem pela rota `/trips/:tripId`**
   - Cobre: CA4, CA5 (link direto), CA7 (no detalhe).
   - Teste primeiro: `trip.service.spec.ts` prova `getPublicTrip` (disponível, indisponível por cancelada/lotada/passada/404, erro de rede) e que placa/cor não saem do service; `trip-detail-page.spec.ts` usa `RouterTestingHarness` em `/trips/trip-1` e prova que o `tripId` chega pelo `input()`, que aparecem origem, destino, data, horário e vagas, que não aparece placa nem cor, a mensagem de indisponível e a de falha com "Tentar novamente"; `trips-page.spec.ts` prova que tocar num resultado leva a `/trips/<id>`.
   - Arquivos previstos: `trip.service.ts`, `trip.service.spec.ts`, `apps/web/src/app/features/trips/trips.routes.ts`, `apps/web/src/app/features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `trips-page.html`, `trips-page.spec.ts`, `apps/web/src/styles.css`.
