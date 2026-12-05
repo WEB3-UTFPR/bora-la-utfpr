@@ -1,6 +1,6 @@
 ---
 issue: 9
-status: rascunho   # rascunho | aprovada
+status: aprovada
 ---
 
 # US07 — Encontrar caronas próximas
