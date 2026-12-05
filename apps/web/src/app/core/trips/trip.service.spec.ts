@@ -2,6 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import {
+  PLACE_UNAVAILABLE_MESSAGE,
+  PLACES_FAILED_MESSAGE,
   SEARCH_FAILED_MESSAGE,
   toLocalDateKey,
   TRIP_UNAVAILABLE_MESSAGE,
@@ -247,13 +249,52 @@ describe('TripService', () => {
     expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
   });
 
-  it('should normalize a network failure while loading the places into NETWORK_ERROR (CA7)', () => {
+  it('should report a chosen place that no longer exists (404) as PLACE_UNAVAILABLE, not as a connection problem', () => {
+    let error: TripServiceError | undefined;
+
+    service
+      .search({ placeId: 'place-removed', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: TripServiceError) => (error = err) });
+
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([]);
+    httpMock
+      .expectOne('http://localhost:3000/places/place-removed')
+      .flush('Not Found', { status: 404, statusText: 'Not Found' });
+
+    expect(error).toEqual({ code: 'PLACE_UNAVAILABLE', message: PLACE_UNAVAILABLE_MESSAGE });
+    expect(PLACE_UNAVAILABLE_MESSAGE).toBe(
+      'O local escolhido não está mais disponível. Escolha outro local.',
+    );
+  });
+
+  it('should let an error that is not HTTP pass through untouched, not disguised as a connection problem', () => {
+    let error: unknown;
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: unknown) => (error = err) });
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    // Registro malformado: sem rota, o cálculo de distância lança TypeError (defeito, não rede).
+    httpMock
+      .expectOne('http://localhost:3000/trips?direction=to-campus')
+      .flush([
+        { ...baseRecord, id: 'trip-broken', route: null, departureAt: localIso(2099, 0, 15, 7) },
+      ]);
+
+    expect(error).toBeInstanceOf(TypeError);
+  });
+
+  it('should normalize a network failure while loading the places into NETWORK_ERROR about the places (CA7)', () => {
     let error: TripServiceError | undefined;
 
     service.getPlaces().subscribe({ error: (err: TripServiceError) => (error = err) });
     httpMock.expectOne('http://localhost:3000/places').error(new ProgressEvent('error'));
 
-    expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: PLACES_FAILED_MESSAGE });
+    expect(PLACES_FAILED_MESSAGE).toBe(
+      'Não foi possível carregar os locais agora. Verifique sua conexão e tente novamente.',
+    );
   });
 
   describe('getPublicTrip', () => {

@@ -1,10 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { Component } from '@angular/core';
+import { Component, ErrorHandler } from '@angular/core';
 import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TripsPage } from './trips-page';
+import { TripService } from '../../core/trips/trip.service';
+import { throwError } from 'rxjs';
 import { Place } from '../../core/trips/trip.model';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
 import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../core/trips/trip-search.store';
@@ -13,6 +15,11 @@ const EMPTY_SEARCH_MESSAGE =
   'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
 const SEARCH_FAILED_MESSAGE =
   'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
+const PLACES_FAILED_MESSAGE =
+  'Não foi possível carregar os locais agora. Verifique sua conexão e tente novamente.';
+const PLACE_UNAVAILABLE_MESSAGE =
+  'O local escolhido não está mais disponível. Escolha outro local.';
+const UNEXPECTED_ERROR_MESSAGE = 'Algo deu errado ao buscar as caronas. Tente novamente.';
 
 const PLACES: Place[] = [
   { id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 },
@@ -347,7 +354,7 @@ describe('TripsPage', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('form')).toBeTruthy();
     expect((compiled.querySelector('[role="alert"]') as HTMLElement).textContent).toContain(
-      SEARCH_FAILED_MESSAGE,
+      PLACES_FAILED_MESSAGE,
     );
 
     const retry = Array.from(compiled.querySelectorAll('button')).find((button) =>
@@ -362,6 +369,77 @@ describe('TripsPage', () => {
     await fixture.whenStable();
 
     expect(compiled.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('should tell me the chosen place is no longer available, without offering a useless retry', async () => {
+    const fixture = await openFilledPage();
+    await submitSearch(fixture);
+
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
+    httpMock
+      .expectOne('http://localhost:3000/places/place-centro')
+      .flush('Not Found', { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const alert = compiled.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(PLACE_UNAVAILABLE_MESSAGE);
+    expect(alert.textContent).not.toContain(SEARCH_FAILED_MESSAGE);
+    expect(alert.textContent).not.toContain('Tentar novamente');
+    expect(formValue(fixture)).toEqual(FILLED);
+  });
+
+  it('should not break on an unexpected (non-HTTP) error: shows a generic message and reports the original error', async () => {
+    const handleError = vi
+      .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+      .mockImplementation(() => undefined);
+    const fixture = await openFilledPage();
+    await submitSearch(fixture);
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+    // Registro malformado: sem rota, o cálculo de distância lança TypeError.
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([
+      {
+        id: 'trip-broken',
+        direction: 'from-campus',
+        origin: 'UTFPR Campus Guarapuava',
+        destination: 'Centro, Guarapuava',
+        route: null,
+        departureAt: localIso(2099, 0, 20, 18, 0),
+        offeredSeats: 2,
+        status: 'scheduled',
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const alert = compiled.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(UNEXPECTED_ERROR_MESSAGE);
+    expect(alert.textContent).not.toContain(SEARCH_FAILED_MESSAGE);
+    expect(alert.textContent).toContain('Tentar novamente');
+    expect(handleError).toHaveBeenCalledWith(expect.any(TypeError));
+    expect(formValue(fixture)).toEqual(FILLED);
+  });
+
+  it('should not break on an unexpected (non-HTTP) error while loading the places', async () => {
+    const handleError = vi
+      .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+      .mockImplementation(() => undefined);
+    const defect = new TypeError('defeito');
+    vi.spyOn(TestBed.inject(TripService), 'getPlaces').mockReturnValue(throwError(() => defect));
+
+    const fixture = TestBed.createComponent(TripsPage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('form')).toBeTruthy();
+    const alert = compiled.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('Algo deu errado ao carregar os locais. Tente novamente.');
+    expect(alert.textContent).not.toContain(PLACES_FAILED_MESSAGE);
+    expect(handleError).toHaveBeenCalledWith(defect);
   });
 
   it('should discard a search response that arrives after leaving the screen', async () => {

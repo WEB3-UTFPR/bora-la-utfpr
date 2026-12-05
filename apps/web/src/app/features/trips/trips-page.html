@@ -9,10 +9,12 @@
     (submitSearch)="onSearch()"
   />
 
-  @if (error(); as serviceError) {
+  @if (error(); as pageAlert) {
     <div class="trips-alert" role="alert">
-      <p-message severity="error" [text]="serviceError.message" />
-      <p-button type="button" label="Tentar novamente" (onClick)="onRetry()" />
+      <p-message severity="error" [text]="pageAlert.message" />
+      @if (pageAlert.canRetry) {
+        <p-button type="button" label="Tentar novamente" (onClick)="onRetry()" />
+      }
     </div>
   }
 

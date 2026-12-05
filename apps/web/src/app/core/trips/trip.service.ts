@@ -15,6 +15,12 @@ import {
 export const SEARCH_FAILED_MESSAGE =
   'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
 
+export const PLACES_FAILED_MESSAGE =
+  'Não foi possível carregar os locais agora. Verifique sua conexão e tente novamente.';
+
+export const PLACE_UNAVAILABLE_MESSAGE =
+  'O local escolhido não está mais disponível. Escolha outro local.';
+
 export const TRIP_UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
 
 /** Formato bruto da viagem no json-server; não sai deste arquivo. */
@@ -46,11 +52,20 @@ function toSearchResult(trip: PublicTrip, place: Place): TripSearchResult {
   return { ...trip, distanceMeters, isNearby: distanceMeters <= NEARBY_LIMIT_METERS };
 }
 
-/** Servidor fora do ar, sem internet ou resposta de erro: a tela só recebe o erro normalizado (CA7). */
-function toNetworkError(): Observable<never> {
-  const error: TripServiceError = { code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE };
-  return throwError(() => error);
-}
+const SEARCH_FAILED_ERROR: TripServiceError = {
+  code: 'NETWORK_ERROR',
+  message: SEARCH_FAILED_MESSAGE,
+};
+
+const PLACES_FAILED_ERROR: TripServiceError = {
+  code: 'NETWORK_ERROR',
+  message: PLACES_FAILED_MESSAGE,
+};
+
+const PLACE_UNAVAILABLE_ERROR: TripServiceError = {
+  code: 'PLACE_UNAVAILABLE',
+  message: PLACE_UNAVAILABLE_MESSAGE,
+};
 
 const UNAVAILABLE_ERROR: TripServiceError = {
   code: 'TRIP_UNAVAILABLE',
@@ -58,17 +73,22 @@ const UNAVAILABLE_ERROR: TripServiceError = {
 };
 
 /**
- * No detalhe, só erro HTTP é traduzido: 404 é viagem inexistente (indisponível, CA5) e os
- * demais são falha de consulta (CA7). Qualquer outro erro segue adiante sem disfarce.
+ * Só a falha da fonte de dados (`HttpErrorResponse`) vira erro normalizado (architecture §2.1).
+ * Qualquer outro erro é defeito interno e segue adiante sem disfarce.
  */
-function toTripDetailError(error: unknown): Observable<never> {
-  if (!(error instanceof HttpErrorResponse)) {
-    return throwError(() => error);
-  }
-  if (error.status === 404) {
-    return throwError(() => UNAVAILABLE_ERROR);
-  }
-  return toNetworkError();
+function translateHttpError(
+  translate: (error: HttpErrorResponse) => TripServiceError,
+): (error: unknown) => Observable<never> {
+  return (error) =>
+    throwError(() => (error instanceof HttpErrorResponse ? translate(error) : error));
+}
+
+/** 404 é recurso inexistente; os demais erros HTTP são falha de consulta (CA7). */
+function notFoundOr(
+  notFound: TripServiceError,
+  otherwise: TripServiceError,
+): (error: HttpErrorResponse) => TripServiceError {
+  return (error) => (error.status === 404 ? notFound : otherwise);
 }
 
 /** Disponível = agendada, com vaga e saída ainda por vir (CA5). */
@@ -102,17 +122,24 @@ export class TripService {
   private readonly apiBaseUrl = inject(API_BASE_URL);
 
   getPlaces(): Observable<Place[]> {
-    return this.http.get<Place[]>(`${this.apiBaseUrl}/places`).pipe(catchError(toNetworkError));
+    return this.http
+      .get<Place[]>(`${this.apiBaseUrl}/places`)
+      .pipe(catchError(translateHttpError(() => PLACES_FAILED_ERROR)));
   }
 
   search(search: TripSearch): Observable<TripSearchResult[]> {
     return forkJoin({
-      place: this.http.get<Place>(
-        `${this.apiBaseUrl}/places/${encodeURIComponent(search.placeId)}`,
-      ),
-      records: this.http.get<TripRecord[]>(
-        `${this.apiBaseUrl}/trips?direction=${encodeURIComponent(search.direction)}`,
-      ),
+      // Local removido depois de escolhido: mensagem própria, não "verifique sua conexão".
+      place: this.http
+        .get<Place>(`${this.apiBaseUrl}/places/${encodeURIComponent(search.placeId)}`)
+        .pipe(
+          catchError(translateHttpError(notFoundOr(PLACE_UNAVAILABLE_ERROR, SEARCH_FAILED_ERROR))),
+        ),
+      records: this.http
+        .get<
+          TripRecord[]
+        >(`${this.apiBaseUrl}/trips?direction=${encodeURIComponent(search.direction)}`)
+        .pipe(catchError(translateHttpError(() => SEARCH_FAILED_ERROR))),
     }).pipe(
       map(({ place, records }) => {
         const now = Date.now();
@@ -129,13 +156,13 @@ export class TripService {
             .sort((a, b) => a.distanceMeters - b.distanceMeters)
         );
       }),
-      catchError(toNetworkError),
     );
   }
 
   getPublicTrip(id: string): Observable<PublicTrip> {
     return this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${encodeURIComponent(id)}`).pipe(
-      catchError(toTripDetailError),
+      // No detalhe, 404 é viagem inexistente: indisponível (CA5), não falha de consulta.
+      catchError(translateHttpError(notFoundOr(UNAVAILABLE_ERROR, SEARCH_FAILED_ERROR))),
       switchMap((record) =>
         isAvailable(record, Date.now())
           ? of(toPublicTrip(record))
