@@ -118,6 +118,62 @@ main,
   gap: var(--space-lg);
 }
 
+.trip-search-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.trip-search-label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.trip-search-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.trip-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.trip-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-result p {
+  margin: 0;
+}
+
+.trip-result-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
 .vehicles-page {
   display: flex;
   flex-direction: column;

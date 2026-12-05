@@ -27,11 +27,152 @@
       "id": "trip-1",
       "driverId": "user-demo-1",
       "vehicleId": "vehicle-1",
+      "direction": "to-campus",
       "origin": "Centro, Guarapuava",
       "destination": "UTFPR Campus Guarapuava",
+      "route": [
+        [-25.3935, -51.4562],
+        [-25.3925, -51.464],
+        [-25.3911, -51.4705],
+        [-25.389, -51.48],
+        [-25.3854, -51.4935]
+      ],
       "departureAt": "2099-12-01T07:30:00.000Z",
       "offeredSeats": 3,
       "status": "scheduled"
+    },
+    {
+      "id": "trip-2",
+      "driverId": "user-demo-2",
+      "vehicleId": "vehicle-other-user",
+      "direction": "to-campus",
+      "origin": "Trianon, Guarapuava",
+      "destination": "UTFPR Campus Guarapuava",
+      "route": [
+        [-25.37, -51.464],
+        [-25.3745, -51.476],
+        [-25.38, -51.486],
+        [-25.3854, -51.4935]
+      ],
+      "departureAt": "2099-12-01T10:00:00.000Z",
+      "offeredSeats": 2,
+      "status": "scheduled"
+    },
+    {
+      "id": "trip-3",
+      "driverId": "user-demo-2",
+      "vehicleId": "vehicle-other-user",
+      "direction": "to-campus",
+      "origin": "Centro, Guarapuava",
+      "destination": "UTFPR Campus Guarapuava",
+      "route": [
+        [-25.3935, -51.4562],
+        [-25.3925, -51.464],
+        [-25.3911, -51.4705],
+        [-25.389, -51.48],
+        [-25.3854, -51.4935]
+      ],
+      "departureAt": "2099-12-01T10:30:00.000Z",
+      "offeredSeats": 0,
+      "status": "scheduled"
+    },
+    {
+      "id": "trip-4",
+      "driverId": "user-demo-2",
+      "vehicleId": "vehicle-other-user",
+      "direction": "to-campus",
+      "origin": "Centro, Guarapuava",
+      "destination": "UTFPR Campus Guarapuava",
+      "route": [
+        [-25.3935, -51.4562],
+        [-25.3925, -51.464],
+        [-25.3911, -51.4705],
+        [-25.389, -51.48],
+        [-25.3854, -51.4935]
+      ],
+      "departureAt": "2099-12-01T11:00:00.000Z",
+      "offeredSeats": 3,
+      "status": "cancelled"
+    },
+    {
+      "id": "trip-5",
+      "driverId": "user-demo-2",
+      "vehicleId": "vehicle-other-user",
+      "direction": "to-campus",
+      "origin": "Centro, Guarapuava",
+      "destination": "UTFPR Campus Guarapuava",
+      "route": [
+        [-25.3935, -51.4562],
+        [-25.3925, -51.464],
+        [-25.3911, -51.4705],
+        [-25.389, -51.48],
+        [-25.3854, -51.4935]
+      ],
+      "departureAt": "2020-03-02T10:30:00.000Z",
+      "offeredSeats": 3,
+      "status": "scheduled"
+    },
+    {
+      "id": "trip-6",
+      "driverId": "user-demo-2",
+      "vehicleId": "vehicle-other-user",
+      "direction": "from-campus",
+      "origin": "UTFPR Campus Guarapuava",
+      "destination": "Centro, Guarapuava",
+      "route": [
+        [-25.3854, -51.4935],
+        [-25.389, -51.48],
+        [-25.3911, -51.4705],
+        [-25.3925, -51.464],
+        [-25.3935, -51.4562]
+      ],
+      "departureAt": "2099-12-01T21:30:00.000Z",
+      "offeredSeats": 3,
+      "status": "scheduled"
+    }
+  ],
+  "places": [
+    {
+      "id": "place-utfpr",
+      "name": "UTFPR Campus Guarapuava",
+      "lat": -25.3854,
+      "lng": -51.4935
+    },
+    {
+      "id": "place-centro",
+      "name": "Centro (Catedral)",
+      "lat": -25.3935,
+      "lng": -51.4562
+    },
+    {
+      "id": "place-rodoviaria",
+      "name": "Rodoviária",
+      "lat": -25.3993,
+      "lng": -51.4627
+    },
+    {
+      "id": "place-unicentro",
+      "name": "Unicentro (Santa Cruz)",
+      "lat": -25.3843,
+      "lng": -51.4598
+    },
+    {
+      "id": "place-parque-lago",
+      "name": "Parque do Lago",
+      "lat": -25.3911,
+      "lng": -51.4705
+    },
+    {
+      "id": "place-trianon",
+      "name": "Trianon",
+      "lat": -25.37,
+      "lng": -51.464
+    },
+    {
+      "id": "place-boqueirao",
+      "name": "Boqueirão",
+      "lat": -25.4118,
+      "lng": -51.463
     }
   ]
 }

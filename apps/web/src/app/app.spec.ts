@@ -34,6 +34,9 @@ describe('App', () => {
     await router.navigateByUrl('/');
     fixture.detectChanges();
     await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/places').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(router.url).toBe('/trips');
     const compiled = fixture.nativeElement as HTMLElement;

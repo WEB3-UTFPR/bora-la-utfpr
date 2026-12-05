@@ -1,0 +1,40 @@
+<form
+  [formGroup]="searchForm"
+  (ngSubmit)="onSubmit()"
+  class="trip-search-form"
+  aria-label="Buscar caronas"
+  novalidate
+>
+  <div class="trip-search-field">
+    <span id="trip-search-direction-label" class="trip-search-label">Sentido</span>
+    <p-selectbutton
+      formControlName="direction"
+      [options]="directionOptions"
+      optionLabel="label"
+      optionValue="value"
+      [allowEmpty]="false"
+      ariaLabelledBy="trip-search-direction-label"
+    />
+  </div>
+
+  <div class="trip-search-field">
+    <label for="trip-search-place" class="trip-search-label">Local</label>
+    <p-select
+      inputId="trip-search-place"
+      formControlName="placeId"
+      [options]="places()"
+      optionLabel="name"
+      optionValue="id"
+      placeholder="Escolha um ponto de referência"
+    />
+  </div>
+
+  <div class="trip-search-field">
+    <label for="trip-search-date" class="trip-search-label">Data</label>
+    <input pInputText id="trip-search-date" type="date" formControlName="date" />
+  </div>
+
+  <div class="trip-search-actions">
+    <p-button type="submit" label="Pesquisar" [disabled]="isSearchDisabled()" />
+  </div>
+</form>

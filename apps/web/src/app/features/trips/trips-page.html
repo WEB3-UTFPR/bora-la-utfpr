@@ -1,3 +1,27 @@
 <section class="trips-page" aria-labelledby="trips-heading">
   <h1 id="trips-heading">Encontrar caronas</h1>
+
+  <app-trip-search-form
+    [places]="places()"
+    [(placeId)]="placeId"
+    [(direction)]="direction"
+    [(date)]="date"
+    (submitSearch)="onSearch()"
+  />
+
+  @if (results(); as trips) {
+    <ul class="trip-results" aria-label="Caronas encontradas">
+      @for (trip of trips; track trip.id) {
+        <li class="trip-result">
+          <p class="trip-result-route">
+            De <strong>{{ trip.origin }}</strong> para <strong>{{ trip.destination }}</strong>
+          </p>
+          <p class="trip-result-details">
+            <span>Saída às {{ trip.departureAt | date: 'HH:mm' }}</span>
+            <span>{{ trip.availableSeats | i18nPlural: seatsLabel }}</span>
+          </p>
+        </li>
+      }
+    </ul>
+  }
 </section>

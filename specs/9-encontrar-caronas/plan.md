@@ -25,10 +25,10 @@
   - Teste primeiro: `app.spec.ts` navega para `/` e espera cair em `/trips` com o cabeçalho e os dois links; navega para `/vehicles` e espera o mesmo cabeçalho com a página de veículos dentro. Falha porque hoje `/` vai para `/vehicles` e não há cabeçalho.
   - Arquivos previstos: `apps/web/src/app/app.routes.ts`, `apps/web/src/app/app.spec.ts`, `apps/web/src/app/layout/app-shell.ts`, `apps/web/src/app/layout/app-shell.html`, `apps/web/src/app/features/trips/trips.routes.ts`, `apps/web/src/app/features/trips/trips-page.ts`, `apps/web/src/app/features/trips/trips-page.html`, `apps/web/src/styles.css`.
 
-- [ ] **Tarefa 2 — Buscar caronas disponíveis por local, sentido e data**
+- [x] **Tarefa 2 — Buscar caronas disponíveis por local, sentido e data**
   - Cobre: CA1, CA5 (na busca).
   - Teste primeiro: `trip.service.spec.ts` prova que `search` pede `/trips?direction=to-campus`, devolve só as viagens do dia escolhido, tira lotadas, canceladas e passadas, e não expõe `vehicleId`, placa ou cor; `trip-search-form.spec.ts` prova a ligação de mão dupla com `model()`; `trips-page.spec.ts` prova que pesquisar mostra origem, destino, horário e vagas de cada resultado.
-  - Arquivos previstos: `db.json`, `apps/web/src/app/core/trips/trip.model.ts`, `apps/web/src/app/core/trips/trip.service.ts`, `apps/web/src/app/core/trips/trip.service.spec.ts`, `apps/web/src/app/features/trips/trip-search-form/trip-search-form.ts`, `.html`, `.spec.ts`, `apps/web/src/app/features/trips/trips-page.ts`, `.html`, `.spec.ts`, `apps/web/src/styles.css`.
+  - Arquivos previstos: `db.json`, `apps/web/src/app/core/trips/trip.model.ts`, `apps/web/src/app/core/trips/trip.service.ts`, `apps/web/src/app/core/trips/trip.service.spec.ts`, `apps/web/src/app/features/trips/trip-search-form/trip-search-form.ts`, `.html`, `.spec.ts`, `apps/web/src/app/features/trips/trips-page.ts`, `.html`, `.spec.ts`, `apps/web/src/styles.css`, `apps/web/src/app/app.spec.ts` (só para atender o novo GET `/places` no teste de `/`; acrescentado durante a tarefa).
 
 - [ ] **Tarefa 3 — Ordenar por proximidade e ajustar o rótulo pelo sentido**
   - Cobre: CA2, CA3.
