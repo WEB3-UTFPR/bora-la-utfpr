@@ -415,7 +415,6 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | :------- | :--- | :--------- | :----------------- | :---------- |
 | US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | `db.json`: coleções `vehicles` e `trips` |
 | US04 (#5) | `/vehicles/new` | `VehiclesPage` com `VehicleForm` (`showForm` via rota) | idem | idem |
-
 | US07 (#9) | `/` → `/trips` | `AppShell` (`layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
 | US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
 | US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
