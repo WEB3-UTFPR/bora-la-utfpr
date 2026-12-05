@@ -41,7 +41,7 @@ OpenStreetMap, conforme `docs/architecture.md` §2 e §4.
 | Busca sem resultado | `"Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local."` |
 | Falha na consulta | `"Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente."` + botão "Tentar novamente" |
 | Viagem não existe ou não está disponível | `"Esta carona não está mais disponível."` + link "Voltar para a busca" |
-| Mapa não carregou | `"Não foi possível carregar o mapa. As informações da viagem continuam abaixo."` |
+| Mapa não carregou | `"Não foi possível carregar o mapa. As informações da viagem continuam disponíveis."` |
 
 ## Critérios de aceite
 
