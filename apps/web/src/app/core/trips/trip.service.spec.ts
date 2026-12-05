@@ -2,10 +2,24 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { toLocalDateKey, TripService } from './trip.service';
-import { Place, PublicTrip } from './trip.model';
+import { Place, TripSearchResult } from './trip.model';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
+}
+
+const CENTRO: Place = { id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 };
+
+/** Um grau de latitude mede cerca de 111,2 km. */
+const METERS_PER_LATITUDE_DEGREE = 111_195;
+
+/** Rota reta, no sentido leste-oeste, passando `meters` ao norte do Centro. */
+function routeNorthOfCentro(meters: number): [number, number][] {
+  const lat = CENTRO.lat + meters / METERS_PER_LATITUDE_DEGREE;
+  return [
+    [lat, CENTRO.lng + 0.01],
+    [lat, CENTRO.lng - 0.01],
+  ];
 }
 
 const baseRecord = {
@@ -61,12 +75,13 @@ describe('TripService', () => {
   });
 
   it('should query trips by direction and return only available trips of the chosen day (CA1, CA5)', () => {
-    let received: PublicTrip[] = [];
+    let received: TripSearchResult[] = [];
 
     service
       .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
       .subscribe((trips) => (received = trips));
 
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
     const req = httpMock.expectOne('http://localhost:3000/trips?direction=to-campus');
     expect(req.request.method).toBe('GET');
     req.flush([
@@ -99,13 +114,14 @@ describe('TripService', () => {
   });
 
   it('should expose only public fields, without vehicleId, license plate or color (CA5, RN28)', () => {
-    let received: PublicTrip[] = [];
+    let received: TripSearchResult[] = [];
 
     service
       .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
       .subscribe((trips) => (received = trips));
 
     const departureAt = localIso(2099, 0, 15, 7, 30);
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
     httpMock
       .expectOne('http://localhost:3000/trips?direction=to-campus')
       .flush([{ ...baseRecord, id: 'trip-ok', departureAt }]);
@@ -119,6 +135,8 @@ describe('TripService', () => {
         departureAt,
         availableSeats: 3,
         route: baseRecord.route,
+        distanceMeters: 0,
+        isNearby: true,
       },
     ]);
     const exposed = received[0] as unknown as Record<string, unknown>;
@@ -133,7 +151,60 @@ describe('TripService', () => {
       .search({ placeId: 'place-centro', direction: 'from-campus', date: '2099-01-15' })
       .subscribe();
 
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
     httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
+  });
+
+  it('should list trips passing up to 100 m first as nearby, then the others by increasing distance (CA3)', () => {
+    let received: TripSearchResult[] = [];
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe((trips) => (received = trips));
+
+    const departureAt = localIso(2099, 0, 15, 7, 30);
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+      { ...baseRecord, id: 'trip-2km', departureAt, route: routeNorthOfCentro(2000) },
+      { ...baseRecord, id: 'trip-99m', departureAt, route: routeNorthOfCentro(99) },
+      { ...baseRecord, id: 'trip-500m', departureAt, route: routeNorthOfCentro(500) },
+      { ...baseRecord, id: 'trip-102m', departureAt, route: routeNorthOfCentro(102) },
+      { ...baseRecord, id: 'trip-on-route', departureAt, route: routeNorthOfCentro(0) },
+      { ...baseRecord, id: 'trip-50m', departureAt, route: routeNorthOfCentro(50) },
+    ]);
+
+    expect(received.map((trip) => trip.id)).toEqual([
+      'trip-on-route',
+      'trip-50m',
+      'trip-99m',
+      'trip-102m',
+      'trip-500m',
+      'trip-2km',
+    ]);
+    expect(received.map((trip) => trip.isNearby)).toEqual([true, true, true, false, false, false]);
+    expect(received[3].distanceMeters).toBeGreaterThan(100);
+    expect(Math.round(received[4].distanceMeters)).toBe(500);
+  });
+
+  it('should measure the distance from the drop-off place on the way back (CA2)', () => {
+    let received: TripSearchResult[] = [];
+
+    service
+      .search({ placeId: 'place-centro', direction: 'from-campus', date: '2099-01-15' })
+      .subscribe((trips) => (received = trips));
+
+    const departureAt = localIso(2099, 0, 15, 18, 0);
+    const back = { ...baseRecord, direction: 'from-campus', departureAt };
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([
+      { ...back, id: 'trip-back-far', route: routeNorthOfCentro(800) },
+      { ...back, id: 'trip-back-near', route: [...routeNorthOfCentro(30)].reverse() },
+    ]);
+
+    expect(received.map((trip) => [trip.id, trip.isNearby])).toEqual([
+      ['trip-back-near', true],
+      ['trip-back-far', false],
+    ]);
   });
 
   it('should format a date as the local calendar day (YYYY-MM-DD)', () => {

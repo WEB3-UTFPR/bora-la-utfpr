@@ -24,3 +24,11 @@ export interface TripSearch {
   /** Dia do calendário no fuso local, no formato YYYY-MM-DD. */
   date: string;
 }
+
+/** Resultado da busca: a viagem pública com a distância até o local escolhido (RN26). */
+export type TripSearchResult = PublicTrip & {
+  /** Distância em linha reta do local até o ponto mais próximo da rota. */
+  distanceMeters: number;
+  /** Rota passa a até `NEARBY_LIMIT_METERS` do local. */
+  isNearby: boolean;
+};

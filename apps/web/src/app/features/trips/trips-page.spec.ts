@@ -63,6 +63,7 @@ describe('TripsPage', () => {
     (compiled.querySelector('button[type="submit"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
     httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
       {
         id: 'trip-1',
@@ -118,5 +119,61 @@ describe('TripsPage', () => {
     expect(items[1].textContent).not.toContain('1 vagas');
 
     expect(compiled.textContent).not.toContain('Lotada, Guarapuava');
+  });
+
+  it('should mark trips passing up to 100 m with "Passa perto de você" and list them first (CA3)', async () => {
+    const fixture = TestBed.createComponent(TripsPage);
+    fixture.detectChanges();
+    httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    fixture.componentInstance.placeId.set('place-centro');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    (compiled.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const record = {
+      driverId: 'user-demo-2',
+      vehicleId: 'vehicle-other-user',
+      direction: 'to-campus',
+      destination: 'UTFPR Campus Guarapuava',
+      departureAt: localIso(2099, 0, 15, 7, 30),
+      offeredSeats: 2,
+      status: 'scheduled',
+    };
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+      {
+        ...record,
+        id: 'trip-far',
+        origin: 'Trianon, Guarapuava',
+        route: [
+          [-25.37, -51.464],
+          [-25.3745, -51.476],
+        ],
+      },
+      {
+        ...record,
+        id: 'trip-near',
+        origin: 'Centro, Guarapuava',
+        route: [
+          [-25.3935, -51.4562],
+          [-25.3874, -51.4932],
+        ],
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const items = Array.from(compiled.querySelectorAll('.trip-result'));
+    expect(items.length).toBe(2);
+    expect(items[0].textContent).toContain('Centro, Guarapuava');
+    expect(items[0].textContent).toContain('Passa perto de você');
+    expect(items[1].textContent).toContain('Trianon, Guarapuava');
+    expect(items[1].textContent).not.toContain('Passa perto de você');
   });
 });

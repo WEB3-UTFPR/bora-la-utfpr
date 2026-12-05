@@ -39,6 +39,11 @@ export class TripSearchForm {
     date: new FormControl<string>('', { nonNullable: true, validators: [Validators.required] }),
   });
 
+  /** Na ida o local é o embarque; na volta, o desembarque (CA2). */
+  protected readonly placeLabel = computed<string>(() =>
+    this.direction() === 'to-campus' ? 'Onde você embarca' : 'Onde você desce',
+  );
+
   readonly isSearchDisabled = computed<boolean>(() => !this.placeId() || !this.date());
 
   constructor() {

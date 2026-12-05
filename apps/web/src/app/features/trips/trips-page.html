@@ -13,6 +13,9 @@
     <ul class="trip-results" aria-label="Caronas encontradas">
       @for (trip of trips; track trip.id) {
         <li class="trip-result">
+          @if (trip.isNearby) {
+            <p-tag value="Passa perto de você" severity="success" />
+          }
           <p class="trip-result-route">
             De <strong>{{ trip.origin }}</strong> para <strong>{{ trip.destination }}</strong>
           </p>

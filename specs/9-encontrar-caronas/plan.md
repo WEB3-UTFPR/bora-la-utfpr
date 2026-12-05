@@ -30,7 +30,7 @@
   - Teste primeiro: `trip.service.spec.ts` prova que `search` pede `/trips?direction=to-campus`, devolve só as viagens do dia escolhido, tira lotadas, canceladas e passadas, e não expõe `vehicleId`, placa ou cor; `trip-search-form.spec.ts` prova a ligação de mão dupla com `model()`; `trips-page.spec.ts` prova que pesquisar mostra origem, destino, horário e vagas de cada resultado.
   - Arquivos previstos: `db.json`, `apps/web/src/app/core/trips/trip.model.ts`, `apps/web/src/app/core/trips/trip.service.ts`, `apps/web/src/app/core/trips/trip.service.spec.ts`, `apps/web/src/app/features/trips/trip-search-form/trip-search-form.ts`, `.html`, `.spec.ts`, `apps/web/src/app/features/trips/trips-page.ts`, `.html`, `.spec.ts`, `apps/web/src/styles.css`, `apps/web/src/app/app.spec.ts` (só para atender o novo GET `/places` no teste de `/`; acrescentado durante a tarefa).
 
-- [ ] **Tarefa 3 — Ordenar por proximidade e ajustar o rótulo pelo sentido**
+- [x] **Tarefa 3 — Ordenar por proximidade e ajustar o rótulo pelo sentido**
   - Cobre: CA2, CA3.
   - Teste primeiro: `geo.spec.ts` prova a distância de um ponto até a rota (perto de 0 m, ~100 m, longe); `trip.service.spec.ts` prova que as de até 100 m vêm primeiro com `isNearby` e as demais em ordem crescente; `trip-search-form.spec.ts` prova que o rótulo é "Onde você embarca" na ida e "Onde você desce" na volta; `trips-page.spec.ts` prova o selo "Passa perto de você".
   - Arquivos previstos: `apps/web/src/app/core/trips/geo.ts`, `geo.spec.ts`, `trip.service.ts`, `trip.service.spec.ts`, arquivos de `trip-search-form/` e `trips-page.*`.

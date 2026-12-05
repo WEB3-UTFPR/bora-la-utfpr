@@ -1,7 +1,8 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { map, Observable } from 'rxjs';
-import { Place, PublicTrip, TripDirection, TripSearch } from './trip.model';
+import { forkJoin, map, Observable } from 'rxjs';
+import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
+import { Place, PublicTrip, TripDirection, TripSearch, TripSearchResult } from './trip.model';
 
 /** Formato bruto da viagem no json-server; não sai deste arquivo. */
 interface TripRecord {
@@ -21,6 +22,15 @@ export function toLocalDateKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Na ida o local é onde a pessoa embarca; na volta, onde ela desce (CA2). Nos dois
+ * casos a distância é do local até o ponto mais próximo da rota.
+ */
+function toSearchResult(trip: PublicTrip, place: Place): TripSearchResult {
+  const distanceMeters = distanceToRouteMeters(place, trip.route);
+  return { ...trip, distanceMeters, isNearby: distanceMeters <= NEARBY_LIMIT_METERS };
 }
 
 function toPublicTrip(record: TripRecord): PublicTrip {
@@ -48,15 +58,19 @@ export class TripService {
     return this.http.get<Place[]>(`${this.apiBaseUrl}/places`);
   }
 
-  search(search: TripSearch): Observable<PublicTrip[]> {
-    return this.http
-      .get<
-        TripRecord[]
-      >(`${this.apiBaseUrl}/trips?direction=${encodeURIComponent(search.direction)}`)
-      .pipe(
-        map((records) => {
-          const now = Date.now();
-          return records
+  search(search: TripSearch): Observable<TripSearchResult[]> {
+    return forkJoin({
+      place: this.http.get<Place>(
+        `${this.apiBaseUrl}/places/${encodeURIComponent(search.placeId)}`,
+      ),
+      records: this.http.get<TripRecord[]>(
+        `${this.apiBaseUrl}/trips?direction=${encodeURIComponent(search.direction)}`,
+      ),
+    }).pipe(
+      map(({ place, records }) => {
+        const now = Date.now();
+        return (
+          records
             .filter(
               (record) =>
                 record.direction === search.direction &&
@@ -65,8 +79,11 @@ export class TripService {
                 new Date(record.departureAt).getTime() > now &&
                 toLocalDateKey(new Date(record.departureAt)) === search.date,
             )
-            .map(toPublicTrip);
-        }),
-      );
+            .map((record) => toSearchResult(toPublicTrip(record), place))
+            // Ordem crescente de distância: as que passam perto (até 100 m) ficam no topo (CA3).
+            .sort((a, b) => a.distanceMeters - b.distanceMeters)
+        );
+      }),
+    );
   }
 }

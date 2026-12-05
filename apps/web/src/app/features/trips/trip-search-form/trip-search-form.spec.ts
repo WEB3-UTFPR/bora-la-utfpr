@@ -108,4 +108,34 @@ describe('TripSearchForm', () => {
     form.onSubmit();
     expect(host.searchCount()).toBe(0);
   });
+
+  it('should label the place as "Onde você embarca" on the way to campus and "Onde você desce" on the way back (CA2)', async () => {
+    const { fixture, host } = setup();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const placeLabel = () =>
+      compiled.querySelector('label[for="trip-search-place"]')?.textContent?.trim();
+
+    expect(placeLabel()).toBe('Onde você embarca');
+
+    host.direction.set('from-campus');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(placeLabel()).toBe('Onde você desce');
+  });
+
+  it('should update the place label when the direction is changed in the form (CA2)', async () => {
+    const { fixture, form } = setup();
+    await fixture.whenStable();
+
+    form.searchForm.controls.direction.setValue('from-campus');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const label = (fixture.nativeElement as HTMLElement).querySelector(
+      'label[for="trip-search-place"]',
+    );
+    expect(label?.textContent?.trim()).toBe('Onde você desce');
+  });
 });
