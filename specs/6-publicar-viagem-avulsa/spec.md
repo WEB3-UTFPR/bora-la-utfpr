@@ -24,7 +24,7 @@ pela API pública ViaCEP.
 
 | Item | Decisão |
 | :--- | :--- |
-| **Rota** | `/trips/new`, dentro do layout comum criado na US07. O cabeçalho ganha o link "Oferecer carona". |
+| **Tela** | `/trips/new`, dentro do layout comum criado na US07. O cabeçalho ganha o link "Oferecer carona". |
 | **Sentido** | "Indo para a UTFPR" (campus é o destino) ou "Voltando da UTFPR" (campus é a origem). O campus não é editável (RN06). |
 | **Endereço de encontro** | A pessoa digita o CEP e o app busca rua, bairro e cidade na **ViaCEP** (`GET https://viacep.com.br/ws/<cep>/json/`). Ela completa com o número/complemento. Se a ViaCEP falhar ou não achar o CEP, dá para digitar o endereço à mão. |
 | **Ponto no mapa** | A pessoa escolhe o ponto de referência mais próximo (mesma lista `places` da US07). É ele que dá a posição no mapa, porque a ViaCEP não devolve coordenadas. |
