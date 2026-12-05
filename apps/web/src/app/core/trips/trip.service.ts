@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { catchError, forkJoin, map, Observable, of, switchMap, throwError } from 'rxjs';
+import { API_BASE_URL } from '../api/api-base-url';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
 import {
   Place,
@@ -98,7 +99,7 @@ function toPublicTrip(record: TripRecord): PublicTrip {
 export class TripService {
   private readonly http = inject(HttpClient);
   // TODO #22: Trocar o json-server pelas tabelas/projeções públicas do Supabase na Entrega 3.
-  private readonly apiBaseUrl = 'http://localhost:3000';
+  private readonly apiBaseUrl = inject(API_BASE_URL);
 
   getPlaces(): Observable<Place[]> {
     return this.http.get<Place[]>(`${this.apiBaseUrl}/places`).pipe(catchError(toNetworkError));

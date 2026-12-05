@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { VehicleService } from './vehicle.service';
 import { Vehicle } from './vehicle.model';
+import { API_BASE_URL } from '../api/api-base-url';
 
 describe('VehicleService', () => {
   let service: VehicleService;
@@ -314,5 +315,25 @@ describe('VehicleService removal', () => {
 
     expect(error?.code).toBe('NETWORK_ERROR');
     expect(service.vehicles()).toEqual([vehicleA]);
+  });
+});
+
+describe('VehicleService API address', () => {
+  it('should call the API at the configured base URL', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: 'https://api.example.test' },
+      ],
+    });
+    const service = TestBed.inject(VehicleService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    service.vehicles();
+    TestBed.tick();
+
+    httpMock.expectOne('https://api.example.test/vehicles?userId=user-demo-1').flush([]);
+    httpMock.verify();
   });
 });

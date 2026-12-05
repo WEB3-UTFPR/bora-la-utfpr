@@ -8,6 +8,7 @@ import {
   TripService,
 } from './trip.service';
 import { Place, PublicTrip, TripSearchResult, TripServiceError } from './trip.model';
+import { API_BASE_URL } from '../api/api-base-url';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -348,5 +349,24 @@ describe('TripService', () => {
   it('should format a date as the local calendar day (YYYY-MM-DD)', () => {
     expect(toLocalDateKey(new Date(2099, 0, 5, 23, 59))).toBe('2099-01-05');
     expect(toLocalDateKey(new Date(2099, 11, 31, 0, 0))).toBe('2099-12-31');
+  });
+});
+
+describe('TripService API address', () => {
+  it('should call the API at the configured base URL', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: 'https://api.example.test' },
+      ],
+    });
+    const service = TestBed.inject(TripService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    service.getPlaces().subscribe();
+
+    httpMock.expectOne('https://api.example.test/places').flush([]);
+    httpMock.verify();
   });
 });
