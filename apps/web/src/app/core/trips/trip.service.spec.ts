@@ -1,0 +1,413 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  PLACE_UNAVAILABLE_MESSAGE,
+  PLACES_FAILED_MESSAGE,
+  SEARCH_FAILED_MESSAGE,
+  toLocalDateKey,
+  TRIP_UNAVAILABLE_MESSAGE,
+  TripService,
+} from './trip.service';
+import { Place, PublicTrip, TripSearchResult, TripServiceError } from './trip.model';
+import { API_BASE_URL } from '../api/api-base-url';
+
+function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
+  return new Date(year, monthIndex, day, hour, minute).toISOString();
+}
+
+const CENTRO: Place = { id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 };
+
+/** Um grau de latitude mede cerca de 111,2 km. */
+const METERS_PER_LATITUDE_DEGREE = 111_195;
+
+/** Rota reta, no sentido leste-oeste, passando `meters` ao norte do Centro. */
+function routeNorthOfCentro(meters: number): [number, number][] {
+  const lat = CENTRO.lat + meters / METERS_PER_LATITUDE_DEGREE;
+  return [
+    [lat, CENTRO.lng + 0.01],
+    [lat, CENTRO.lng - 0.01],
+  ];
+}
+
+const baseRecord = {
+  driverId: 'user-demo-2',
+  vehicleId: 'vehicle-other-user',
+  licensePlate: 'XYZ9K88',
+  color: 'Branco',
+  direction: 'to-campus',
+  origin: 'Centro, Guarapuava',
+  destination: 'UTFPR Campus Guarapuava',
+  route: [
+    [-25.3935, -51.4562],
+    [-25.3874, -51.4932],
+  ],
+  offeredSeats: 3,
+  status: 'scheduled',
+};
+
+describe('TripService', () => {
+  let service: TripService;
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2099, 0, 15, 6, 0));
+
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    service = TestBed.inject(TripService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+    vi.useRealTimers();
+  });
+
+  it('should load the reference places from GET /places', () => {
+    const places: Place[] = [
+      { id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 },
+      { id: 'place-utfpr', name: 'UTFPR Campus Guarapuava', lat: -25.3874, lng: -51.4932 },
+    ];
+    let received: Place[] = [];
+
+    service.getPlaces().subscribe((items) => (received = items));
+    const req = httpMock.expectOne('http://localhost:3000/places');
+    expect(req.request.method).toBe('GET');
+    req.flush(places);
+
+    expect(received).toEqual(places);
+  });
+
+  it('should query trips by direction and return only available trips of the chosen day (CA1, CA5)', () => {
+    let received: TripSearchResult[] = [];
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe((trips) => (received = trips));
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    const req = httpMock.expectOne('http://localhost:3000/trips?direction=to-campus');
+    expect(req.request.method).toBe('GET');
+    req.flush([
+      { ...baseRecord, id: 'trip-ok', departureAt: localIso(2099, 0, 15, 7, 30) },
+      { ...baseRecord, id: 'trip-late-ok', departureAt: localIso(2099, 0, 15, 23, 30) },
+      { ...baseRecord, id: 'trip-other-day', departureAt: localIso(2099, 0, 16, 7, 30) },
+      { ...baseRecord, id: 'trip-day-before', departureAt: localIso(2099, 0, 14, 23, 30) },
+      {
+        ...baseRecord,
+        id: 'trip-full',
+        departureAt: localIso(2099, 0, 15, 8, 0),
+        offeredSeats: 0,
+      },
+      {
+        ...baseRecord,
+        id: 'trip-cancelled',
+        departureAt: localIso(2099, 0, 15, 8, 0),
+        status: 'cancelled',
+      },
+      { ...baseRecord, id: 'trip-past', departureAt: localIso(2099, 0, 15, 5, 30) },
+      {
+        ...baseRecord,
+        id: 'trip-wrong-direction',
+        direction: 'from-campus',
+        departureAt: localIso(2099, 0, 15, 9, 0),
+      },
+    ]);
+
+    expect(received.map((trip) => trip.id)).toEqual(['trip-ok', 'trip-late-ok']);
+  });
+
+  it('should expose only public fields, without vehicleId, license plate or color (CA5, RN28)', () => {
+    let received: TripSearchResult[] = [];
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe((trips) => (received = trips));
+
+    const departureAt = localIso(2099, 0, 15, 7, 30);
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock
+      .expectOne('http://localhost:3000/trips?direction=to-campus')
+      .flush([{ ...baseRecord, id: 'trip-ok', departureAt }]);
+
+    expect(received).toEqual([
+      {
+        id: 'trip-ok',
+        direction: 'to-campus',
+        origin: 'Centro, Guarapuava',
+        destination: 'UTFPR Campus Guarapuava',
+        departureAt,
+        availableSeats: 3,
+        route: baseRecord.route,
+        distanceMeters: 0,
+        isNearby: true,
+      },
+    ]);
+    const exposed = received[0] as unknown as Record<string, unknown>;
+    expect(exposed['vehicleId']).toBeUndefined();
+    expect(exposed['licensePlate']).toBeUndefined();
+    expect(exposed['color']).toBeUndefined();
+    expect(exposed['driverId']).toBeUndefined();
+  });
+
+  it('should request the from-campus direction when searching the way back', () => {
+    service
+      .search({ placeId: 'place-centro', direction: 'from-campus', date: '2099-01-15' })
+      .subscribe();
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
+  });
+
+  it('should list trips passing up to 100 m first as nearby, then the others by increasing distance (CA3)', () => {
+    let received: TripSearchResult[] = [];
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe((trips) => (received = trips));
+
+    const departureAt = localIso(2099, 0, 15, 7, 30);
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+      { ...baseRecord, id: 'trip-2km', departureAt, route: routeNorthOfCentro(2000) },
+      { ...baseRecord, id: 'trip-99m', departureAt, route: routeNorthOfCentro(99) },
+      { ...baseRecord, id: 'trip-500m', departureAt, route: routeNorthOfCentro(500) },
+      { ...baseRecord, id: 'trip-102m', departureAt, route: routeNorthOfCentro(102) },
+      { ...baseRecord, id: 'trip-on-route', departureAt, route: routeNorthOfCentro(0) },
+      { ...baseRecord, id: 'trip-50m', departureAt, route: routeNorthOfCentro(50) },
+    ]);
+
+    expect(received.map((trip) => trip.id)).toEqual([
+      'trip-on-route',
+      'trip-50m',
+      'trip-99m',
+      'trip-102m',
+      'trip-500m',
+      'trip-2km',
+    ]);
+    expect(received.map((trip) => trip.isNearby)).toEqual([true, true, true, false, false, false]);
+    expect(received[3].distanceMeters).toBeGreaterThan(100);
+    expect(Math.round(received[4].distanceMeters)).toBe(500);
+  });
+
+  it('should measure the distance from the drop-off place on the way back (CA2)', () => {
+    let received: TripSearchResult[] = [];
+
+    service
+      .search({ placeId: 'place-centro', direction: 'from-campus', date: '2099-01-15' })
+      .subscribe((trips) => (received = trips));
+
+    const departureAt = localIso(2099, 0, 15, 18, 0);
+    const back = { ...baseRecord, direction: 'from-campus', departureAt };
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([
+      { ...back, id: 'trip-back-far', route: routeNorthOfCentro(800) },
+      { ...back, id: 'trip-back-near', route: [...routeNorthOfCentro(30)].reverse() },
+    ]);
+
+    expect(received.map((trip) => [trip.id, trip.isNearby])).toEqual([
+      ['trip-back-near', true],
+      ['trip-back-far', false],
+    ]);
+  });
+
+  it('should normalize a network failure while searching into NETWORK_ERROR (CA7)', () => {
+    let error: TripServiceError | undefined;
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: TripServiceError) => (error = err) });
+
+    const tripsReq = httpMock.expectOne('http://localhost:3000/trips?direction=to-campus');
+    httpMock
+      .expectOne('http://localhost:3000/places/place-centro')
+      .error(new ProgressEvent('error'));
+
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    expect(tripsReq.cancelled).toBe(true);
+    expect(SEARCH_FAILED_MESSAGE).toBe(
+      'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.',
+    );
+  });
+
+  it('should normalize a server failure on GET /trips into NETWORK_ERROR (CA7)', () => {
+    let error: TripServiceError | undefined;
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: TripServiceError) => (error = err) });
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    httpMock
+      .expectOne('http://localhost:3000/trips?direction=to-campus')
+      .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
+
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+  });
+
+  it('should report a chosen place that no longer exists (404) as PLACE_UNAVAILABLE, not as a connection problem', () => {
+    let error: TripServiceError | undefined;
+
+    service
+      .search({ placeId: 'place-removed', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: TripServiceError) => (error = err) });
+
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([]);
+    httpMock
+      .expectOne('http://localhost:3000/places/place-removed')
+      .flush('Not Found', { status: 404, statusText: 'Not Found' });
+
+    expect(error).toEqual({ code: 'PLACE_UNAVAILABLE', message: PLACE_UNAVAILABLE_MESSAGE });
+    expect(PLACE_UNAVAILABLE_MESSAGE).toBe(
+      'O local escolhido não está mais disponível. Escolha outro local.',
+    );
+  });
+
+  it('should let an error that is not HTTP pass through untouched, not disguised as a connection problem', () => {
+    let error: unknown;
+
+    service
+      .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+      .subscribe({ error: (err: unknown) => (error = err) });
+
+    httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+    // Registro malformado: sem rota, o cálculo de distância lança TypeError (defeito, não rede).
+    httpMock
+      .expectOne('http://localhost:3000/trips?direction=to-campus')
+      .flush([
+        { ...baseRecord, id: 'trip-broken', route: null, departureAt: localIso(2099, 0, 15, 7) },
+      ]);
+
+    expect(error).toBeInstanceOf(TypeError);
+  });
+
+  it('should normalize a network failure while loading the places into NETWORK_ERROR about the places (CA7)', () => {
+    let error: TripServiceError | undefined;
+
+    service.getPlaces().subscribe({ error: (err: TripServiceError) => (error = err) });
+    httpMock.expectOne('http://localhost:3000/places').error(new ProgressEvent('error'));
+
+    expect(error).toEqual({ code: 'NETWORK_ERROR', message: PLACES_FAILED_MESSAGE });
+    expect(PLACES_FAILED_MESSAGE).toBe(
+      'Não foi possível carregar os locais agora. Verifique sua conexão e tente novamente.',
+    );
+  });
+
+  describe('getPublicTrip', () => {
+    const UNAVAILABLE: TripServiceError = {
+      code: 'TRIP_UNAVAILABLE',
+      message: 'Esta carona não está mais disponível.',
+    };
+
+    function fetchTrip(id: string): { trip?: PublicTrip; error?: TripServiceError } {
+      const outcome: { trip?: PublicTrip; error?: TripServiceError } = {};
+      service.getPublicTrip(id).subscribe({
+        next: (trip) => (outcome.trip = trip),
+        error: (err: TripServiceError) => (outcome.error = err),
+      });
+      return outcome;
+    }
+
+    it('should load an available trip from GET /trips/:id with only public fields (CA4, RN28)', () => {
+      const departureAt = localIso(2099, 0, 15, 7, 30);
+      const outcome = fetchTrip('trip-1');
+
+      const req = httpMock.expectOne('http://localhost:3000/trips/trip-1');
+      expect(req.request.method).toBe('GET');
+      req.flush({ ...baseRecord, id: 'trip-1', departureAt });
+
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.trip).toEqual({
+        id: 'trip-1',
+        direction: 'to-campus',
+        origin: 'Centro, Guarapuava',
+        destination: 'UTFPR Campus Guarapuava',
+        departureAt,
+        availableSeats: 3,
+        route: baseRecord.route,
+      });
+      const exposed = outcome.trip as unknown as Record<string, unknown>;
+      expect(exposed['vehicleId']).toBeUndefined();
+      expect(exposed['licensePlate']).toBeUndefined();
+      expect(exposed['color']).toBeUndefined();
+      expect(exposed['driverId']).toBeUndefined();
+    });
+
+    it('should encode the trip id in the URL', () => {
+      fetchTrip('trip/1');
+      httpMock.expectOne('http://localhost:3000/trips/trip%2F1').flush({
+        ...baseRecord,
+        id: 'trip/1',
+        departureAt: localIso(2099, 0, 15, 7, 30),
+      });
+    });
+
+    it.each([
+      ['cancelled', { status: 'cancelled', departureAt: localIso(2099, 0, 15, 7, 30) }],
+      ['full', { offeredSeats: 0, departureAt: localIso(2099, 0, 15, 7, 30) }],
+      ['already departed', { departureAt: localIso(2099, 0, 15, 5, 30) }],
+    ])('should report a %s trip as unavailable (CA5)', (_label, override) => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush({ ...baseRecord, id: 'trip-1', ...override });
+
+      expect(outcome.trip).toBeUndefined();
+      expect(outcome.error).toEqual(UNAVAILABLE);
+    });
+
+    it('should report a trip that does not exist (404) as unavailable, not as a network failure (CA5)', () => {
+      const outcome = fetchTrip('trip-missing');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-missing')
+        .flush('Not Found', { status: 404, statusText: 'Not Found' });
+
+      expect(outcome.error).toEqual(UNAVAILABLE);
+      expect(TRIP_UNAVAILABLE_MESSAGE).toBe('Esta carona não está mais disponível.');
+    });
+
+    it('should normalize a network failure into NETWORK_ERROR (CA7)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock.expectOne('http://localhost:3000/trips/trip-1').error(new ProgressEvent('error'));
+
+      expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+
+    it('should normalize a server failure (500) into NETWORK_ERROR (CA7)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
+
+      expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+  });
+
+  it('should format a date as the local calendar day (YYYY-MM-DD)', () => {
+    expect(toLocalDateKey(new Date(2099, 0, 5, 23, 59))).toBe('2099-01-05');
+    expect(toLocalDateKey(new Date(2099, 11, 31, 0, 0))).toBe('2099-12-31');
+  });
+});
+
+describe('TripService API address', () => {
+  it('should call the API at the configured base URL', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: 'https://api.example.test' },
+      ],
+    });
+    const service = TestBed.inject(TripService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    service.getPlaces().subscribe();
+
+    httpMock.expectOne('https://api.example.test/places').flush([]);
+    httpMock.verify();
+  });
+});

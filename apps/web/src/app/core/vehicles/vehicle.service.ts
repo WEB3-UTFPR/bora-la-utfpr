@@ -12,6 +12,7 @@ import {
   tap,
   throwError,
 } from 'rxjs';
+import { API_BASE_URL } from '../api/api-base-url';
 import { CreateVehicleInput, TripSummary, Vehicle, VehicleServiceError } from './vehicle.model';
 
 export const ACTIVE_DEMO_USER_ID = 'user-demo-1';
@@ -33,7 +34,7 @@ export function normalizeLicensePlate(plate: string): string {
 })
 export class VehicleService {
   private readonly http = inject(HttpClient);
-  private readonly apiBaseUrl = 'http://localhost:3000';
+  private readonly apiBaseUrl = inject(API_BASE_URL);
 
   // TODO #22: Substituir o userId de demonstração e chamadas ao json-server por sessão JWT do AuthService e tabelas do Supabase com RLS na Entrega 3.
   private readonly activeUserId = signal<string>(ACTIVE_DEMO_USER_ID);

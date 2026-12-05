@@ -212,6 +212,8 @@ Organização confirmada pela equipe:
 - `shared/`: componentes reutilizáveis de apresentação e pipes, sem acesso direto
   ao servidor.
 - `features/`: uma pasta por domínio, com as páginas e os componentes da funcionalidade.
+- `layout/`: a casca comum da aplicação (`AppShell`, cabeçalho e navegação), usada
+  como rota pai das features (US07). Não acessa o servidor e não importa features.
 
 **Dependências:** cada feature pode importar `core/` e `shared/`, mas não outra
 feature diretamente. `core/` e `shared/` não importam features. A comunicação
@@ -413,11 +415,20 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | :------- | :--- | :--------- | :----------------- | :---------- |
 | US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | `db.json`: coleções `vehicles` e `trips` |
 | US04 (#5) | `/vehicles/new` | `VehiclesPage` com `VehicleForm` (`showForm` via rota) | idem | idem |
+| US07 (#9) | `/` → `/trips` | `AppShell` (`layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
+| US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
+| US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
 
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. O usuário ativo é um
 substituto fixo (`user-demo-1`, `// TODO #22`) até o Supabase Auth da E3.
-Enquanto `/trips` não existe, a rota raiz `/` redireciona para `/vehicles`; o
-destino definitivo (`/trips`, seção 4) entra com a US07.
+
+Apoio da US07: a URL base do json-server fica num único `InjectionToken`
+(`API_BASE_URL`, `core/api/`), usado por todos os Services (`// TODO #22`).
+`geo.ts` (`core/trips/`) calcula a distância do local até a rota (RN26, 100 m).
+O CSS do Leaflet entra global no `angular.json`; o aviso de orçamento do pacote
+inicial (≈ 510 kB para 500 kB de aviso) foi aceito pela equipe. Nos testes,
+o builder roda o Vitest com `isolate: false`: módulos simulados (como o
+`leaflet`) precisam ter a mesma forma em todos os arquivos de teste.
 
 ---
 
@@ -428,6 +439,7 @@ destino definitivo (`/trips`, seção 4) entra com a US07.
 | 2026-10-21 | 1.0.0 | Decisões da entrevista `/utf-architecture`; revisão e commit pela equipe antes do setup. |
 | 2026-10-24 | 1.1.0 | Ratificação dos ajustes da Atividade 07: npm, dependências hoisted, opções do gerador e demonstração do tema. |
 | 2026-11-30 | 1.2.0 | US04 implementada: mapa de domínios e rotas (§6) com `/vehicles`, `VehicleService` e `LicensePlatePipe`. |
+| 2026-12-05 | 1.3.0 | US07 implementada: pasta `layout/` (§3), `/trips` e `/trips/:tripId` no §6, token `API_BASE_URL` e mapa Leaflet adiado. |
 
 ## Conferência das declarações exigidas pela disciplina
 
