@@ -465,15 +465,16 @@ describe('TripsPage', () => {
       fixture.destroy();
     });
 
-    it('should remember the search once it is submitted', async () => {
+    it('should remember the search, with the chosen place name, once it is submitted', async () => {
       const fixture = await openFilledPage();
       await submitSearch(fixture);
       httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
       httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
       TestBed.tick();
 
-      expect(TestBed.inject(TripSearchStore).lastSearch()).toEqual(FILLED);
-      expect(JSON.parse(localStorage.getItem(LAST_TRIP_SEARCH_KEY) ?? 'null')).toEqual(FILLED);
+      const remembered = { ...FILLED, placeName: 'Centro' };
+      expect(TestBed.inject(TripSearchStore).lastSearch()).toEqual(remembered);
+      expect(JSON.parse(localStorage.getItem(LAST_TRIP_SEARCH_KEY) ?? 'null')).toEqual(remembered);
     });
 
     it('should open filled with the last search and show its results again', async () => {

@@ -232,6 +232,51 @@ describe('TripDetailPage', () => {
     );
   });
 
+  function backLink(root: HTMLElement): HTMLAnchorElement | undefined {
+    return Array.from(root.querySelectorAll('a')).find((link) =>
+      link.textContent?.includes('Voltar para a busca'),
+    );
+  }
+
+  it('should name the remembered place in the link back to the search, read from the store (ID15)', async () => {
+    TestBed.inject(TripSearchStore).lastSearch.set({
+      placeId: 'place-centro',
+      direction: 'to-campus',
+      date: '2099-01-15',
+      placeName: 'Centro',
+    });
+    await openTrip();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    const root = await settle();
+
+    const back = backLink(root) as HTMLAnchorElement;
+    expect(back.textContent?.trim()).toBe('Voltar para a busca em Centro');
+    expect(back.getAttribute('href')).toBe('/trips');
+  });
+
+  it('should keep the plain "Voltar para a busca" link when there is no remembered search', async () => {
+    await openTrip();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    const root = await settle();
+
+    const back = backLink(root) as HTMLAnchorElement;
+    expect(back.textContent?.trim()).toBe('Voltar para a busca');
+    expect(back.getAttribute('href')).toBe('/trips');
+  });
+
+  it('should keep the plain link when the remembered search has no place name (old saved value)', async () => {
+    TestBed.inject(TripSearchStore).lastSearch.set({
+      placeId: 'place-centro',
+      direction: 'to-campus',
+      date: '2099-01-15',
+    });
+    await openTrip();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    const root = await settle();
+
+    expect(backLink(root)?.textContent?.trim()).toBe('Voltar para a busca');
+  });
+
   describe('route map loaded on demand (CA10)', () => {
     async function openLoadedTrip(): Promise<HTMLElement> {
       await openTrip();

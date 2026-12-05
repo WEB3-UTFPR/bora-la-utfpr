@@ -9,12 +9,11 @@ import { Tag } from 'primeng/tag';
 import {
   Place,
   TripDirection,
-  TripSearch,
   TripSearchResult,
   TripServiceError,
 } from '../../core/trips/trip.model';
 import { toLocalDateKey, TripService } from '../../core/trips/trip.service';
-import { TripSearchStore } from '../../core/trips/trip-search.store';
+import { RememberedTripSearch, TripSearchStore } from '../../core/trips/trip-search.store';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
 
 export const EMPTY_SEARCH_MESSAGE =
@@ -78,7 +77,7 @@ export class TripsPage {
   );
 
   /** A última busca enviada, para "Tentar novamente" refazer exatamente a mesma. */
-  private submittedSearch: TripSearch | null = null;
+  private submittedSearch: RememberedTripSearch | null = null;
   private searchSubscription: Subscription | null = null;
 
   protected readonly emptySearchMessage = EMPTY_SEARCH_MESSAGE;
@@ -95,7 +94,15 @@ export class TripsPage {
   }
 
   onSearch(): void {
-    this.runSearch({ placeId: this.placeId(), direction: this.direction(), date: this.date() });
+    const placeId = this.placeId();
+    // O nome vai junto para o detalhe dizer para qual busca o link volta (ID15).
+    const placeName = this.places().find((place) => place.id === placeId)?.name;
+    this.runSearch({
+      placeId,
+      direction: this.direction(),
+      date: this.date(),
+      ...(placeName ? { placeName } : {}),
+    });
   }
 
   onRetry(): void {
@@ -107,7 +114,7 @@ export class TripsPage {
     }
   }
 
-  private runSearch(search: TripSearch): void {
+  private runSearch(search: RememberedTripSearch): void {
     this.submittedSearch = search;
     // Só a busca realizada vira filtro lembrado; o que foi só preenchido não é salvo (CA9).
     this.tripSearchStore.lastSearch.set(search);

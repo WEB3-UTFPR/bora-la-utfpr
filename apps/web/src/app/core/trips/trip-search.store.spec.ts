@@ -51,6 +51,39 @@ describe('TripSearchStore', () => {
     expect(store.lastSearch()).toEqual({ ...SEARCH, date: '2099-01-15' });
   });
 
+  it('should save and read back the name of the chosen place, to show it in the detail (ID15)', () => {
+    const store = TestBed.inject(TripSearchStore);
+
+    store.lastSearch.set({ ...SEARCH, placeName: 'Centro' });
+    TestBed.tick();
+    TestBed.resetTestingModule();
+
+    expect(TestBed.inject(TripSearchStore).lastSearch()).toEqual({
+      ...SEARCH,
+      placeName: 'Centro',
+    });
+  });
+
+  it('should keep reading an old saved search without the place name', () => {
+    localStorage.setItem(LAST_TRIP_SEARCH_KEY, JSON.stringify(SEARCH));
+
+    const store = TestBed.inject(TripSearchStore);
+
+    expect(store.lastSearch()).toEqual(SEARCH);
+    expect(store.lastSearch()?.placeName).toBeUndefined();
+  });
+
+  it.each([
+    ['not a string', 42],
+    ['empty', ''],
+  ])('should drop a saved place name that is %s and keep the search', (_label, placeName) => {
+    localStorage.setItem(LAST_TRIP_SEARCH_KEY, JSON.stringify({ ...SEARCH, placeName }));
+
+    const store = TestBed.inject(TripSearchStore);
+
+    expect(store.lastSearch()).toEqual(SEARCH);
+  });
+
   it.each([
     ['not JSON', '{not json'],
     ['missing fields', JSON.stringify({ placeId: 'place-centro' })],

@@ -4,6 +4,11 @@ import { toLocalDateKey } from './trip.service';
 
 export const LAST_TRIP_SEARCH_KEY = 'bora-la:last-trip-search';
 
+/** Busca lembrada: os filtros e, quando conhecido, o nome do local escolhido (mostrado no detalhe). */
+export interface RememberedTripSearch extends TripSearch {
+  placeName?: string;
+}
+
 const DIRECTIONS: readonly TripDirection[] = ['to-campus', 'from-campus'];
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -22,7 +27,7 @@ function isTripSearch(value: unknown): value is TripSearch {
 }
 
 /** Lê a busca salva; valor ausente ou corrompido é ignorado. Data passada volta como hoje (CA9). */
-function readSavedSearch(): TripSearch | null {
+function readSavedSearch(): RememberedTripSearch | null {
   let saved: unknown;
   try {
     saved = JSON.parse(localStorage.getItem(LAST_TRIP_SEARCH_KEY) ?? 'null');
@@ -33,11 +38,17 @@ function readSavedSearch(): TripSearch | null {
     return null;
   }
   const today = toLocalDateKey(new Date());
-  return {
+  const search: RememberedTripSearch = {
     placeId: saved.placeId,
     direction: saved.direction,
     date: saved.date < today ? today : saved.date,
   };
+  // Valor salvo antes de existir o nome (ou com nome inválido) continua valendo, só sem o nome.
+  const placeName = (saved as { placeName?: unknown }).placeName;
+  if (typeof placeName === 'string' && placeName !== '') {
+    search.placeName = placeName;
+  }
+  return search;
 }
 
 /**
@@ -48,7 +59,7 @@ function readSavedSearch(): TripSearch | null {
   providedIn: 'root',
 })
 export class TripSearchStore {
-  readonly lastSearch = signal<TripSearch | null>(readSavedSearch());
+  readonly lastSearch = signal<RememberedTripSearch | null>(readSavedSearch());
 
   constructor() {
     // Efeito colateral (ID13): toda busca lembrada é gravada no localStorage.

@@ -7,6 +7,7 @@ import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { PublicTrip, TripServiceError } from '../../../core/trips/trip.model';
 import { TripService } from '../../../core/trips/trip.service';
+import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { TripRouteMap } from '../trip-route-map/trip-route-map';
 
 type TripDetailState =
@@ -22,6 +23,8 @@ type TripDetailState =
 })
 export class TripDetailPage {
   private readonly tripService = inject(TripService);
+  /** Mesmo store da busca: as duas telas, sem relação pai/filho, conversam por ele (ID15). */
+  private readonly tripSearchStore = inject(TripSearchStore);
 
   /** Vem do parâmetro `:tripId` da URL (withComponentInputBinding). */
   readonly tripId = input.required<string>();
@@ -49,6 +52,12 @@ export class TripDetailPage {
   protected readonly failure = computed<TripServiceError | null>(() => {
     const state = this.state();
     return state.status === 'failed' ? state.error : null;
+  });
+
+  /** "Voltar para a busca em <local>" quando há busca lembrada com o nome do local. */
+  protected readonly backLabel = computed<string>(() => {
+    const placeName = this.tripSearchStore.lastSearch()?.placeName;
+    return placeName ? `Voltar para a busca em ${placeName}` : 'Voltar para a busca';
   });
 
   protected readonly seatsLabel: Record<string, string> = {
