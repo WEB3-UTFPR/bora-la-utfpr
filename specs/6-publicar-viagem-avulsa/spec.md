@@ -1,6 +1,6 @@
 ---
 issue: 6
-status: rascunho   # rascunho | aprovada
+status: rascunho   #aprovada
 ---
 
 # US05 — Publicar uma viagem avulsa
