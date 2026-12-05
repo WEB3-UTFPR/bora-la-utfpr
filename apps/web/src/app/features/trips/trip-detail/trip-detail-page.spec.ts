@@ -7,19 +7,51 @@ import { TripDetailPage } from './trip-detail-page';
 import { tripsRoutes } from '../trips.routes';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
 
-vi.mock('leaflet', () => {
-  const layer = { addTo: vi.fn() };
-  layer.addTo.mockReturnValue(layer);
-  return {
-    map: vi.fn(() => ({ fitBounds: vi.fn(), remove: vi.fn() })),
-    tileLayer: vi.fn(() => layer),
-    polyline: vi.fn(() => ({ addTo: vi.fn(), getBounds: vi.fn() })),
+/*
+ * O builder do Angular roda o Vitest com `isolate: false`: os arquivos de teste
+ * compartilham o cache de módulos e o `TripRouteMap` fica ligado ao mock de
+ * `leaflet` do primeiro arquivo que o carregar. Por isso este mock é único e
+ * guardado em `globalThis` (mesma chave em trip-route-map.spec.ts e
+ * trip-detail-page.spec.ts), para a ordem dos arquivos não mudar o resultado.
+ */
+const leafletMock = vi.hoisted(() => {
+  const registry = globalThis as Record<symbol, unknown>;
+  const key = Symbol.for('bora-la-utfpr/leaflet-mock');
+  if (!registry[key]) {
+    const mapInstance = { fitBounds: vi.fn(), remove: vi.fn() };
+    const layer: { addTo: ReturnType<typeof vi.fn> } = { addTo: vi.fn(() => layer) };
+    const line: { addTo: ReturnType<typeof vi.fn>; getBounds: ReturnType<typeof vi.fn> } = {
+      addTo: vi.fn(() => line),
+      getBounds: vi.fn(() => 'route-bounds'),
+    };
+    registry[key] = {
+      mapInstance,
+      layer,
+      line,
+      map: vi.fn(() => mapInstance),
+      tileLayer: vi.fn(() => layer),
+      polyline: vi.fn(() => line),
+    };
+  }
+  return registry[key] as {
+    mapInstance: { fitBounds: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
+    layer: { addTo: ReturnType<typeof vi.fn> };
+    line: { addTo: ReturnType<typeof vi.fn>; getBounds: ReturnType<typeof vi.fn> };
+    map: ReturnType<typeof vi.fn>;
+    tileLayer: ReturnType<typeof vi.fn>;
+    polyline: ReturnType<typeof vi.fn>;
   };
 });
 
+vi.mock('leaflet', () => ({
+  map: leafletMock.map,
+  tileLayer: leafletMock.tileLayer,
+  polyline: leafletMock.polyline,
+}));
+
 const MAP_WAITING_MESSAGE = 'Carregando o mapa do trajeto...';
 const MAP_FAILED_MESSAGE =
-  'Não foi possível carregar o mapa. As informações da viagem continuam abaixo.';
+  'Não foi possível carregar o mapa. As informações da viagem continuam disponíveis.';
 const UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
 const SEARCH_FAILED_MESSAGE =
   'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';

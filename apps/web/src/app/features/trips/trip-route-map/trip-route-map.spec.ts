@@ -1,22 +1,39 @@
 import { TestBed } from '@angular/core/testing';
 import { TripRouteMap } from './trip-route-map';
 
+/*
+ * O builder do Angular roda o Vitest com `isolate: false`: os arquivos de teste
+ * compartilham o cache de módulos e o `TripRouteMap` fica ligado ao mock de
+ * `leaflet` do primeiro arquivo que o carregar. Por isso este mock é único e
+ * guardado em `globalThis` (mesma chave em trip-route-map.spec.ts e
+ * trip-detail-page.spec.ts), para a ordem dos arquivos não mudar o resultado.
+ */
 const leafletMock = vi.hoisted(() => {
-  const mapInstance = {
-    fitBounds: vi.fn(),
-    remove: vi.fn(),
-  };
-  const layer = { addTo: vi.fn() };
-  const line = { addTo: vi.fn(), getBounds: vi.fn(() => 'route-bounds') };
-  layer.addTo.mockReturnValue(layer);
-  line.addTo.mockReturnValue(line);
-  return {
-    mapInstance,
-    layer,
-    line,
-    map: vi.fn(() => mapInstance),
-    tileLayer: vi.fn(() => layer),
-    polyline: vi.fn(() => line),
+  const registry = globalThis as Record<symbol, unknown>;
+  const key = Symbol.for('bora-la-utfpr/leaflet-mock');
+  if (!registry[key]) {
+    const mapInstance = { fitBounds: vi.fn(), remove: vi.fn() };
+    const layer: { addTo: ReturnType<typeof vi.fn> } = { addTo: vi.fn(() => layer) };
+    const line: { addTo: ReturnType<typeof vi.fn>; getBounds: ReturnType<typeof vi.fn> } = {
+      addTo: vi.fn(() => line),
+      getBounds: vi.fn(() => 'route-bounds'),
+    };
+    registry[key] = {
+      mapInstance,
+      layer,
+      line,
+      map: vi.fn(() => mapInstance),
+      tileLayer: vi.fn(() => layer),
+      polyline: vi.fn(() => line),
+    };
+  }
+  return registry[key] as {
+    mapInstance: { fitBounds: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
+    layer: { addTo: ReturnType<typeof vi.fn> };
+    line: { addTo: ReturnType<typeof vi.fn>; getBounds: ReturnType<typeof vi.fn> };
+    map: ReturnType<typeof vi.fn>;
+    tileLayer: ReturnType<typeof vi.fn>;
+    polyline: ReturnType<typeof vi.fn>;
   };
 });
 
@@ -34,11 +51,6 @@ const ROUTE: [number, number][] = [
 describe('TripRouteMap', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    leafletMock.layer.addTo.mockReturnValue(leafletMock.layer);
-    leafletMock.line.addTo.mockReturnValue(leafletMock.line);
-    leafletMock.map.mockReturnValue(leafletMock.mapInstance);
-    leafletMock.tileLayer.mockReturnValue(leafletMock.layer);
-    leafletMock.polyline.mockReturnValue(leafletMock.line);
   });
 
   async function render(): Promise<HTMLElement> {
