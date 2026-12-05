@@ -50,7 +50,7 @@
   - Teste primeiro: `trip-detail-page.spec.ts` com `DeferBlockBehavior.Manual` prova o texto de espera antes, o mapa depois de liberado e a mensagem de mapa indisponível no estado de erro, com os dados da viagem visíveis nos três; `trip-route-map.spec.ts` prova que o componente recebe a rota por `input()` e cria a camada com atribuição do OpenStreetMap (Leaflet simulado no teste).
   - Arquivos previstos: `apps/web/package.json`, `package-lock.json`, `apps/web/angular.json`, `apps/web/src/app/features/trips/trip-route-map/trip-route-map.ts`, `trip-route-map.spec.ts`, `trip-detail-page.html`, `trip-detail-page.spec.ts`, `apps/web/src/styles.css`.
 
-- [ ] **Tarefa 7 — Lembrar a última busca entre telas e ao reabrir o app**
+- [x] **Tarefa 7 — Lembrar a última busca entre telas e ao reabrir o app**
   - Cobre: CA9.
   - Teste primeiro: `trip-search.store.spec.ts` prova que mudar `lastSearch` grava no `localStorage` (via `effect()`), que um store novo lê o valor salvo e que data passada volta como hoje; `trips-page.spec.ts` prova que só uma busca realizada é salva e que a tela abre preenchida com a última busca; `trip-detail-page.spec.ts` prova que "Voltar para a busca" volta a `/trips` com os resultados da busca guardada no store.
   - Arquivos previstos: `apps/web/src/app/core/trips/trip-search.store.ts`, `trip-search.store.spec.ts`, `trips-page.ts`, `trips-page.spec.ts`, `trip-detail-page.ts`, `trip-detail-page.html`, `trip-detail-page.spec.ts`.

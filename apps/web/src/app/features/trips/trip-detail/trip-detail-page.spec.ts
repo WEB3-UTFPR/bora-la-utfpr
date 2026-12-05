@@ -1,10 +1,11 @@
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TripDetailPage } from './trip-detail-page';
 import { tripsRoutes } from '../trips.routes';
+import { TripSearchStore } from '../../../core/trips/trip-search.store';
 
 vi.mock('leaflet', () => {
   const layer = { addTo: vi.fn() };
@@ -50,6 +51,7 @@ describe('TripDetailPage', () => {
   let harness: RouterTestingHarness;
 
   beforeEach(async () => {
+    localStorage.clear();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2099, 0, 15, 6, 0));
 
@@ -69,6 +71,7 @@ describe('TripDetailPage', () => {
   afterEach(() => {
     httpMock.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
   async function openTrip(): Promise<TripDetailPage> {
@@ -161,6 +164,40 @@ describe('TripDetailPage', () => {
 
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(root.textContent).toContain('Centro, Guarapuava');
+  });
+
+  it('should go back to /trips with the results of the search kept in the store (CA9)', async () => {
+    TestBed.inject(TripSearchStore).lastSearch.set({
+      placeId: 'place-centro',
+      direction: 'to-campus',
+      date: '2099-01-15',
+    });
+    await openTrip();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    const detail = await settle();
+
+    const back = Array.from(detail.querySelectorAll('a')).find((link) =>
+      link.textContent?.includes('Voltar para a busca'),
+    ) as HTMLAnchorElement;
+    back.click();
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/trips');
+
+    httpMock
+      .expectOne('http://localhost:3000/places')
+      .flush([{ id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 }]);
+    httpMock
+      .expectOne('http://localhost:3000/places/place-centro')
+      .flush({ id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 });
+    httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([TRIP_RECORD]);
+    const search = await settle();
+
+    const results = search.querySelectorAll('.trip-result');
+    expect(results.length).toBe(1);
+    expect(results[0].textContent).toContain('Centro, Guarapuava');
+    expect((search.querySelector('#trip-search-date') as HTMLInputElement).value).toBe(
+      '2099-01-15',
+    );
   });
 
   describe('route map loaded on demand (CA10)', () => {

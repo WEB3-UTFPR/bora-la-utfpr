@@ -14,6 +14,7 @@ import {
   TripServiceError,
 } from '../../core/trips/trip.model';
 import { toLocalDateKey, TripService } from '../../core/trips/trip.service';
+import { TripSearchStore } from '../../core/trips/trip-search.store';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
 
 export const EMPTY_SEARCH_MESSAGE =
@@ -27,10 +28,13 @@ export const EMPTY_SEARCH_MESSAGE =
 export class TripsPage {
   private readonly tripService = inject(TripService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly tripSearchStore = inject(TripSearchStore);
 
-  readonly placeId = signal<string>('');
-  readonly direction = signal<TripDirection>('to-campus');
-  readonly date = signal<string>(toLocalDateKey(new Date()));
+  /** A tela abre preenchida com a última busca realizada, quando houver (CA9). */
+  private readonly rememberedSearch = this.tripSearchStore.lastSearch();
+  readonly placeId = signal<string>(this.rememberedSearch?.placeId ?? '');
+  readonly direction = signal<TripDirection>(this.rememberedSearch?.direction ?? 'to-campus');
+  readonly date = signal<string>(this.rememberedSearch?.date ?? toLocalDateKey(new Date()));
 
   private readonly placesReload = signal<number>(0);
   private readonly placesError = signal<TripServiceError | null>(null);
@@ -66,6 +70,13 @@ export class TripsPage {
     other: '# vagas disponíveis',
   };
 
+  constructor() {
+    // Voltar à busca (do detalhe ou ao reabrir o app) mostra de novo os resultados (CA9).
+    if (this.rememberedSearch) {
+      this.runSearch(this.rememberedSearch);
+    }
+  }
+
   onSearch(): void {
     this.runSearch({ placeId: this.placeId(), direction: this.direction(), date: this.date() });
   }
@@ -81,6 +92,8 @@ export class TripsPage {
 
   private runSearch(search: TripSearch): void {
     this.submittedSearch = search;
+    // Só a busca realizada vira filtro lembrado; o que foi só preenchido não é salvo (CA9).
+    this.tripSearchStore.lastSearch.set(search);
     this.searchError.set(null);
     this.results.set(null);
     // Só a resposta da busca mais recente conta; ao sair da tela, a que chegar depois é descartada.

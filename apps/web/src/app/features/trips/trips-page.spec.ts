@@ -7,6 +7,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TripsPage } from './trips-page';
 import { Place } from '../../core/trips/trip.model';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
+import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../core/trips/trip-search.store';
 
 const EMPTY_SEARCH_MESSAGE =
   'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
@@ -29,6 +30,7 @@ describe('TripsPage', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    localStorage.clear();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2099, 0, 15, 6, 0));
 
@@ -47,6 +49,7 @@ describe('TripsPage', () => {
   afterEach(() => {
     httpMock.verify();
     vi.useRealTimers();
+    localStorage.clear();
   });
 
   it('should offer the reference places and default the date to today', async () => {
@@ -372,5 +375,61 @@ describe('TripsPage', () => {
 
     expect(placeReq.cancelled).toBe(true);
     expect(tripsReq.cancelled).toBe(true);
+  });
+
+  describe('remembered search (CA9)', () => {
+    it('should not remember a search that was filled but never submitted', async () => {
+      const fixture = await openFilledPage();
+      TestBed.tick();
+
+      expect(TestBed.inject(TripSearchStore).lastSearch()).toBeNull();
+      expect(localStorage.getItem(LAST_TRIP_SEARCH_KEY)).toBeNull();
+      fixture.destroy();
+    });
+
+    it('should remember the search once it is submitted', async () => {
+      const fixture = await openFilledPage();
+      await submitSearch(fixture);
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+      httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
+      TestBed.tick();
+
+      expect(TestBed.inject(TripSearchStore).lastSearch()).toEqual(FILLED);
+      expect(JSON.parse(localStorage.getItem(LAST_TRIP_SEARCH_KEY) ?? 'null')).toEqual(FILLED);
+    });
+
+    it('should open filled with the last search and show its results again', async () => {
+      TestBed.inject(TripSearchStore).lastSearch.set({
+        placeId: 'place-centro',
+        direction: 'from-campus',
+        date: '2099-01-20',
+      });
+
+      const fixture = TestBed.createComponent(TripsPage);
+      fixture.detectChanges();
+      httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+      httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([
+        {
+          id: 'trip-back',
+          driverId: 'user-demo-2',
+          vehicleId: 'vehicle-other-user',
+          direction: 'from-campus',
+          origin: 'UTFPR Campus Guarapuava',
+          destination: 'Centro, Guarapuava',
+          route: [[-25.3935, -51.4562]],
+          departureAt: localIso(2099, 0, 20, 18, 0),
+          offeredSeats: 2,
+          status: 'scheduled',
+        },
+      ]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(formValue(fixture)).toEqual(FILLED);
+      const items = (fixture.nativeElement as HTMLElement).querySelectorAll('.trip-result');
+      expect(items.length).toBe(1);
+      expect(items[0].textContent).toContain('Centro, Guarapuava');
+    });
   });
 });
