@@ -83,6 +83,11 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 >
 > Quinto ajuste, escolhido por Gabriel em 2026-12-06 na triagem da Tarefa 5: a mensagem
 > de sucesso usa o singular quando a programação tem uma só viagem.
+>
+> Sexto ajuste, escolhido por Gabriel em 2026-12-06 na auditoria final: o texto de
+> "Abandono no meio" passa a dizer que, no MVP, quem fecha a aba ou sai da tela no meio
+> do envio pode deixar viagens publicadas que uma nova publicação não reconhece; a
+> correção fica para a chamada atômica da E3 (`// TODO #22`).
 
 ## Fora de escopo
 
@@ -99,9 +104,10 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 Se a pessoa sair da tela antes de publicar, nada é enviado (CA9). Se a conexão cair
 no meio do envio das ocorrências, o app desfaz as que já foram salvas, mostra a
 mensagem e mantém os campos, e o botão volta a funcionar (CA7). Se a pessoa fechar a
-aba no meio do envio, algumas ocorrências podem ficar salvas no MVP; ao publicar de
-novo a mesma programação, elas não se repetem (CA8), e na E3 o banco garante o
-"tudo ou nada". Se mudar sentido ou ponto depois de calcular a rota, a rota antiga
+aba ou sair da tela no meio do envio, algumas ocorrências podem ficar salvas e
+publicadas no MVP, e uma nova publicação não as reconhece (o "sem duplicar" do CA8 vale
+só para quem tenta de novo sem sair da tela); na E3 o banco garante o "tudo ou nada"
+(`// TODO #22`). Se mudar sentido ou ponto depois de calcular a rota, a rota antiga
 deixa de valer, como na US05.
 
 ## Assume que
