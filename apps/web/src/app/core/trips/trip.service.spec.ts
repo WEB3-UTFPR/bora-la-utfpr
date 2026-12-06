@@ -10,6 +10,7 @@ import {
   PLACE_UNAVAILABLE_MESSAGE,
   PLACES_FAILED_MESSAGE,
   PUBLISH_FAILED_MESSAGE,
+  SCHEDULE_PUBLISH_FAILED_MESSAGE,
   SEARCH_FAILED_MESSAGE,
   toLocalDateKey,
   TRIP_UNAVAILABLE_MESSAGE,
@@ -18,11 +19,14 @@ import {
 import {
   Place,
   PublicTrip,
+  PublishedSchedule,
+  PublishScheduleInput,
   PublishTripInput,
   TripSearchResult,
   TripServiceError,
 } from './trip.model';
 import { API_BASE_URL } from '../api/api-base-url';
+import { buildOccurrences, Occurrence } from './recurrence';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -491,6 +495,298 @@ describe('TripService', () => {
 
       expect(outcome.error).toBe(defect);
       expect(outcome.error).not.toEqual(expect.objectContaining({ code: 'PUBLISH_FAILED' }));
+    });
+  });
+
+  describe('publishSchedule', () => {
+    const SCHEDULES_URL = 'http://localhost:3000/recurringSchedules';
+    const TRIPS_URL = 'http://localhost:3000/trips';
+    const ROUTE: [number, number][] = [
+      [-25.3935, -51.4562],
+      [-25.3854, -51.4935],
+    ];
+
+    // "Agora" (beforeEach) é quinta, 15/01/2099, às 06:00; 19/01/2099 é a segunda seguinte.
+    const INPUT: PublishScheduleInput = {
+      vehicleId: 'vehicle-1',
+      direction: 'to-campus',
+      meetingAddress: {
+        street: 'Rua XV de Novembro',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Guarapuava',
+      },
+      route: ROUTE,
+      offeredSeats: 3,
+      startDate: '2099-01-19',
+      timesByDay: { 1: '07:30', 3: '18:00' },
+    };
+
+    /** As ocorrências esperadas, pela regra já provada em `recurrence.spec.ts`. */
+    function occurrencesOf(input: PublishScheduleInput): Occurrence[] {
+      return buildOccurrences(
+        { scheduleId: '', startDate: input.startDate, timesByDay: input.timesByDay },
+        new Date(),
+      );
+    }
+
+    const TRIP_FIELDS = {
+      driverId: 'user-demo-1',
+      vehicleId: 'vehicle-1',
+      direction: 'to-campus',
+      origin: 'Centro, Guarapuava',
+      destination: 'UTFPR Campus Guarapuava',
+      meetingAddress: 'Rua XV de Novembro, 100 - Centro, Guarapuava',
+      route: ROUTE,
+    };
+
+    function publish(
+      input: PublishScheduleInput,
+      scheduleId?: string,
+    ): { result?: PublishedSchedule; error?: unknown } {
+      const outcome: { result?: PublishedSchedule; error?: unknown } = {};
+      service.publishSchedule(input, scheduleId).subscribe({
+        next: (result) => (outcome.result = result),
+        error: (err: unknown) => (outcome.error = err),
+      });
+      return outcome;
+    }
+
+    /** Responde à criação da programação com o id aleatório do servidor. */
+    function answerSchedule(id: string): TestRequest {
+      const req = httpMock.expectOne(SCHEDULES_URL);
+      expect(req.request.method).toBe('POST');
+      req.flush({ ...req.request.body, id });
+      return req;
+    }
+
+    /** Responde aos `POST /trips` seguintes, em ordem, com ids do servidor; devolve os corpos. */
+    function answerTrips(count: number, ids: string[] = []): unknown[] {
+      const bodies: unknown[] = [];
+      for (let index = 0; index < count; index++) {
+        const req = httpMock.expectOne({ method: 'POST', url: TRIPS_URL });
+        bodies.push(req.request.body);
+        req.flush({ ...req.request.body, id: ids[index] ?? `trip-server-${index}` });
+      }
+      return bodies;
+    }
+
+    function serverFailure(req: TestRequest): void {
+      req.flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
+    }
+
+    it('should POST /recurringSchedules with the glossary fields, direction and meetingAddress (CA1)', () => {
+      const occurrences = occurrencesOf(INPUT);
+      publish(INPUT);
+
+      const req = answerSchedule('schedule-server-1');
+      expect(req.request.body).toEqual({
+        ...TRIP_FIELDS,
+        offeredSeats: 3,
+        startDate: occurrences[0].date,
+        endDate: occurrences.at(-1)?.date,
+        weeklyDepartureTimes: { 1: '07:30', 3: '18:00' },
+      });
+      expect(req.request.body).not.toHaveProperty('id');
+
+      answerTrips(occurrences.length);
+    });
+
+    it('should POST /trips once per occurrence, each scheduled, with its own seats and the id returned by the server (CA1, CA5)', () => {
+      const occurrences = occurrencesOf(INPUT);
+      expect(occurrences.length).toBeGreaterThan(40);
+      const outcome = publish(INPUT);
+      answerSchedule('schedule-server-1');
+
+      const bodies = answerTrips(occurrences.length);
+
+      expect(bodies).toEqual(
+        occurrences.map((occurrence) => ({
+          ...TRIP_FIELDS,
+          departureAt: occurrence.departureAt,
+          offeredSeats: 3,
+          status: 'scheduled',
+          recurringScheduleId: 'schedule-server-1',
+        })),
+      );
+      // Uma viagem separada por ocorrência: nenhum corpo é o mesmo objeto de outro (CA5).
+      expect(new Set(bodies).size).toBe(occurrences.length);
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.result).toEqual({
+        scheduleId: 'schedule-server-1',
+        tripCount: occurrences.length,
+        firstDate: occurrences[0].date,
+        endDate: occurrences.at(-1)?.date,
+      });
+    });
+
+    it('should generate the occurrences at the moment of sending, not before', () => {
+      const observable = service.publishSchedule(INPUT);
+      // Entre montar o envio e enviar, a segunda 19/01 às 07:30 passou.
+      vi.setSystemTime(new Date(2099, 0, 19, 8, 0));
+      const occurrences = occurrencesOf(INPUT);
+      expect(occurrences[0].date).toBe('2099-01-21');
+
+      observable.subscribe();
+      answerSchedule('schedule-server-1');
+      const bodies = answerTrips(occurrences.length);
+
+      expect(bodies[0]).toMatchObject({ departureAt: occurrences[0].departureAt });
+    });
+
+    it.each([
+      ['network failure', (req: TestRequest) => req.error(new ProgressEvent('error'))],
+      ['server failure (500)', serverFailure],
+    ])(
+      'should delete the trips created and then the schedule when a %s happens in the middle (CA7)',
+      (_label, fail) => {
+        const outcome = publish(INPUT);
+        answerSchedule('schedule-server-1');
+        answerTrips(2, ['trip-a', 'trip-b']);
+
+        fail(httpMock.expectOne({ method: 'POST', url: TRIPS_URL }));
+
+        // Viagens primeiro: apagar a programação antes anularia o vínculo delas no json-server.
+        httpMock.expectOne({ method: 'DELETE', url: `${TRIPS_URL}/trip-a` }).flush({});
+        httpMock.expectOne({ method: 'DELETE', url: `${TRIPS_URL}/trip-b` }).flush({});
+        httpMock
+          .expectOne({ method: 'DELETE', url: `${SCHEDULES_URL}/schedule-server-1` })
+          .flush({});
+        httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
+
+        expect(outcome.result).toBeUndefined();
+        expect(outcome.error).toEqual({
+          code: 'SCHEDULE_PUBLISH_FAILED',
+          message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+          scheduleId: null,
+        });
+        expect(SCHEDULE_PUBLISH_FAILED_MESSAGE).toBe(
+          'Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em "Publicar" de novo.',
+        );
+      },
+    );
+
+    it('should not delete anything when creating the schedule itself fails (CA7)', () => {
+      const outcome = publish(INPUT);
+
+      serverFailure(httpMock.expectOne(SCHEDULES_URL));
+
+      httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: null,
+      });
+    });
+
+    it('should keep the schedule and give back its id when deleting a created trip fails, so a new try finds the trip (CA8)', () => {
+      const outcome = publish(INPUT);
+      answerSchedule('schedule-server-1');
+      answerTrips(2, ['trip-a', 'trip-b']);
+      serverFailure(httpMock.expectOne({ method: 'POST', url: TRIPS_URL }));
+
+      serverFailure(httpMock.expectOne({ method: 'DELETE', url: `${TRIPS_URL}/trip-a` }));
+
+      // Sem apagar a programação, as viagens que sobraram continuam ligadas a ela.
+      httpMock.expectNone({ method: 'DELETE', url: `${TRIPS_URL}/trip-b` });
+      httpMock.expectNone({ method: 'DELETE', url: `${SCHEDULES_URL}/schedule-server-1` });
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: 'schedule-server-1',
+      });
+    });
+
+    it('should keep the id when deleting the schedule fails (CA8)', () => {
+      const outcome = publish(INPUT);
+      answerSchedule('schedule-server-1');
+      serverFailure(httpMock.expectOne({ method: 'POST', url: TRIPS_URL }));
+
+      serverFailure(
+        httpMock.expectOne({ method: 'DELETE', url: `${SCHEDULES_URL}/schedule-server-1` }),
+      );
+
+      expect(outcome.error).toMatchObject({ scheduleId: 'schedule-server-1' });
+    });
+
+    it('should GET the trips of the saved schedule and create only the occurrences whose departureAt does not exist yet (CA8)', () => {
+      const occurrences = occurrencesOf(INPUT);
+      const outcome = publish(INPUT, 'schedule-server-1');
+
+      httpMock.expectNone(SCHEDULES_URL);
+      const req = httpMock.expectOne(`${TRIPS_URL}?recurringScheduleId=schedule-server-1`);
+      expect(req.request.method).toBe('GET');
+      // Sobra de uma tentativa interrompida: a primeira e a terceira ocorrência já existem.
+      req.flush([
+        { ...TRIP_FIELDS, id: 'trip-old-1', departureAt: occurrences[0].departureAt },
+        { ...TRIP_FIELDS, id: 'trip-old-3', departureAt: occurrences[2].departureAt },
+      ]);
+
+      const bodies = answerTrips(occurrences.length - 2);
+      httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
+
+      const missing = occurrences.filter((_occurrence, index) => index !== 0 && index !== 2);
+      expect(bodies.map((body) => (body as { departureAt: string }).departureAt)).toEqual(
+        missing.map((occurrence) => occurrence.departureAt),
+      );
+      expect(
+        bodies.every(
+          (body) =>
+            (body as { recurringScheduleId: string }).recurringScheduleId === 'schedule-server-1',
+        ),
+      ).toBe(true);
+      expect(outcome.result).toEqual({
+        scheduleId: 'schedule-server-1',
+        tripCount: occurrences.length,
+        firstDate: occurrences[0].date,
+        endDate: occurrences.at(-1)?.date,
+      });
+    });
+
+    it('should undo only the trips of this attempt and keep the saved schedule when a new try fails (CA7, CA8)', () => {
+      const occurrences = occurrencesOf(INPUT);
+      const outcome = publish(INPUT, 'schedule-server-1');
+      httpMock
+        .expectOne(`${TRIPS_URL}?recurringScheduleId=schedule-server-1`)
+        .flush([{ ...TRIP_FIELDS, id: 'trip-old-1', departureAt: occurrences[0].departureAt }]);
+      answerTrips(1, ['trip-new-2']);
+
+      serverFailure(httpMock.expectOne({ method: 'POST', url: TRIPS_URL }));
+
+      httpMock.expectOne({ method: 'DELETE', url: `${TRIPS_URL}/trip-new-2` }).flush({});
+      httpMock.expectNone(`${TRIPS_URL}/trip-old-1`);
+      httpMock.expectNone(`${SCHEDULES_URL}/schedule-server-1`);
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: 'schedule-server-1',
+      });
+    });
+
+    it('should report SCHEDULE_PUBLISH_FAILED, keeping the id, when the GET of a new try fails (CA7)', () => {
+      const outcome = publish(INPUT, 'schedule-server-1');
+
+      serverFailure(httpMock.expectOne(`${TRIPS_URL}?recurringScheduleId=schedule-server-1`));
+
+      httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: 'schedule-server-1',
+      });
+    });
+
+    it('should let an error that is not HTTP pass through untouched, not disguised as SCHEDULE_PUBLISH_FAILED', () => {
+      // Defeito interno que não vem da resposta: o envio falha antes de chegar à rede.
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(HttpClient), 'post').mockReturnValue(throwError(() => defect));
+
+      const outcome = publish(INPUT);
+
+      expect(outcome.error).toBe(defect);
+      expect(outcome.error).not.toEqual(
+        expect.objectContaining({ code: 'SCHEDULE_PUBLISH_FAILED' }),
+      );
     });
   });
 

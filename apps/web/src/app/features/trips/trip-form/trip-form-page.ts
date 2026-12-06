@@ -37,10 +37,16 @@ import {
   isAddressServiceError,
   normalizeCep,
 } from '../../../core/address/address.service';
-import { Place, TripDirection, TripServiceError } from '../../../core/trips/trip.model';
+import {
+  Place,
+  PublishedSchedule,
+  TripDirection,
+  TripServiceError,
+} from '../../../core/trips/trip.model';
 import {
   CAMPUS_NAME,
   isPublishFailedError,
+  isSchedulePublishFailedError,
   toLocalDateKey,
   TripService,
 } from '../../../core/trips/trip.service';
@@ -74,6 +80,9 @@ export const UNEXPECTED_ROUTE_ERROR_MESSAGE =
 export const UNEXPECTED_PUBLISH_ERROR_MESSAGE =
   'Algo deu errado ao publicar a viagem. Confira os dados e toque em "Publicar" de novo.';
 
+export const UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE =
+  'Algo deu errado ao publicar a programação. Confira os dados e toque em "Publicar" de novo.';
+
 export const UNEXPECTED_PLACES_ERROR_MESSAGE =
   'Algo deu errado ao carregar os pontos de encontro. Toque em "Carregar pontos de novo" ou recarregue a página.';
 
@@ -82,7 +91,10 @@ export const RELOAD_PLACES_LABEL = 'Carregar pontos de novo';
 export const UNEXPECTED_CEP_ERROR_MESSAGE =
   'Algo deu errado ao consultar o CEP. Preencha o endereço manualmente.';
 
-/** `sending`: o `POST` está em andamento; `published`: a viagem já existe e a tela vai para o detalhe. */
+/**
+ * `sending`: o envio está em andamento; `published`: a viagem (ou a programação) já existe e não
+ * pode ser publicada de novo.
+ */
 type PublishStatus = 'idle' | 'sending' | 'published';
 
 /** Erro normalizado do `TripService` (architecture §2.1): tem `code` e `message`. */
@@ -454,6 +466,18 @@ export class TripFormPage {
   protected readonly publishError = signal<string | null>(null);
 
   /**
+   * Id que o servidor deu à programação e que continua salva depois de uma falha: a nova tentativa
+   * o reaproveita e não duplica as viagens (CA8). Vale enquanto a pessoa não sai da tela.
+   */
+  private scheduleId: string | null = null;
+
+  /**
+   * Resumo da programação publicada (quantidade de viagens e data da última, YYYY-MM-DD), para a
+   * mensagem "Programação publicada: <N> viagens até <DD/MM/AAAA>." que a busca mostra (Tarefa 5).
+   */
+  readonly scheduleSummary = signal<{ count: number; until: string } | null>(null);
+
+  /**
    * Os dois formulários contam: na viagem avulsa, os controles da programação estão
    * desabilitados e o `scheduleForm` é sempre válido; na programação, dias e horários contam (CA6).
    */
@@ -596,39 +620,61 @@ export class TripFormPage {
     });
   }
 
-  /** "Publicar": salva a viagem e abre o detalhe dela (CA4); na falha, dá para tentar de novo (CA7). */
+  /**
+   * "Publicar": na viagem avulsa, salva a viagem e abre o detalhe dela (CA4 da US05); na
+   * programação, publica todas as ocorrências (US06). Na falha, dá para tentar de novo (CA7).
+   */
   protected publish(): void {
-    const route = this.route();
-    if (this.publishStatus() !== 'idle' || route === null) {
-      return;
-    }
     // O formulário pode ter ficado aberto até depois do horário escolhido: confere de novo (CA5).
     this.tripForm.updateValueAndValidity();
-    if (this.tripForm.invalid) {
+    // A mesma condição do botão: um envio pelo teclado não passa por cima dela.
+    const route = this.route();
+    if (this.isPublishDisabled() || route === null) {
       this.tripForm.markAllAsTouched();
+      this.scheduleForm.markAllAsTouched();
       return;
     }
     const { vehicleId, direction, street, number, neighborhood, city, date, time, offeredSeats } =
       this.tripForm.getRawValue();
+    const trip = {
+      vehicleId,
+      direction,
+      meetingAddress: { street, number, neighborhood, city },
+      route,
+      offeredSeats: offeredSeats ?? 0,
+    };
     this.publishError.set(null);
     this.publishStatus.set('sending');
+    if (this.scheduleForm.controls.frequency.value === 'weekly') {
+      const { weekdays, timePerDay, timesByDay } = this.scheduleForm.getRawValue();
+      this.tripService
+        .publishSchedule(
+          {
+            ...trip,
+            startDate: date,
+            timesByDay: departureTimesByDay({ weekdays, timePerDay, time, timesByDay }),
+          },
+          this.scheduleId,
+        )
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (schedule) => this.onSchedulePublished(schedule),
+          error: (error: unknown) => {
+            this.publishStatus.set('idle');
+            this.publishError.set(this.toSchedulePublishMessage(error));
+          },
+        });
+      return;
+    }
     this.tripService
-      .publishTrip({
-        vehicleId,
-        direction,
-        meetingAddress: { street, number, neighborhood, city },
-        route,
-        date,
-        time,
-        offeredSeats: offeredSeats ?? 0,
-      })
+      .publishTrip({ ...trip, date, time })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (trip) => {
+        next: (published) => {
           // O formulário não é limpo: nenhuma mudança de valor descarta a rota durante a navegação.
           this.publishStatus.set('published');
           // O detalhe mostra "Viagem publicada!" só para quem chega por aqui.
-          void this.router.navigateByUrl(`/trips/${encodeURIComponent(trip.id)}`, {
+          void this.router.navigateByUrl(`/trips/${encodeURIComponent(published.id)}`, {
             state: { published: true },
           });
         },
@@ -637,6 +683,30 @@ export class TripFormPage {
           this.publishError.set(this.toPublishMessage(error));
         },
       });
+  }
+
+  /**
+   * Programação publicada: "Publicar" fica bloqueado e o resumo fica pronto. A ida para a busca,
+   * com a mensagem de sucesso, é a próxima tarefa do plano (CA4).
+   */
+  private onSchedulePublished(schedule: PublishedSchedule): void {
+    this.scheduleId = schedule.scheduleId;
+    this.publishStatus.set('published');
+    this.scheduleSummary.set({ count: schedule.tripCount, until: schedule.endDate });
+  }
+
+  /**
+   * Falha normalizada: guarda a programação que continua salva (ou esquece, se o desfazer a
+   * apagou) e mostra a mensagem da spec. Defeito interno vai para o `ErrorHandler`, e o id
+   * guardado continua valendo.
+   */
+  private toSchedulePublishMessage(error: unknown): string {
+    if (isSchedulePublishFailedError(error)) {
+      this.scheduleId = error.scheduleId;
+      return error.message;
+    }
+    this.errorHandler.handleError(error);
+    return UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE;
   }
 
   /** Mesmo critério de `toRouteMessage`: defeito interno vai para o `ErrorHandler`. */

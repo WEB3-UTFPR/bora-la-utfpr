@@ -15,12 +15,19 @@ import {
   UNEXPECTED_PLACES_ERROR_MESSAGE,
   UNEXPECTED_PUBLISH_ERROR_MESSAGE,
   UNEXPECTED_ROUTE_ERROR_MESSAGE,
+  UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE,
 } from './trip-form-page';
 import { Vehicle } from '../../../core/vehicles/vehicle.model';
-import { throwError } from 'rxjs';
-import { Place, TripSearchResult } from '../../../core/trips/trip.model';
+import { of, Subject, throwError } from 'rxjs';
+import {
+  Place,
+  PublishedSchedule,
+  SchedulePublishError,
+  TripSearchResult,
+} from '../../../core/trips/trip.model';
 import {
   PLACES_FAILED_MESSAGE,
+  SCHEDULE_PUBLISH_FAILED_MESSAGE,
   toLocalDateKey,
   TripService,
 } from '../../../core/trips/trip.service';
@@ -517,7 +524,10 @@ describe('TripFormPage', () => {
       async function chooseTimePerDay(
         fixture: ComponentFixture<TripFormPage>,
       ): Promise<HTMLElement> {
-        return click(fixture, field(fixture.nativeElement as HTMLElement, 'trip-form-time-per-day'));
+        return click(
+          fixture,
+          field(fixture.nativeElement as HTMLElement, 'trip-form-time-per-day'),
+        );
       }
 
       it('should show "Escolha pelo menos um dia da semana." and disable "Publicar" with no day marked (CA6)', async () => {
@@ -594,7 +604,7 @@ describe('TripFormPage', () => {
         expect(publishButton(compiled)?.disabled).toBe(false);
       });
 
-      it('should accept a schedule that starts today after today\'s time, starting next week without any message (spec, second adjustment)', async () => {
+      it("should accept a schedule that starts today after today's time, starting next week without any message (spec, second adjustment)", async () => {
         const fixture = await recurringWithRoute();
         await markDays(fixture, 'Qua');
         await fill(fixture, 'trip-form-date', TODAY);
@@ -1395,6 +1405,209 @@ describe('TripFormPage', () => {
     it('should use the text of the spec for the publish defect, with a small action to take', () => {
       expect(UNEXPECTED_PUBLISH_ERROR_MESSAGE).toBe(
         'Algo deu errado ao publicar a viagem. Confira os dados e toque em "Publicar" de novo.',
+      );
+    });
+  });
+
+  describe('publishing a recurring schedule (CA1, CA7, CA8)', () => {
+    const PLACE_URL = 'http://localhost:3000/places/place-centro';
+    const CAMPUS_URL = 'http://localhost:3000/places/place-utfpr';
+    const ROUTE_SHOWN = 'Rota calculada';
+
+    const PUBLISHED: PublishedSchedule = {
+      scheduleId: 'schedule-server-1',
+      tripCount: 27,
+      firstDate: '2099-01-19',
+      endDate: '2099-07-13',
+    };
+
+    function failed(scheduleId: string | null): SchedulePublishError {
+      return {
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId,
+      };
+    }
+
+    /** "Recorrente (Semestre)" às segundas, 07:30, a partir de amanhã, com a rota calculada. */
+    async function recurringReadyToPublish(): Promise<ComponentFixture<TripFormPage>> {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      page.tripForm.patchValue(VALID_VALUES);
+      page.scheduleForm.patchValue({ frequency: 'weekly', weekdays: [1] });
+      await render(fixture);
+      formButton(fixture.nativeElement as HTMLElement, 'Calcular rota')?.click();
+      await render(fixture);
+      httpMock.expectOne(PLACE_URL).flush(PLACES[1]);
+      httpMock.expectOne(CAMPUS_URL).flush(PLACES[0]);
+      const compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      return fixture;
+    }
+
+    async function clickPublish(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      publishButton(fixture.nativeElement as HTMLElement)?.click();
+      return render(fixture);
+    }
+
+    function spyPublishSchedule() {
+      return vi.spyOn(TestBed.inject(TripService), 'publishSchedule');
+    }
+
+    function stubNavigation(): ReturnType<typeof vi.spyOn> {
+      return vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    }
+
+    const EXPECTED_INPUT = {
+      vehicleId: 'vehicle-1',
+      direction: 'to-campus',
+      meetingAddress: {
+        street: 'Rua XV de Novembro',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Guarapuava',
+      },
+      route: expect.any(Array),
+      offeredSeats: 3,
+      startDate: VALID_VALUES.date,
+      timesByDay: { 1: '07:30' },
+    };
+
+    it('should publish the schedule with publishSchedule, not as a one-off trip, and keep the summary ready without navigating (CA1)', async () => {
+      const navigate = stubNavigation();
+      const publishSchedule = spyPublishSchedule().mockReturnValue(of(PUBLISHED));
+      const publishTrip = vi.spyOn(TestBed.inject(TripService), 'publishTrip');
+      const fixture = await recurringReadyToPublish();
+
+      const compiled = await clickPublish(fixture);
+
+      expect(publishSchedule).toHaveBeenCalledTimes(1);
+      expect(publishSchedule).toHaveBeenCalledWith(EXPECTED_INPUT, null);
+      expect(publishTrip).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.scheduleSummary()).toEqual({
+        count: 27,
+        until: '2099-07-13',
+      });
+      // A navegação e a mensagem de sucesso são da Tarefa 5.
+      expect(navigate).not.toHaveBeenCalled();
+      // Programação já publicada: não dá para publicar de novo.
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should not publish when the schedule is invalid, with the same condition that disables "Publicar" (CA6)', async () => {
+      const publishSchedule = spyPublishSchedule();
+      const fixture = await recurringReadyToPublish();
+      fixture.componentInstance.scheduleForm.controls.weekdays.setValue([]);
+      let compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      compiled.querySelector('form')?.dispatchEvent(new Event('submit'));
+      compiled = await render(fixture);
+
+      expect(publishSchedule).not.toHaveBeenCalled();
+      expect(compiled.textContent).toContain('Escolha pelo menos um dia da semana.');
+    });
+
+    it('should disable "Publicar" while sending and ignore repeated clicks (CA7)', async () => {
+      const sending = new Subject<PublishedSchedule>();
+      const publishSchedule = spyPublishSchedule().mockReturnValue(sending);
+      const fixture = await recurringReadyToPublish();
+
+      let compiled = await clickPublish(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      compiled = await clickPublish(fixture);
+      compiled.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await render(fixture);
+
+      expect(publishSchedule).toHaveBeenCalledTimes(1);
+      sending.next(PUBLISHED);
+      sending.complete();
+    });
+
+    it('should show the schedule publish message, keep the fields and allow a new try when publishing fails (CA7)', async () => {
+      const navigate = stubNavigation();
+      spyPublishSchedule().mockReturnValue(throwError(() => failed(null)));
+      const fixture = await recurringReadyToPublish();
+      const page = fixture.componentInstance;
+
+      const compiled = await clickPublish(fixture);
+
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        'Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em "Publicar" de novo.',
+      );
+      expect(page.tripForm.getRawValue()).toEqual({ ...VALID_VALUES, cep: '' });
+      expect(page.scheduleForm.controls.frequency.value).toBe('weekly');
+      expect(page.scheduleForm.controls.weekdays.value).toEqual([1]);
+      expect(compiled.textContent).toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      expect(page.scheduleSummary()).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should try again with the schedule id kept by the server after a failure (CA8)', async () => {
+      const publishSchedule = spyPublishSchedule()
+        .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
+        .mockReturnValueOnce(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+      const compiled = await clickPublish(fixture);
+
+      expect(publishSchedule).toHaveBeenNthCalledWith(1, EXPECTED_INPUT, null);
+      expect(publishSchedule).toHaveBeenNthCalledWith(2, EXPECTED_INPUT, 'schedule-server-1');
+      expect(compiled.querySelector('form [role="alert"]')).toBeNull();
+    });
+
+    it('should forget the schedule id once the undo deleted the schedule (CA8)', async () => {
+      const publishSchedule = spyPublishSchedule()
+        .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
+        .mockReturnValueOnce(throwError(() => failed(null)))
+        .mockReturnValueOnce(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+      await clickPublish(fixture);
+      await clickPublish(fixture);
+
+      expect(publishSchedule.mock.calls.map((call) => call[1])).toEqual([
+        null,
+        'schedule-server-1',
+        null,
+      ]);
+    });
+
+    it('should report an unexpected schedule defect to the ErrorHandler with the generic message, keeping the saved id', async () => {
+      const navigate = stubNavigation();
+      const handleError = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      const defect = new Error('defeito interno');
+      const publishSchedule = spyPublishSchedule()
+        .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
+        .mockReturnValueOnce(throwError(() => defect))
+        .mockReturnValueOnce(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+      const compiled = await clickPublish(fixture);
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expect(compiled.textContent).not.toContain(SCHEDULE_PUBLISH_FAILED_MESSAGE);
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE,
+      );
+      expect(compiled.querySelector('form')).toBeTruthy();
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+
+      await clickPublish(fixture);
+      expect(publishSchedule).toHaveBeenNthCalledWith(3, EXPECTED_INPUT, 'schedule-server-1');
+    });
+
+    it('should use the text of the spec for the schedule publish defect', () => {
+      expect(UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE).toBe(
+        'Algo deu errado ao publicar a programação. Confira os dados e toque em "Publicar" de novo.',
       );
     });
   });
