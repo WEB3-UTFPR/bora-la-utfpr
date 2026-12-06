@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import {
   catchError,
+  from,
   map,
   Observable,
   of,
@@ -14,12 +16,15 @@ import {
   AuthError,
   ConfirmationResult,
   MockAuthAccount,
+  SignInPayload,
+  SignInResult,
   SignUpDeliveryStatus,
   SignUpPayload,
   SignUpResult,
   User,
 } from './auth.model';
-import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { AUTH_CLOCK, createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { hashPassword } from './password-hash';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
@@ -30,6 +35,58 @@ export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
 const SIGN_UP_TIMEOUT_MS = 15_000;
+const SIGN_IN_TIMEOUT_MS = 15_000;
+
+function createInvalidCredentialsError(): AuthError {
+  return {
+    code: 'INVALID_CREDENTIALS',
+    message: 'E-mail ou senha incorretos. Confira e tente de novo.',
+  };
+}
+
+function createSignInFailedError(): AuthError {
+  return {
+    code: 'SIGN_IN_FAILED',
+    message:
+      'Não foi possível entrar agora. Verifique sua conexão e toque em "Acessar plataforma" de novo.',
+  };
+}
+
+// Só falha do serviço (HTTP ou tempo esgotado) vira SIGN_IN_FAILED; defeito
+// interno segue adiante sem disfarce.
+function normalizeSignInError(error: unknown): unknown {
+  if (error instanceof HttpErrorResponse || error instanceof TimeoutError) {
+    return createSignInFailedError();
+  }
+
+  return error;
+}
+
+// TODO #22: comparação simulada do resumo da senha; na E3 o Supabase Auth verifica a senha.
+async function matchesPassword(
+  account: MockAuthAccount | null,
+  password: string,
+): Promise<boolean> {
+  if (!account?.passwordHash || !account.passwordSalt) {
+    return false;
+  }
+
+  return (await hashPassword(password, account.passwordSalt)) === account.passwordHash;
+}
+
+function padTwoDigits(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** DD/MM/AAAA HH:mm no horário local. */
+function formatLocalDateTime(date: Date): string {
+  const day = padTwoDigits(date.getDate());
+  const month = padTwoDigits(date.getMonth() + 1);
+  const hours = padTwoDigits(date.getHours());
+  const minutes = padTwoDigits(date.getMinutes());
+
+  return `${day}/${month}/${date.getFullYear()} ${hours}:${minutes}`;
+}
 
 function normalizeConfirmationError(error: unknown): AuthError {
   if (error instanceof TimeoutError) {
@@ -91,19 +148,31 @@ export interface AccountPermissions {
   readonly offerRide: AccountPermission;
 }
 
-export function deriveAccountPermissions(emailConfirmed: boolean): AccountPermissions {
+/**
+ * @param blockedUntil fim de um bloqueio ainda em vigor (RN18), ou `null` sem bloqueio.
+ * O bloqueio prevalece sobre o e-mail pendente no motivo exibido.
+ */
+export function deriveAccountPermissions(
+  emailConfirmed: boolean,
+  blockedUntil: Date | null = null,
+): AccountPermissions {
+  const allowed = emailConfirmed && !blockedUntil;
+  const blockedReason = blockedUntil
+    ? `Sua conta está suspensa até ${formatLocalDateTime(blockedUntil)}. Enquanto isso, você só pode consultar viagens.`
+    : null;
+
   return {
     // TODO #9: a consulta de viagens será implementada na US07; aqui só a permissão.
     searchTrips: { allowed: true, reason: null },
     // TODO #4: a solicitação de carona será implementada na US08.
     requestRide: {
-      allowed: emailConfirmed,
-      reason: emailConfirmed ? null : 'Confirme seu e-mail para solicitar caronas.',
+      allowed,
+      reason: allowed ? null : (blockedReason ?? 'Confirme seu e-mail para solicitar caronas.'),
     },
     // TODO #6 e #8: a oferta de viagens será implementada nas US05 e US06.
     offerRide: {
-      allowed: emailConfirmed,
-      reason: emailConfirmed ? null : 'Confirme seu e-mail para oferecer caronas.',
+      allowed,
+      reason: allowed ? null : (blockedReason ?? 'Confirme seu e-mail para oferecer caronas.'),
     },
   };
 }
@@ -113,6 +182,7 @@ export function deriveAccountPermissions(emailConfirmed: boolean): AccountPermis
 })
 export class AuthService {
   private readonly mockAuthData = inject(MockAuthData);
+  private readonly clock = inject(AUTH_CLOCK);
 
   readonly currentUser = signal<User | null>(null);
   readonly currentAccount = signal<MockAuthAccount | null>(null);
@@ -124,7 +194,61 @@ export class AuthService {
   private pendingRegistration: { email: string; registrationId: string } | null = null;
 
   readonly isEmailConfirmed = computed(() => !!this.currentAccount()?.emailConfirmedAt);
-  readonly permissions = computed(() => deriveAccountPermissions(this.isEmailConfirmed()));
+  // O relógio é lido quando a conta muda; um bloqueio que vence com a pessoa
+  // conectada só é reavaliado na próxima mudança de conta.
+  private readonly activeBlockEnd = computed<Date | null>(() => {
+    const blockedUntil = this.currentAccount()?.blockedUntil;
+    if (!blockedUntil) {
+      return null;
+    }
+
+    const end = new Date(blockedUntil);
+    return end.getTime() > this.clock().getTime() ? end : null;
+  });
+
+  readonly permissions = computed(() =>
+    deriveAccountPermissions(this.isEmailConfirmed(), this.activeBlockEnd()),
+  );
+  readonly isSignedIn = computed(() => !!this.currentAccount() && !!this.currentUser());
+  readonly isBlocked = computed(() => this.activeBlockEnd() !== null);
+  readonly canDrive = computed(
+    () => this.isSignedIn() && this.isEmailConfirmed() && !this.isBlocked(),
+  );
+
+  signIn(payload: SignInPayload): Observable<SignInResult> {
+    const { password, rememberMe } = payload;
+    const normalizedEmail = payload.email.trim().toLowerCase();
+
+    return this.mockAuthData.findAccountByEmail(normalizedEmail).pipe(
+      switchMap((account) =>
+        from(matchesPassword(account, password)).pipe(
+          map((matches) => {
+            if (!account || !matches) {
+              throw createInvalidCredentialsError();
+            }
+            return account;
+          }),
+        ),
+      ),
+      switchMap((account) =>
+        this.mockAuthData.findUserByAuthUserId(account.id).pipe(
+          map((user): SignInResult => {
+            // Conta sem perfil é dado inconsistente no serviço, não credencial errada.
+            if (!user) {
+              throw createSignInFailedError();
+            }
+            return { account, user, rememberMe };
+          }),
+        ),
+      ),
+      timeout(SIGN_IN_TIMEOUT_MS),
+      tap(({ account, user }) => {
+        this.currentAccount.set(account);
+        this.currentUser.set(user);
+      }),
+      catchError((error: unknown) => throwError(() => normalizeSignInError(error))),
+    );
+  }
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {
     this.simulateDeliveryFailure.set(shouldFail);

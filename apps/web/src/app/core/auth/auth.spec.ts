@@ -1,15 +1,16 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { NEVER, of, throwError } from 'rxjs';
-import { AccountPermissions, AuthService, ResendResult } from './auth';
-import { AUTH_API_URL, MockAuthData } from './mock-auth-data';
+import { firstValueFrom, NEVER, Observable, of, throwError } from 'rxjs';
+import { AccountPermissions, AuthService, deriveAccountPermissions, ResendResult } from './auth';
+import { AUTH_API_URL, AUTH_CLOCK, MockAuthData } from './mock-auth-data';
 import { hashPassword } from './password-hash';
 import {
   AuthError,
   ConfirmationLink,
   ConfirmationResult,
   MockAuthAccount,
+  SignInResult,
   SignUpPayload,
   SignUpResult,
   User,
@@ -854,6 +855,310 @@ describe('AuthService', () => {
       expect(service.currentAccount()).toEqual(pendingAccount);
       expect(service.currentUser()).toEqual(existingUser);
       expect(service.isEmailConfirmed()).toBe(false);
+    });
+  });
+
+  describe('US02 — Entrar com e-mail e senha (CA1, CA5, CA6, CA7)', () => {
+    const now = new Date('2026-12-06T12:00:00.000Z');
+    const password = 'demo1234';
+    const salt = 'sal-demo-motorista';
+    const invalidCredentials: AuthError = {
+      code: 'INVALID_CREDENTIALS',
+      message: 'E-mail ou senha incorretos. Confira e tente de novo.',
+    };
+    const signInFailed: AuthError = {
+      code: 'SIGN_IN_FAILED',
+      message:
+        'Não foi possível entrar agora. Verifique sua conexão e toque em "Acessar plataforma" de novo.',
+    };
+    const driverUser: User = {
+      id: 'user-demo-1',
+      firstName: 'Marina',
+      lastName: 'Demo',
+      authUserId: 'auth-demo-driver',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+
+    let confirmedAccount: MockAuthAccount;
+    let signInData: {
+      findAccountByEmail: ReturnType<typeof vi.fn>;
+      findUserByAuthUserId: ReturnType<typeof vi.fn>;
+    };
+
+    beforeAll(async () => {
+      confirmedAccount = {
+        id: 'auth-demo-driver',
+        email: 'motorista@demo.boralautfpr.com.br',
+        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-auth-demo-driver',
+        passwordSalt: salt,
+        passwordHash: await hashPassword(password, salt),
+        blockedUntil: null,
+      };
+    });
+
+    beforeEach(() => {
+      signInData = {
+        findAccountByEmail: vi.fn(),
+        findUserByAuthUserId: vi.fn(),
+      };
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          { provide: MockAuthData, useValue: signInData },
+          { provide: AUTH_CLOCK, useValue: () => now },
+        ],
+      });
+
+      service = TestBed.inject(AuthService);
+    });
+
+    async function captureError(operation: Observable<unknown>): Promise<unknown> {
+      try {
+        await firstValueFrom(operation);
+      } catch (error: unknown) {
+        return error;
+      }
+      throw new Error('A entrada deveria ter falhado.');
+    }
+
+    function expectSignedOut(): void {
+      expect(service.currentAccount()).toBeNull();
+      expect(service.currentUser()).toBeNull();
+      expect(service.isSignedIn()).toBe(false);
+    }
+
+    it('should sign in with the right e-mail and password and fill the account and profile signals (CA1)', async () => {
+      signInData.findAccountByEmail.mockReturnValue(of(confirmedAccount));
+      signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+
+      const result: SignInResult = await firstValueFrom(
+        service.signIn({
+          email: '  Motorista@Demo.BoraLaUTFPR.com.br ',
+          password,
+          rememberMe: true,
+        }),
+      );
+
+      expect(signInData.findAccountByEmail).toHaveBeenCalledWith(
+        'motorista@demo.boralautfpr.com.br',
+      );
+      expect(signInData.findUserByAuthUserId).toHaveBeenCalledWith('auth-demo-driver');
+      expect(result).toEqual({ account: confirmedAccount, user: driverUser, rememberMe: true });
+      expect(service.currentAccount()).toEqual(confirmedAccount);
+      expect(service.currentUser()).toEqual(driverUser);
+      expect(service.isSignedIn()).toBe(true);
+      expect(service.isBlocked()).toBe(false);
+      expect(service.canDrive()).toBe(true);
+      expect(service.permissions()).toEqual({
+        searchTrips: { allowed: true, reason: null },
+        requestRide: { allowed: true, reason: null },
+        offerRide: { allowed: true, reason: null },
+      } satisfies AccountPermissions);
+      expect(JSON.stringify(service.currentAccount())).not.toContain(password);
+      expect(JSON.stringify(service.currentUser())).not.toContain(password);
+      expect(JSON.stringify(result)).not.toContain(password);
+    });
+
+    it('should give the same INVALID_CREDENTIALS for an unknown e-mail, a wrong password and an account without a password digest (CA5)', async () => {
+      // Conta criada pela US01 antes desta história: sem resumo da senha.
+      const accountWithoutDigest: MockAuthAccount = { ...confirmedAccount };
+      delete accountWithoutDigest.passwordHash;
+      delete accountWithoutDigest.passwordSalt;
+
+      signInData.findAccountByEmail.mockReturnValueOnce(of(null));
+      const unknownEmail = await captureError(
+        service.signIn({ email: 'ninguem@exemplo.com', password, rememberMe: false }),
+      );
+
+      signInData.findAccountByEmail.mockReturnValueOnce(of(confirmedAccount));
+      const wrongPassword = await captureError(
+        service.signIn({
+          email: confirmedAccount.email,
+          password: 'senhaErrada',
+          rememberMe: false,
+        }),
+      );
+
+      signInData.findAccountByEmail.mockReturnValueOnce(of(accountWithoutDigest));
+      const withoutDigest = await captureError(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      expect(unknownEmail).toEqual(invalidCredentials);
+      expect(wrongPassword).toEqual(invalidCredentials);
+      expect(withoutDigest).toEqual(invalidCredentials);
+      expect(signInData.findUserByAuthUserId).not.toHaveBeenCalled();
+      expectSignedOut();
+    });
+
+    it('should turn a network failure and a server error into SIGN_IN_FAILED without filling the signals (CA7)', async () => {
+      signInData.findAccountByEmail.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
+      );
+      const networkFailure = await captureError(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      signInData.findAccountByEmail.mockReturnValueOnce(of(confirmedAccount));
+      signInData.findUserByAuthUserId.mockReturnValueOnce(
+        throwError(
+          () => new HttpErrorResponse({ status: 500, statusText: 'Internal Server Error' }),
+        ),
+      );
+      const serverError = await captureError(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      expect(networkFailure).toEqual(signInFailed);
+      expect(serverError).toEqual(signInFailed);
+      expectSignedOut();
+    });
+
+    it('should turn a timeout into SIGN_IN_FAILED after 15 seconds (CA7)', () => {
+      vi.useFakeTimers();
+      try {
+        signInData.findAccountByEmail.mockReturnValue(NEVER);
+
+        let caughtError: unknown;
+        service
+          .signIn({ email: confirmedAccount.email, password, rememberMe: false })
+          .subscribe({ error: (error: unknown) => (caughtError = error) });
+
+        vi.advanceTimersByTime(14_999);
+        expect(caughtError).toBeUndefined();
+
+        vi.advanceTimersByTime(1);
+        expect(caughtError).toEqual(signInFailed);
+        expectSignedOut();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should treat an account without a profile as SIGN_IN_FAILED without filling the signals', async () => {
+      signInData.findAccountByEmail.mockReturnValue(of(confirmedAccount));
+      signInData.findUserByAuthUserId.mockReturnValue(of(null));
+
+      const error = await captureError(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      expect(error).toEqual(signInFailed);
+      expectSignedOut();
+    });
+
+    it('should let an internal defect through without disguising it', async () => {
+      const defect = new TypeError('defeito interno');
+      signInData.findAccountByEmail.mockReturnValue(throwError(() => defect));
+
+      const error = await captureError(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      expect(error).toBe(defect);
+      expectSignedOut();
+    });
+
+    it('should limit a pending account to trip search and keep it off driving (CA6)', async () => {
+      const pendingAccount: MockAuthAccount = { ...confirmedAccount, emailConfirmedAt: null };
+      signInData.findAccountByEmail.mockReturnValue(of(pendingAccount));
+      signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+
+      await firstValueFrom(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      expect(service.isSignedIn()).toBe(true);
+      expect(service.isBlocked()).toBe(false);
+      expect(service.canDrive()).toBe(false);
+      expect(service.permissions()).toEqual({
+        searchTrips: { allowed: true, reason: null },
+        requestRide: { allowed: false, reason: 'Confirme seu e-mail para solicitar caronas.' },
+        offerRide: { allowed: false, reason: 'Confirme seu e-mail para oferecer caronas.' },
+      } satisfies AccountPermissions);
+    });
+
+    it('should limit a blocked account to trip search with the suspension reason (CA6)', async () => {
+      // Sem "Z": a data é lida no horário local, o mesmo usado na mensagem.
+      const blockedAccount: MockAuthAccount = {
+        ...confirmedAccount,
+        blockedUntil: '2026-12-20T18:30:00',
+      };
+      signInData.findAccountByEmail.mockReturnValue(of(blockedAccount));
+      signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+
+      await firstValueFrom(
+        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
+      );
+
+      const reason =
+        'Sua conta está suspensa até 20/12/2026 18:30. Enquanto isso, você só pode consultar viagens.';
+      expect(service.isSignedIn()).toBe(true);
+      expect(service.isBlocked()).toBe(true);
+      expect(service.canDrive()).toBe(false);
+      expect(service.permissions()).toEqual({
+        searchTrips: { allowed: true, reason: null },
+        requestRide: { allowed: false, reason },
+        offerRide: { allowed: false, reason },
+      } satisfies AccountPermissions);
+    });
+
+    it('should give the suspension reason when the account is both pending and blocked (CA6)', () => {
+      service.currentAccount.set({
+        ...confirmedAccount,
+        emailConfirmedAt: null,
+        blockedUntil: '2026-12-20T18:30:00',
+      });
+
+      expect(service.permissions().offerRide.reason).toContain('Sua conta está suspensa até');
+      expect(service.permissions().requestRide.reason).toContain('Sua conta está suspensa até');
+    });
+
+    it('should allow requesting and offering again once the block has expired, and when it is absent or null (CA6)', () => {
+      const allAllowed: AccountPermissions = {
+        searchTrips: { allowed: true, reason: null },
+        requestRide: { allowed: true, reason: null },
+        offerRide: { allowed: true, reason: null },
+      };
+      const withoutBlock: MockAuthAccount = { ...confirmedAccount };
+      delete withoutBlock.blockedUntil;
+      service.currentUser.set(driverUser);
+
+      for (const account of [
+        { ...confirmedAccount, blockedUntil: '2026-12-06T11:59:59.000Z' },
+        { ...confirmedAccount, blockedUntil: now.toISOString() },
+        { ...confirmedAccount, blockedUntil: null },
+        withoutBlock,
+      ]) {
+        service.currentAccount.set(account);
+
+        expect(service.isBlocked()).toBe(false);
+        expect(service.canDrive()).toBe(true);
+        expect(service.permissions()).toEqual(allAllowed);
+      }
+    });
+
+    it('should start signed out, unblocked and unable to drive', () => {
+      expect(service.isSignedIn()).toBe(false);
+      expect(service.isBlocked()).toBe(false);
+      expect(service.canDrive()).toBe(false);
+    });
+
+    it('should format the suspension date as DD/MM/AAAA HH:mm in local time', () => {
+      const permissions = deriveAccountPermissions(true, new Date(2027, 0, 5, 8, 7));
+
+      expect(permissions.requestRide.reason).toBe(
+        'Sua conta está suspensa até 05/01/2027 08:07. Enquanto isso, você só pode consultar viagens.',
+      );
+      expect(permissions.offerRide.allowed).toBe(false);
+      expect(permissions.searchTrips).toEqual({ allowed: true, reason: null });
     });
   });
 });

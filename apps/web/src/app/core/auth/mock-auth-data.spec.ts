@@ -101,6 +101,98 @@ describe('MockAuthData', () => {
     });
   });
 
+  describe('findAccountByEmail (US02 — entrar)', () => {
+    const account: MockAuthAccount = {
+      id: 'auth-demo-driver',
+      email: 'motorista@demo.boralautfpr.com.br',
+      emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-auth-demo-driver',
+      passwordSalt: 'sal',
+      passwordHash: 'resumo',
+    };
+
+    it('should GET mockAuthAccounts filtered by the normalized email and return the account', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountByEmail('  Motorista@Demo.BoraLaUTFPR.com.br ').subscribe((result) => {
+        found = result;
+      });
+
+      const req = httpMock.expectOne(
+        (request) =>
+          request.url === `${baseUrl}/mockAuthAccounts` &&
+          request.params.get('email') === 'motorista@demo.boralautfpr.com.br',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([account]);
+
+      expect(found).toEqual(account);
+    });
+
+    it('should return null when no account has the email', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountByEmail('ninguem@exemplo.com').subscribe((result) => {
+        found = result;
+      });
+
+      httpMock
+        .expectOne(
+          (request) =>
+            request.url === `${baseUrl}/mockAuthAccounts` &&
+            request.params.get('email') === 'ninguem@exemplo.com',
+        )
+        .flush([]);
+
+      expect(found).toBeNull();
+    });
+  });
+
+  describe('findUserByAuthUserId (US02 — entrar)', () => {
+    it('should GET users filtered by authUserId and return the profile', () => {
+      const user: User = {
+        id: 'user-demo-1',
+        firstName: 'Marina',
+        lastName: 'Demo',
+        authUserId: 'auth-demo-driver',
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+      let found: User | null | undefined;
+      service.findUserByAuthUserId('auth-demo-driver').subscribe((result) => {
+        found = result;
+      });
+
+      const req = httpMock.expectOne(
+        (request) =>
+          request.url === `${baseUrl}/users` &&
+          request.params.get('authUserId') === 'auth-demo-driver',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([user]);
+
+      expect(found).toEqual(user);
+    });
+
+    it('should return null when the account has no profile', () => {
+      let found: User | null | undefined;
+      service.findUserByAuthUserId('auth-sem-perfil').subscribe((result) => {
+        found = result;
+      });
+
+      httpMock
+        .expectOne(
+          (request) =>
+            request.url === `${baseUrl}/users` &&
+            request.params.get('authUserId') === 'auth-sem-perfil',
+        )
+        .flush([]);
+
+      expect(found).toBeNull();
+    });
+  });
+
   describe('createUser', () => {
     it('should POST users with zeroed counters and linked authUserId as passenger profile', () => {
       let createdUser: User | undefined;

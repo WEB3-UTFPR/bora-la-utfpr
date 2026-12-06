@@ -1,5 +1,5 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { catchError, defer, from, map, Observable, of, switchMap, throwError } from 'rxjs';
 import {
   AuthError,
@@ -83,6 +83,22 @@ export class MockAuthData {
         return this.http.post<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts`, account);
       }),
     );
+  }
+
+  findAccountByEmail(email: string): Observable<MockAuthAccount | null> {
+    const params = new HttpParams().set('email', email.trim().toLowerCase());
+
+    return this.http
+      .get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`, { params })
+      .pipe(map((accounts) => accounts[0] ?? null));
+  }
+
+  findUserByAuthUserId(authUserId: string): Observable<User | null> {
+    const params = new HttpParams().set('authUserId', authUserId);
+
+    return this.http
+      .get<User[]>(`${this.apiUrl}/users`, { params })
+      .pipe(map((users) => users[0] ?? null));
   }
 
   createUser(data: { firstName: string; lastName: string; authUserId: string }): Observable<User> {

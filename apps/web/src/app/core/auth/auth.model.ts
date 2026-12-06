@@ -68,3 +68,15 @@ export interface AuthError {
   message: string;
   fieldErrors?: Record<string, string>;
 }
+
+export interface SignInPayload {
+  email: string;
+  password: string;
+  rememberMe: boolean;
+}
+
+export interface SignInResult {
+  account: MockAuthAccount;
+  user: User;
+  rememberMe: boolean;
+}
