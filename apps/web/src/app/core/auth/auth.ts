@@ -1,6 +1,11 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { formatDate } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { computed, ErrorHandler, inject, Injectable, signal } from '@angular/core';
 import {
   catchError,
+  defer,
+  EMPTY,
+  from,
   map,
   Observable,
   of,
@@ -14,12 +19,17 @@ import {
   AuthError,
   ConfirmationResult,
   MockAuthAccount,
+  SignInPayload,
   SignUpDeliveryStatus,
   SignUpPayload,
   SignUpResult,
   User,
 } from './auth.model';
+import { AUTH_CLOCK } from './auth-clock';
 import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { normalizeEmail } from './normalize-email';
+import { hashPassword } from './password-hash';
+import { SessionStore, StoredSession } from './session-store';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
@@ -30,6 +40,46 @@ export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
 const SIGN_UP_TIMEOUT_MS = 15_000;
+const SIGN_IN_TIMEOUT_MS = 15_000;
+// Mais curto que os outros: a retomada roda antes da primeira tela (provideAppInitializer).
+const RESTORE_SESSION_TIMEOUT_MS = 5_000;
+
+function createInvalidCredentialsError(): AuthError {
+  return {
+    code: 'INVALID_CREDENTIALS',
+    message: 'E-mail ou senha incorretos. Confira e tente de novo.',
+  };
+}
+
+function createSignInFailedError(): AuthError {
+  return {
+    code: 'SIGN_IN_FAILED',
+    message:
+      'Não foi possível entrar agora. Verifique sua conexão e toque em "Acessar plataforma" de novo.',
+  };
+}
+
+// Só falha do serviço (HTTP ou tempo esgotado) vira SIGN_IN_FAILED; defeito
+// interno segue adiante sem disfarce.
+function normalizeSignInError(error: unknown): unknown {
+  if (error instanceof HttpErrorResponse || error instanceof TimeoutError) {
+    return createSignInFailedError();
+  }
+
+  return error;
+}
+
+// TODO #22: comparação simulada do resumo da senha; na E3 o Supabase Auth verifica a senha.
+async function matchesPassword(
+  account: MockAuthAccount | null,
+  password: string,
+): Promise<boolean> {
+  if (!account?.passwordHash || !account.passwordSalt) {
+    return false;
+  }
+
+  return (await hashPassword(password, account.passwordSalt)) === account.passwordHash;
+}
 
 function normalizeConfirmationError(error: unknown): AuthError {
   if (error instanceof TimeoutError) {
@@ -91,19 +141,43 @@ export interface AccountPermissions {
   readonly offerRide: AccountPermission;
 }
 
-export function deriveAccountPermissions(emailConfirmed: boolean): AccountPermissions {
+/** Aviso da conta conectada que ainda não pode oferecer nem solicitar caronas (US02 CA6). */
+export interface AccountNotice {
+  readonly kind: 'blocked' | 'email-pending';
+  readonly message: string;
+}
+
+/** Aviso de e-mail pendente (RN03) exibido na busca, conforme a spec da US02. */
+export const PENDING_EMAIL_NOTICE =
+  'Confirme seu e-mail para solicitar ou oferecer caronas. Enquanto isso, você pode consultar viagens.';
+
+function describeBlock(blockedUntil: Date): string {
+  return `Sua conta está suspensa até ${formatDate(blockedUntil, 'dd/MM/yyyy HH:mm', 'en-US')}. Enquanto isso, você só pode consultar viagens.`;
+}
+
+/**
+ * @param blockedUntil fim de um bloqueio ainda em vigor (RN18), ou `null` sem bloqueio.
+ * O bloqueio prevalece sobre o e-mail pendente no motivo exibido.
+ */
+export function deriveAccountPermissions(
+  emailConfirmed: boolean,
+  blockedUntil: Date | null = null,
+): AccountPermissions {
+  const allowed = emailConfirmed && !blockedUntil;
+  const blockedReason = blockedUntil ? describeBlock(blockedUntil) : null;
+
   return {
     // TODO #9: a consulta de viagens será implementada na US07; aqui só a permissão.
     searchTrips: { allowed: true, reason: null },
     // TODO #4: a solicitação de carona será implementada na US08.
     requestRide: {
-      allowed: emailConfirmed,
-      reason: emailConfirmed ? null : 'Confirme seu e-mail para solicitar caronas.',
+      allowed,
+      reason: allowed ? null : (blockedReason ?? 'Confirme seu e-mail para solicitar caronas.'),
     },
     // TODO #6 e #8: a oferta de viagens será implementada nas US05 e US06.
     offerRide: {
-      allowed: emailConfirmed,
-      reason: emailConfirmed ? null : 'Confirme seu e-mail para oferecer caronas.',
+      allowed,
+      reason: allowed ? null : (blockedReason ?? 'Confirme seu e-mail para oferecer caronas.'),
     },
   };
 }
@@ -113,6 +187,9 @@ export function deriveAccountPermissions(emailConfirmed: boolean): AccountPermis
 })
 export class AuthService {
   private readonly mockAuthData = inject(MockAuthData);
+  private readonly clock = inject(AUTH_CLOCK);
+  private readonly sessionStore = inject(SessionStore);
+  private readonly errorHandler = inject(ErrorHandler);
 
   readonly currentUser = signal<User | null>(null);
   readonly currentAccount = signal<MockAuthAccount | null>(null);
@@ -123,8 +200,180 @@ export class AuthService {
   // para que a nova tentativa não repita cegamente as gravações (CA12).
   private pendingRegistration: { email: string; registrationId: string } | null = null;
 
+  // Conta cuja senha foi conferida por signIn, ou recém-criada pela própria pessoa.
+  // currentAccount também serve ao cadastro e à confirmação da US01 (caixa de
+  // demonstração e reenvio) e pode guardar a conta de outra pessoa; por isso não
+  // basta para dizer quem está conectado.
+  private readonly signedInAccountId = signal<string | null>(null);
+
   readonly isEmailConfirmed = computed(() => !!this.currentAccount()?.emailConfirmedAt);
-  readonly permissions = computed(() => deriveAccountPermissions(this.isEmailConfirmed()));
+  // O relógio não é um sinal: o bloqueio é avaliado na primeira leitura depois da
+  // troca de conta. Um bloqueio que vence com a aba aberta só some quando a conta
+  // muda ou a página recarrega.
+  private readonly activeBlockEnd = computed<Date | null>(() => {
+    const blockedUntil = this.currentAccount()?.blockedUntil;
+    if (!blockedUntil) {
+      return null;
+    }
+
+    const end = new Date(blockedUntil);
+    return end.getTime() > this.clock().getTime() ? end : null;
+  });
+
+  readonly permissions = computed(() =>
+    deriveAccountPermissions(this.isEmailConfirmed(), this.activeBlockEnd()),
+  );
+  // Conta e perfil precisam ser da mesma pessoa que passou pela conferência.
+  readonly isSignedIn = computed(() => {
+    const accountId = this.signedInAccountId();
+    return (
+      accountId !== null &&
+      this.currentAccount()?.id === accountId &&
+      this.currentUser()?.authUserId === accountId
+    );
+  });
+  readonly isBlocked = computed(() => this.activeBlockEnd() !== null);
+  readonly canDrive = computed(
+    () => this.isSignedIn() && this.isEmailConfirmed() && !this.isBlocked(),
+  );
+
+  /**
+   * Aviso da conta conectada que está bloqueada (RN18) ou com o e-mail pendente (RN03);
+   * o bloqueio prevalece. `null` para quem não entrou ou pode dirigir.
+   */
+  readonly accountNotice = computed<AccountNotice | null>(() => {
+    if (!this.isSignedIn()) {
+      return null;
+    }
+
+    const blockEnd = this.activeBlockEnd();
+    if (blockEnd) {
+      return { kind: 'blocked', message: describeBlock(blockEnd) };
+    }
+
+    return this.isEmailConfirmed()
+      ? null
+      : { kind: 'email-pending', message: PENDING_EMAIL_NOTICE };
+  });
+
+  signIn(payload: SignInPayload): Observable<User> {
+    const { password, rememberMe } = payload;
+    const normalizedEmail = normalizeEmail(payload.email);
+
+    return this.mockAuthData.findAccountByEmail(normalizedEmail).pipe(
+      switchMap((account) =>
+        from(matchesPassword(account, password)).pipe(
+          map((matches) => {
+            if (!account || !matches) {
+              throw createInvalidCredentialsError();
+            }
+            return account;
+          }),
+        ),
+      ),
+      switchMap((account) =>
+        this.mockAuthData.findUserByAuthUserId(account.id).pipe(
+          map((user) => {
+            // Conta sem perfil é dado inconsistente no serviço, não credencial errada.
+            if (!user) {
+              throw createSignInFailedError();
+            }
+            return { account, user };
+          }),
+        ),
+      ),
+      timeout(SIGN_IN_TIMEOUT_MS),
+      tap(({ account, user }) => {
+        this.startSession(account, user);
+        this.sessionStore.save({ accountId: account.id, userId: user.id }, rememberMe);
+      }),
+      // A tela recebe só o perfil; a conta simulada (resumo, sal, links) fica no serviço.
+      map(({ user }) => user),
+      catchError((error: unknown) => throwError(() => normalizeSignInError(error))),
+    );
+  }
+
+  /**
+   * Retoma, ao abrir o app, a sessão guardada no navegador (CA2, CA3). Nunca falha:
+   * - bilhete estragado, conta apagada ou perfil de outra pessoa: descarta o bilhete;
+   * - falha de rede ou tempo esgotado: mantém o bilhete para a próxima abertura;
+   * - defeito interno: vai ao ErrorHandler e também mantém o bilhete.
+   * Em todos esses casos a pessoa segue desconectada.
+   */
+  restoreSession(): Observable<void> {
+    return defer(() => {
+      const session = this.sessionStore.read();
+      if (!session) {
+        this.sessionStore.clear();
+        return EMPTY;
+      }
+
+      return this.loadSession(session).pipe(
+        timeout(RESTORE_SESSION_TIMEOUT_MS),
+        map((found) => {
+          if (found) {
+            this.startSession(found.account, found.user);
+          } else {
+            this.sessionStore.clear();
+          }
+        }),
+      );
+    }).pipe(
+      catchError((error: unknown) => {
+        if (!(error instanceof HttpErrorResponse || error instanceof TimeoutError)) {
+          this.errorHandler.handleError(error);
+        }
+        return EMPTY;
+      }),
+    );
+  }
+
+  /** "Sair": esvazia as duas gavetas, mesmo com "Lembrar de mim" (CA4), e os sinais. */
+  signOut(): void {
+    this.sessionStore.clear();
+    this.clearSession();
+  }
+
+  // Conta e perfil do bilhete, ou null quando não existem mais ou não são da mesma pessoa.
+  private loadSession(
+    session: StoredSession,
+  ): Observable<{ account: MockAuthAccount; user: User } | null> {
+    return this.mockAuthData.findAccountById(session.accountId).pipe(
+      switchMap((account) => {
+        if (!account || account.id !== session.accountId) {
+          return of(null);
+        }
+
+        return this.mockAuthData
+          .findUserByAuthUserId(account.id)
+          .pipe(
+            map((user) =>
+              user && user.authUserId === account.id && user.id === session.userId
+                ? { account, user }
+                : null,
+            ),
+          );
+      }),
+    );
+  }
+
+  // Único ponto que conecta alguém: crachá, conta e perfil da mesma pessoa, juntos.
+  private startSession(account: MockAuthAccount, user: User): void {
+    this.signedInAccountId.set(account.id);
+    this.currentAccount.set(account);
+    this.currentUser.set(user);
+  }
+
+  // O avesso de startSession: zera crachá, conta e perfil, e o estado do último envio
+  // de confirmação, que fala da conta que saiu. O cadastro pendente deste aparelho
+  // (pendingRegistration) fica: é de uma tentativa de cadastro, não da sessão, e
+  // apagá-lo faria a nova tentativa duplicar a conta (US01, CA12).
+  private clearSession(): void {
+    this.signedInAccountId.set(null);
+    this.currentAccount.set(null);
+    this.currentUser.set(null);
+    this.lastDeliveryStatus.set(null);
+  }
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {
     this.simulateDeliveryFailure.set(shouldFail);
@@ -197,14 +446,14 @@ export class AuthService {
   }
 
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
-    const { firstName, lastName, email } = payload;
-    const normalizedEmail = email.trim().toLowerCase();
+    const { firstName, lastName, email, password } = payload;
+    const normalizedEmail = normalizeEmail(email);
     const registrationId = this.registrationIdFor(normalizedEmail);
 
     this.pendingRegistration = { email: normalizedEmail, registrationId };
 
     return this.mockAuthData
-      .registerOrReconcileAccount({ firstName, lastName, email, registrationId })
+      .registerOrReconcileAccount({ firstName, lastName, email, password, registrationId })
       .pipe(
         switchMap((registration) => {
           if (registration.status === 'existing-confirmed') {
@@ -234,12 +483,13 @@ export class AuthService {
             return throwError(() => pendingError);
           }
 
+          // Ramo "created": a pessoa acabou de criar a própria conta com a própria senha,
+          // então entra; o cadastro não grava bilhete de sessão no navegador.
           const { authAccount, user } = registration;
 
           if (this.simulateDeliveryFailure()) {
             this.pendingRegistration = null;
-            this.currentUser.set(user);
-            this.currentAccount.set(authAccount);
+            this.startSession(authAccount, user);
             this.lastDeliveryStatus.set('failed');
 
             const failedResult: SignUpResult = {
@@ -253,8 +503,7 @@ export class AuthService {
           return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
             map((updatedAccount) => {
               this.pendingRegistration = null;
-              this.currentUser.set(user);
-              this.currentAccount.set(updatedAccount);
+              this.startSession(updatedAccount, user);
               this.lastDeliveryStatus.set('delivered');
 
               const result: SignUpResult = {
@@ -266,8 +515,7 @@ export class AuthService {
             }),
             catchError(() => {
               this.pendingRegistration = null;
-              this.currentUser.set(user);
-              this.currentAccount.set(authAccount);
+              this.startSession(authAccount, user);
               this.lastDeliveryStatus.set('failed');
 
               const failedResult: SignUpResult = {

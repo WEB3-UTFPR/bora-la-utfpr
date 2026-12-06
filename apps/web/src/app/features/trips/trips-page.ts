@@ -15,12 +15,23 @@ import {
 import { toLocalDateKey, TripService } from '../../core/trips/trip.service';
 import { RememberedTripSearch, TripSearchStore } from '../../core/trips/trip-search.store';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
+import { AuthService } from '../../core/auth/auth';
+import { AuthError } from '../../core/auth/auth.model';
 
 export const EMPTY_SEARCH_MESSAGE =
   'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
 
 export const UNEXPECTED_SEARCH_ERROR_MESSAGE =
   'Algo deu errado ao buscar as caronas. Tente novamente.';
+
+export const SIGNED_OUT_MESSAGE = 'Você saiu da sua conta.';
+
+/** Mesmas mensagens do reenvio da US01 (confirmação e caixa de demonstração). */
+export const RESEND_SENT_MESSAGE = 'Novo link de confirmação enviado.';
+export const RESEND_NOT_FOUND_MESSAGE =
+  'Não foi possível identificar uma conta pendente para reenviar.';
+export const RESEND_FAILED_MESSAGE =
+  'Não foi possível reenviar o link de confirmação. Tente novamente.';
 
 export const UNEXPECTED_PLACES_ERROR_MESSAGE =
   'Algo deu errado ao carregar os locais. Tente novamente.';
@@ -66,12 +77,32 @@ export class TripsPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly tripSearchStore = inject(TripSearchStore);
   private readonly errorHandler = inject(ErrorHandler);
+  private readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
 
   /**
    * Quem acabou de publicar uma programação (US06) chega com `state.scheduleSummary` e vê
    * "Programação publicada: ..."; quem abre a busca de outro jeito não vê nada.
    */
-  protected readonly scheduleSummary = readScheduleSummary(inject(Router));
+  protected readonly scheduleSummary = readScheduleSummary(this.router);
+
+  /**
+   * Quem acabou de escolher "Sair" no menu chega com `state.signedOut` e vê
+   * "Você saiu da sua conta." (US02 CA4). Lido da última navegação concluída, para
+   * aparecer também quando a pessoa já estava na busca e a tela é reaproveitada.
+   */
+  protected readonly signedOut = computed(
+    () => this.router.lastSuccessfulNavigation()?.extras.state?.['signedOut'] === true,
+  );
+  protected readonly signedOutMessage = SIGNED_OUT_MESSAGE;
+
+  /** Aviso de conta bloqueada ou de e-mail pendente, montado pelo `AuthService` (US02 CA6). */
+  protected readonly accountNotice = this.authService.accountNotice;
+  protected readonly resendSentMessage = RESEND_SENT_MESSAGE;
+
+  protected readonly isResending = signal(false);
+  protected readonly resendSent = signal(false);
+  protected readonly resendError = signal<string | null>(null);
 
   /** A tela abre preenchida com a última busca realizada, quando houver (CA9). */
   private readonly rememberedSearch = this.tripSearchStore.lastSearch();
@@ -136,6 +167,35 @@ export class TripsPage {
       date: this.date(),
       ...(placeName ? { placeName } : {}),
     });
+  }
+
+  /** "Reenviar link de confirmação": o mesmo reenvio da US01, para a conta conectada. */
+  onResendConfirmation(): void {
+    if (this.isResending()) {
+      return;
+    }
+
+    this.isResending.set(true);
+    this.resendSent.set(false);
+    this.resendError.set(null);
+
+    this.authService
+      .resendConfirmation()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          this.isResending.set(false);
+          if (result.status === 'sent') {
+            this.resendSent.set(true);
+          } else if (result.status === 'not-found') {
+            this.resendError.set(RESEND_NOT_FOUND_MESSAGE);
+          }
+        },
+        error: (error: AuthError) => {
+          this.isResending.set(false);
+          this.resendError.set(error?.message || RESEND_FAILED_MESSAGE);
+        },
+      });
   }
 
   onRetry(): void {

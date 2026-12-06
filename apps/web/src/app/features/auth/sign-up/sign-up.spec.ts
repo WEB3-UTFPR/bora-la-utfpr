@@ -6,9 +6,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { of, Subject, throwError } from 'rxjs';
 import { SignUp } from './sign-up';
 import { AuthService, ResendResult } from '../../../core/auth/auth';
+import { AUTH_CLOCK } from '../../../core/auth/auth-clock';
 import {
   AUTH_API_URL,
-  AUTH_CLOCK,
   AUTH_TOKEN_GENERATOR,
   MockAuthData,
 } from '../../../core/auth/mock-auth-data';
@@ -765,12 +765,13 @@ describe('SignUp (CA12 — Tarefa 10: retomada integrada com AuthService e MockA
     fixture.detectChanges();
   }
 
-  it('should end loading with uncertainty on a lost response, then resume after leaving the page without duplicating the account', () => {
+  it('should end loading with uncertainty on a lost response, then resume after leaving the page without duplicating the account', async () => {
     fillAndSubmit();
 
     httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
 
-    const postAccount = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+    // O resumo da senha é calculado (Web Crypto) antes do POST da conta.
+    const postAccount = await vi.waitFor(() => httpMock.expectOne(`${baseUrl}/mockAuthAccounts`));
     expect(postAccount.request.method).toBe('POST');
     expect(postAccount.request.body.email).toBe(formData.email);
     const persistedAccount: MockAuthAccount = postAccount.request.body;

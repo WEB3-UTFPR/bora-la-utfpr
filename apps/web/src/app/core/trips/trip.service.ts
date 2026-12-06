@@ -16,7 +16,7 @@ import {
   toArray,
 } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
-import { ACTIVE_DEMO_USER_ID } from '../vehicles/vehicle.service';
+import { AuthService } from '../auth/auth';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
 import { toLocalDateKey } from './local-date';
 import { buildOccurrences, Weekday } from './recurrence';
@@ -292,6 +292,19 @@ export class TripService {
   private readonly http = inject(HttpClient);
   // TODO #22: Trocar o json-server pelas tabelas/projeções públicas do Supabase na Entrega 3.
   private readonly apiBaseUrl = inject(API_BASE_URL);
+  private readonly authService = inject(AuthService);
+
+  /**
+   * Perfil de quem entrou, motorista das viagens publicadas (US02 CA1). Sem sessão não há
+   * motorista: as telas de oferta exigem login (signedInGuard), então publicar sem ela é defeito.
+   */
+  private driverId(): string {
+    const user = this.authService.isSignedIn() ? this.authService.currentUser() : null;
+    if (!user) {
+      throw new Error('Publicação de viagem sem pessoa conectada.');
+    }
+    return user.id;
+  }
 
   getPlaces(): Observable<Place[]> {
     return this.http
@@ -348,9 +361,9 @@ export class TripService {
    * TODO #22: Trocar o `POST /trips` do json-server pela tabela de viagens do Supabase na Entrega 3.
    */
   publishTrip(input: PublishTripInput): Observable<PublicTrip> {
-    // TODO #11: Usar a pessoa da sessão (AuthService) no lugar da pessoa de demonstração.
-    const record = toNewRecord(input, ACTIVE_DEMO_USER_ID);
-    return this.http.post<TripRecord>(`${this.apiBaseUrl}/trips`, record).pipe(
+    return defer(() =>
+      this.http.post<TripRecord>(`${this.apiBaseUrl}/trips`, toNewRecord(input, this.driverId())),
+    ).pipe(
       catchError(translateHttpError(() => PUBLISH_FAILED_ERROR)),
       map((created) => toPublicTrip(created)),
     );
@@ -398,8 +411,7 @@ export class TripService {
         // A tela só publica uma programação válida, que sempre tem ocorrência: isto é defeito.
         return throwError(() => new Error('Programação sem nenhuma ocorrência.'));
       }
-      // TODO #11: Usar a pessoa da sessão (AuthService) no lugar da pessoa de demonstração.
-      const driverId = ACTIVE_DEMO_USER_ID;
+      const driverId = this.driverId();
       const records = occurrences.map((occurrence) =>
         toNewRecord({ ...input, date: occurrence.date, time: occurrence.time }, driverId),
       );

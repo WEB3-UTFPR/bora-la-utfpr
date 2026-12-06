@@ -85,7 +85,7 @@ meu e-mail **para que** eu possa participar das viagens.
 
 **Regras relacionadas:** RN02, RN03.
 
-### US02 — Entrar e sair da conta · `Must Have` · `M` · Status: `Ready`
+### US02 — Entrar e sair da conta · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa cadastrada, **eu quero** entrar e sair da minha conta, escolhendo
 se desejo permanecer conectada, **para que** eu possa acessar minhas caronas e

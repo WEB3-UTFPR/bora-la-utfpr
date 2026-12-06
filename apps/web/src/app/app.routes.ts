@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { AppShell } from './shared/layout/app-shell/app-shell';
+import { driverGuard, signedInGuard } from './core/auth/auth.guards';
 
 export const routes: Routes = [
   {
@@ -21,6 +22,8 @@ export const routes: Routes = [
       },
       {
         path: 'vehicles',
+        // Tela de motorista: exige login e conta confirmada e sem bloqueio (US02 CA8, CA6).
+        canActivate: [signedInGuard, driverGuard],
         loadChildren: () =>
           import('./features/vehicles/vehicles.routes').then((m) => m.vehiclesRoutes),
       },

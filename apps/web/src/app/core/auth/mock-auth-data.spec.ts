@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AUTH_CLOCK } from './auth-clock';
 import {
   AUTH_API_URL,
-  AUTH_CLOCK,
   AUTH_TOKEN_GENERATOR,
   MockAuthData,
   RegisterAccountResult,
@@ -16,6 +16,7 @@ import {
   MockAuthAccount,
   User,
 } from './auth.model';
+import { hashPassword } from './password-hash';
 
 describe('MockAuthData', () => {
   let service: MockAuthData;
@@ -50,14 +51,16 @@ describe('MockAuthData', () => {
   });
 
   describe('createAccount', () => {
-    it('should POST mockAuthAccounts with normalized email and null emailConfirmedAt', () => {
+    it('should POST mockAuthAccounts with normalized email and null emailConfirmedAt', async () => {
       let createdAccount: MockAuthAccount | undefined;
 
-      service.createAccount({ email: '  Test.User@Exemplo.com  ' }).subscribe((account) => {
-        createdAccount = account;
-      });
+      service
+        .createAccount({ email: '  Test.User@Exemplo.com  ', password: 'senhaSegura123' })
+        .subscribe((account) => {
+          createdAccount = account;
+        });
 
-      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      const req = await vi.waitFor(() => httpMock.expectOne(`${baseUrl}/mockAuthAccounts`));
       expect(req.request.method).toBe('POST');
       expect(req.request.body.email).toBe('test.user@exemplo.com');
       expect(req.request.body.emailConfirmedAt).toBeNull();
@@ -67,6 +70,185 @@ describe('MockAuthData', () => {
 
       req.flush(req.request.body);
       expect(createdAccount?.email).toBe('test.user@exemplo.com');
+    });
+
+    it('should store a salted password digest instead of the password (CA10)', async () => {
+      service.createAccount({ email: 'ana@exemplo.com', password: 'senhaSegura123' }).subscribe();
+
+      const req = await vi.waitFor(() => httpMock.expectOne(`${baseUrl}/mockAuthAccounts`));
+      const body = req.request.body as MockAuthAccount & { password?: unknown };
+
+      expect(body.passwordSalt).toEqual(expect.any(String));
+      expect(body.passwordSalt).not.toBe('');
+      expect(body.passwordHash).toBe(await hashPassword('senhaSegura123', body.passwordSalt!));
+      expect(body.password).toBeUndefined();
+      expect(JSON.stringify(body)).not.toContain('senhaSegura123');
+
+      req.flush(body);
+    });
+
+    it('should generate a different salt for each account (CA10)', async () => {
+      service.createAccount({ email: 'ana@exemplo.com', password: 'senhaSegura123' }).subscribe();
+      const first = await vi.waitFor(() => httpMock.expectOne(`${baseUrl}/mockAuthAccounts`));
+      first.flush(first.request.body);
+
+      service.createAccount({ email: 'bia@exemplo.com', password: 'senhaSegura123' }).subscribe();
+      const second = await vi.waitFor(() => httpMock.expectOne(`${baseUrl}/mockAuthAccounts`));
+      second.flush(second.request.body);
+
+      expect(second.request.body.passwordSalt).not.toBe(first.request.body.passwordSalt);
+      expect(second.request.body.passwordHash).not.toBe(first.request.body.passwordHash);
+    });
+  });
+
+  describe('findAccountByEmail (US02 — entrar)', () => {
+    const account: MockAuthAccount = {
+      id: 'auth-demo-driver',
+      email: 'motorista@demo.boralautfpr.com.br',
+      emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-auth-demo-driver',
+      passwordSalt: 'sal',
+      passwordHash: 'resumo',
+    };
+
+    it('should GET mockAuthAccounts filtered by the normalized email and return the account', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountByEmail('  Motorista@Demo.BoraLaUTFPR.com.br ').subscribe((result) => {
+        found = result;
+      });
+
+      const req = httpMock.expectOne(
+        (request) =>
+          request.url === `${baseUrl}/mockAuthAccounts` &&
+          request.params.get('email') === 'motorista@demo.boralautfpr.com.br',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([account]);
+
+      expect(found).toEqual(account);
+    });
+
+    it('should return null when no account has the email', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountByEmail('ninguem@exemplo.com').subscribe((result) => {
+        found = result;
+      });
+
+      httpMock
+        .expectOne(
+          (request) =>
+            request.url === `${baseUrl}/mockAuthAccounts` &&
+            request.params.get('email') === 'ninguem@exemplo.com',
+        )
+        .flush([]);
+
+      expect(found).toBeNull();
+    });
+  });
+
+  describe('findAccountById (US02 — retomar a sessão)', () => {
+    const account: MockAuthAccount = {
+      id: 'auth-demo-driver',
+      email: 'motorista@demo.boralautfpr.com.br',
+      emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-auth-demo-driver',
+    };
+
+    it('should GET mockAuthAccounts/:id and return the account', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountById('auth-demo-driver').subscribe((result) => {
+        found = result;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/auth-demo-driver`);
+      expect(req.request.method).toBe('GET');
+      req.flush(account);
+
+      expect(found).toEqual(account);
+    });
+
+    it('should return null when the account does not exist (404)', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountById('auth-apagada').subscribe((result) => {
+        found = result;
+      });
+
+      httpMock
+        .expectOne(`${baseUrl}/mockAuthAccounts/auth-apagada`)
+        .flush('Not Found', { status: 404, statusText: 'Not Found' });
+
+      expect(found).toBeNull();
+    });
+
+    it('should let other errors through', () => {
+      let caught: unknown;
+      service.findAccountById('auth-demo-driver').subscribe({
+        error: (error: unknown) => (caught = error),
+      });
+
+      httpMock
+        .expectOne(`${baseUrl}/mockAuthAccounts/auth-demo-driver`)
+        .flush('Erro', { status: 500, statusText: 'Internal Server Error' });
+
+      expect(caught).toBeInstanceOf(HttpErrorResponse);
+      expect((caught as HttpErrorResponse).status).toBe(500);
+    });
+
+    it('should encode the id so a stored value cannot point to another resource', () => {
+      service.findAccountById('../users').subscribe();
+
+      httpMock
+        .expectOne(`${baseUrl}/mockAuthAccounts/..%2Fusers`)
+        .flush('Not Found', { status: 404, statusText: 'Not Found' });
+    });
+  });
+
+  describe('findUserByAuthUserId (US02 — entrar)', () => {
+    it('should GET users filtered by authUserId and return the profile', () => {
+      const user: User = {
+        id: 'user-demo-1',
+        firstName: 'Marina',
+        lastName: 'Demo',
+        authUserId: 'auth-demo-driver',
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+      let found: User | null | undefined;
+      service.findUserByAuthUserId('auth-demo-driver').subscribe((result) => {
+        found = result;
+      });
+
+      const req = httpMock.expectOne(
+        (request) =>
+          request.url === `${baseUrl}/users` &&
+          request.params.get('authUserId') === 'auth-demo-driver',
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush([user]);
+
+      expect(found).toEqual(user);
+    });
+
+    it('should return null when the account has no profile', () => {
+      let found: User | null | undefined;
+      service.findUserByAuthUserId('auth-sem-perfil').subscribe((result) => {
+        found = result;
+      });
+
+      httpMock
+        .expectOne(
+          (request) =>
+            request.url === `${baseUrl}/users` &&
+            request.params.get('authUserId') === 'auth-sem-perfil',
+        )
+        .flush([]);
+
+      expect(found).toBeNull();
     });
   });
 
@@ -449,13 +631,14 @@ describe('MockAuthData', () => {
       blockCount: 0,
     };
 
-    it('should create account and user when email does not exist yet', () => {
+    it('should create account and user when email does not exist yet', async () => {
       let result: RegisterAccountResult | undefined;
 
       service
         .registerOrReconcileAccount({
           firstName: 'Ana',
           lastName: 'Silva',
+          password: 'senhaSegura123',
           email: '  Ana.Nova@Exemplo.com  ',
         })
         .subscribe((res) => {
@@ -466,15 +649,26 @@ describe('MockAuthData', () => {
       expect(getAccountsReq.request.method).toBe('GET');
       getAccountsReq.flush([existingAccount]);
 
-      const postAccountReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      const postAccountReq = await vi.waitFor(() =>
+        httpMock.expectOne(`${baseUrl}/mockAuthAccounts`),
+      );
       expect(postAccountReq.request.method).toBe('POST');
       expect(postAccountReq.request.body.email).toBe('ana.nova@exemplo.com');
       const createdAccount: MockAuthAccount = postAccountReq.request.body;
+      // CA10: a conta guarda o resumo com sal, nunca a senha.
+      expect(createdAccount.passwordHash).toBe(
+        await hashPassword('senhaSegura123', createdAccount.passwordSalt!),
+      );
+      expect(postAccountReq.request.body.password).toBeUndefined();
       postAccountReq.flush(createdAccount);
 
       const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
       expect(postUserReq.request.method).toBe('POST');
       expect(postUserReq.request.body.authUserId).toBe(createdAccount.id);
+      // CA10: o perfil não recebe a senha nem o resumo.
+      expect(postUserReq.request.body.password).toBeUndefined();
+      expect(postUserReq.request.body.passwordHash).toBeUndefined();
+      expect(postUserReq.request.body.passwordSalt).toBeUndefined();
       const createdUser: User = postUserReq.request.body;
       postUserReq.flush(createdUser);
 
@@ -492,6 +686,7 @@ describe('MockAuthData', () => {
         .registerOrReconcileAccount({
           firstName: 'Ana',
           lastName: 'Silva',
+          password: 'senhaSegura123',
           email: '  ANA@EXEMPLO.COM  ',
         })
         .subscribe((res) => {
@@ -525,6 +720,7 @@ describe('MockAuthData', () => {
         .registerOrReconcileAccount({
           firstName: 'Ana',
           lastName: 'Silva',
+          password: 'senhaSegura123',
           email: 'ana@exemplo.com',
         })
         .subscribe((res) => {
@@ -541,12 +737,13 @@ describe('MockAuthData', () => {
       });
     });
 
-    it('should report an unknown outcome when a write loses its response after the account was persisted', () => {
+    it('should report an unknown outcome when a write loses its response after the account was persisted', async () => {
       let caughtError: AuthError | undefined;
       service
         .registerOrReconcileAccount({
           firstName: 'Ana',
           lastName: 'Silva',
+          password: 'senhaSegura123',
           email: 'ana@exemplo.com',
           registrationId: 'reg-attempt',
         })
@@ -558,7 +755,9 @@ describe('MockAuthData', () => {
 
       httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
 
-      const postAccountReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      const postAccountReq = await vi.waitFor(() =>
+        httpMock.expectOne(`${baseUrl}/mockAuthAccounts`),
+      );
       const persistedAccount: MockAuthAccount = {
         ...existingAccount,
         id: 'acc-partial',
@@ -581,6 +780,7 @@ describe('MockAuthData', () => {
         .registerOrReconcileAccount({
           firstName: 'Ana',
           lastName: 'Silva',
+          password: 'senhaSegura123',
           email: 'ana@exemplo.com',
           registrationId: 'reg-attempt',
         })
@@ -615,6 +815,7 @@ describe('MockAuthData', () => {
         .registerOrReconcileAccount({
           firstName: 'Ana',
           lastName: 'Silva',
+          password: 'senhaSegura123',
           email: 'ana@exemplo.com',
         })
         .subscribe((res) => {

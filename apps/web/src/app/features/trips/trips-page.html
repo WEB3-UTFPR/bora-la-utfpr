@@ -1,6 +1,37 @@
 <section class="trips-page" aria-labelledby="trips-heading">
   <h1 id="trips-heading">Encontrar caronas</h1>
 
+  @if (signedOut()) {
+    <div class="trips-signed-out" role="status">
+      <p-message severity="info" [text]="signedOutMessage" />
+    </div>
+  }
+
+  @if (accountNotice(); as notice) {
+    <div class="trips-account-notice" role="status">
+      <p-message severity="warn" [text]="notice.message" />
+      @if (notice.kind === 'email-pending') {
+        <p-button
+          type="button"
+          label="Reenviar link de confirmação"
+          [disabled]="isResending()"
+          [loading]="isResending()"
+          (onClick)="onResendConfirmation()"
+        />
+      }
+    </div>
+    @if (resendSent()) {
+      <div class="trips-resend-sent" role="status">
+        <p-message severity="success" [text]="resendSentMessage" />
+      </div>
+    }
+    @if (resendError(); as resendFailure) {
+      <div class="trips-resend-error" role="alert">
+        <p-message severity="error" [text]="resendFailure" />
+      </div>
+    }
+  }
+
   @if (scheduleSummary; as summary) {
     <div class="trips-published" role="status">
       <p-message severity="success">

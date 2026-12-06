@@ -1,6 +1,6 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { catchError, map, Observable, of, switchMap, throwError } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { catchError, defer, from, map, Observable, of, switchMap, throwError } from 'rxjs';
 import {
   AuthError,
   ConfirmationLink,
@@ -9,6 +9,9 @@ import {
   MockAuthMessage,
   User,
 } from './auth.model';
+import { AUTH_CLOCK } from './auth-clock';
+import { normalizeEmail } from './normalize-email';
+import { hashPassword } from './password-hash';
 
 // TODO #22: Mock de dados para autenticação e confirmação no MVP via json-server.
 // Na E3 será substituído pela integração com o BaaS Supabase.
@@ -18,11 +21,6 @@ const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 export const AUTH_API_URL = new InjectionToken<string>('AUTH_API_URL', {
   providedIn: 'root',
   factory: () => 'http://localhost:3000',
-});
-
-export const AUTH_CLOCK = new InjectionToken<() => Date>('AUTH_CLOCK', {
-  providedIn: 'root',
-  factory: () => () => new Date(),
 });
 
 export const AUTH_TOKEN_GENERATOR = new InjectionToken<() => string>('AUTH_TOKEN_GENERATOR', {
@@ -55,21 +53,63 @@ export class MockAuthData {
   private readonly clock = inject(AUTH_CLOCK);
   private readonly generateToken = inject(AUTH_TOKEN_GENERATOR);
 
-  createAccount(data: { email: string; registrationId?: string }): Observable<MockAuthAccount> {
-    const normalizedEmail = data.email.trim().toLowerCase();
+  createAccount(data: {
+    email: string;
+    password: string;
+    registrationId?: string;
+  }): Observable<MockAuthAccount> {
+    const normalizedEmail = normalizeEmail(data.email);
     const id = crypto.randomUUID();
     const registrationId = data.registrationId ?? crypto.randomUUID();
+    // TODO #22: sal e resumo da senha simulados; na E3 o Supabase Auth guarda a senha.
+    const passwordSalt = crypto.randomUUID();
 
-    const account: MockAuthAccount = {
-      id,
-      email: normalizedEmail,
-      emailConfirmedAt: null,
-      confirmationLinks: [],
-      lastMessage: null,
-      registrationId,
-    };
+    return defer(() => from(hashPassword(data.password, passwordSalt))).pipe(
+      switchMap((passwordHash) => {
+        const account: MockAuthAccount = {
+          id,
+          email: normalizedEmail,
+          emailConfirmedAt: null,
+          confirmationLinks: [],
+          lastMessage: null,
+          registrationId,
+          passwordSalt,
+          passwordHash,
+        };
 
-    return this.http.post<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts`, account);
+        return this.http.post<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts`, account);
+      }),
+    );
+  }
+
+  findAccountByEmail(email: string): Observable<MockAuthAccount | null> {
+    const params = new HttpParams().set('email', normalizeEmail(email));
+
+    return this.http
+      .get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`, { params })
+      .pipe(map((accounts) => accounts[0] ?? null));
+  }
+
+  // TODO #22: retomada da sessão simulada; na E3 o Supabase Auth devolve a sessão e a conta.
+  /** Conta pelo id guardado na sessão; conta inexistente (404) volta como `null`. */
+  findAccountById(id: string): Observable<MockAuthAccount | null> {
+    return this.http
+      .get<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${encodeURIComponent(id)}`)
+      .pipe(
+        catchError((error: unknown) =>
+          error instanceof HttpErrorResponse && error.status === 404
+            ? of(null)
+            : throwError(() => error),
+        ),
+      );
+  }
+
+  findUserByAuthUserId(authUserId: string): Observable<User | null> {
+    const params = new HttpParams().set('authUserId', authUserId);
+
+    return this.http
+      .get<User[]>(`${this.apiUrl}/users`, { params })
+      .pipe(map((users) => users[0] ?? null));
   }
 
   createUser(data: { firstName: string; lastName: string; authUserId: string }): Observable<User> {
@@ -91,21 +131,23 @@ export class MockAuthData {
     firstName: string;
     lastName: string;
     email: string;
+    password: string;
     registrationId?: string;
   }): Observable<RegisterAccountResult> {
-    const normalizedEmail = data.email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(data.email);
 
     return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
       switchMap((accounts) => {
         const existingAccount = accounts.find(
           (account) =>
-            account.email.trim().toLowerCase() === normalizedEmail ||
+            normalizeEmail(account.email) === normalizedEmail ||
             (!!data.registrationId && account.registrationId === data.registrationId),
         );
 
         if (!existingAccount) {
           return this.createAccount({
             email: normalizedEmail,
+            password: data.password,
             registrationId: data.registrationId,
           }).pipe(
             switchMap((authAccount) =>

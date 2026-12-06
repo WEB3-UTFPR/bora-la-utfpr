@@ -4,6 +4,26 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { VehiclesPage } from './vehicles-page';
 import { Vehicle } from '../../core/vehicles/vehicle.model';
+import { signal } from '@angular/core';
+import { AuthService } from '../../core/auth/auth';
+import { User } from '../../core/auth/auth.model';
+
+/** Sessão de quem entrou: as telas de motorista só abrem com login (US02). */
+const SIGNED_IN_SESSION = {
+  provide: AuthService,
+  useValue: {
+    isSignedIn: signal(true),
+    currentUser: signal<User | null>({
+      id: 'user-demo-1',
+      firstName: 'Ana',
+      lastName: 'Souza',
+      authUserId: 'auth-demo-driver',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    }),
+  },
+};
 
 describe('VehiclesPage', () => {
   let httpMock: HttpTestingController;
@@ -11,7 +31,12 @@ describe('VehiclesPage', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [VehiclesPage],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        SIGNED_IN_SESSION,
+      ],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
@@ -282,7 +307,12 @@ describe('VehiclesPage removal', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [VehiclesPage],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        SIGNED_IN_SESSION,
+      ],
     }).compileComponents();
     httpMock = TestBed.inject(HttpTestingController);
   });

@@ -1,4 +1,4 @@
-import { ErrorHandler } from '@angular/core';
+import { ErrorHandler, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
@@ -34,6 +34,25 @@ import {
 import { RouteService } from '../../../core/trips/route.service';
 import { AddressService } from '../../../core/address/address.service';
 import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../../core/trips/trip-search.store';
+import { AuthService } from '../../../core/auth/auth';
+import { User } from '../../../core/auth/auth.model';
+
+/** Sessão de quem entrou: as telas de motorista só abrem com login (US02). */
+const SIGNED_IN_SESSION = {
+  provide: AuthService,
+  useValue: {
+    isSignedIn: signal(true),
+    currentUser: signal<User | null>({
+      id: 'user-demo-1',
+      firstName: 'Ana',
+      lastName: 'Souza',
+      authUserId: 'auth-demo-driver',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    }),
+  },
+};
 
 const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
 const PLACES_URL = 'http://localhost:3000/places';
@@ -77,7 +96,12 @@ describe('TripFormPage', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TripFormPage],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        SIGNED_IN_SESSION,
+      ],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);

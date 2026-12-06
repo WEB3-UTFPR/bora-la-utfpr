@@ -1,6 +1,66 @@
 {
-  "users": [],
-  "mockAuthAccounts": [],
+  "users": [
+    {
+      "id": "user-demo-1",
+      "firstName": "Marina",
+      "lastName": "Demonstração",
+      "authUserId": "auth-demo-driver",
+      "recoveryStreak": 0,
+      "infractionCount": 0,
+      "blockCount": 0
+    },
+    {
+      "id": "user-demo-pending",
+      "firstName": "Paulo",
+      "lastName": "Demonstração",
+      "authUserId": "auth-demo-pending",
+      "recoveryStreak": 0,
+      "infractionCount": 0,
+      "blockCount": 0
+    },
+    {
+      "id": "user-demo-blocked",
+      "firstName": "Beatriz",
+      "lastName": "Demonstração",
+      "authUserId": "auth-demo-blocked",
+      "recoveryStreak": 0,
+      "infractionCount": 0,
+      "blockCount": 0
+    }
+  ],
+  "mockAuthAccounts": [
+    {
+      "id": "auth-demo-driver",
+      "email": "motorista@demo.boralautfpr.com.br",
+      "emailConfirmedAt": "2026-11-27T12:00:00.000Z",
+      "confirmationLinks": [],
+      "lastMessage": null,
+      "registrationId": "reg-auth-demo-driver",
+      "passwordSalt": "5b0f6c1e-3a52-4f7e-9d2b-8c41a7e9f013",
+      "passwordHash": "34159a347abd83c423fba99a5caf7faf5ff799413ebacd51c4d1301335441fdf"
+    },
+    {
+      "id": "auth-demo-pending",
+      "email": "pendente@demo.boralautfpr.com.br",
+      "emailConfirmedAt": null,
+      "confirmationLinks": [],
+      "lastMessage": null,
+      "registrationId": "reg-auth-demo-pending",
+      "passwordSalt": "a8d93e27-61c4-4b0a-b5f8-2e7c9d14a6b5",
+      "passwordHash": "d4be94958715ad6a1483b52f77d44f30783a1602fb2ae1f90f1427175a746965"
+    },
+    {
+      "id": "auth-demo-blocked",
+      "email": "bloqueada@demo.boralautfpr.com.br",
+      "emailConfirmedAt": "2026-11-27T12:00:00.000Z",
+      "confirmationLinks": [],
+      "lastMessage": null,
+      "registrationId": "reg-auth-demo-blocked",
+      "passwordSalt": "e14c7a90-d2b6-4f38-8a1e-63f5b0c9d742",
+      "passwordHash": "eeea05480b8b9a0be92658a2a41083166c0cce76eb6fec5df0392df798215330",
+      "blockedUntil": "2099-12-31T23:59:00.000Z"
+    }
+  ],
   "vehicles": [
     {
       "id": "vehicle-1",
