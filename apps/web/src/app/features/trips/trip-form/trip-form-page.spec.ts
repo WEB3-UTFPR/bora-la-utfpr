@@ -33,6 +33,7 @@ import {
 } from '../../../core/trips/trip.service';
 import { RouteService } from '../../../core/trips/route.service';
 import { AddressService } from '../../../core/address/address.service';
+import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../../core/trips/trip-search.store';
 
 const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
 const PLACES_URL = 'http://localhost:3000/places';
@@ -85,6 +86,8 @@ describe('TripFormPage', () => {
   afterEach(() => {
     httpMock.verify();
     vi.unstubAllGlobals();
+    // A programação publicada lembra a busca no navegador: não vaza para outros testes.
+    localStorage.removeItem(LAST_TRIP_SEARCH_KEY);
   });
 
   /** `answerPlaces: null` quando a busca dos pontos não chega ao HTTP (service substituído). */
@@ -1473,8 +1476,8 @@ describe('TripFormPage', () => {
       timesByDay: { 1: '07:30' },
     };
 
-    it('should publish the schedule with publishSchedule, not as a one-off trip, and keep the summary ready without navigating (CA1)', async () => {
-      const navigate = stubNavigation();
+    it('should publish the schedule with publishSchedule, not as a one-off trip (CA1)', async () => {
+      stubNavigation();
       const publishSchedule = spyPublishSchedule().mockReturnValue(of(PUBLISHED));
       const publishTrip = vi.spyOn(TestBed.inject(TripService), 'publishTrip');
       const fixture = await recurringReadyToPublish();
@@ -1484,14 +1487,37 @@ describe('TripFormPage', () => {
       expect(publishSchedule).toHaveBeenCalledTimes(1);
       expect(publishSchedule).toHaveBeenCalledWith(EXPECTED_INPUT, null);
       expect(publishTrip).not.toHaveBeenCalled();
-      expect(fixture.componentInstance.scheduleSummary()).toEqual({
-        count: 27,
-        until: '2099-07-13',
-      });
-      // A navegação e a mensagem de sucesso são da Tarefa 5.
-      expect(navigate).not.toHaveBeenCalled();
-      // Programação já publicada: não dá para publicar de novo.
+      // Programação já publicada: não dá para publicar de novo enquanto a tela troca.
       expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should open the search of US07 filled with the first occurrence and the summary in the state (CA4)', async () => {
+      const navigate = stubNavigation();
+      spyPublishSchedule().mockReturnValue(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+
+      // A busca abre com a busca lembrada: ponto, sentido e data da primeira ocorrência.
+      expect(TestBed.inject(TripSearchStore).lastSearch()).toEqual({
+        placeId: 'place-centro',
+        direction: 'to-campus',
+        date: '2099-01-19',
+        placeName: 'Praça Cleve',
+      });
+      // A busca mostra "Programação publicada: ..." só para quem chega por aqui.
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledWith('/trips', {
+        state: { scheduleSummary: { count: 27, until: '2099-07-13' } },
+      });
+    });
+
+    it('should not create any trip when the person leaves the screen before publishing the schedule (CA9)', async () => {
+      const fixture = await recurringReadyToPublish();
+
+      fixture.destroy();
+
+      httpMock.expectNone((request) => request.method === 'POST');
     });
 
     it('should not publish when the schedule is invalid, with the same condition that disables "Publicar" (CA6)', async () => {
@@ -1509,6 +1535,7 @@ describe('TripFormPage', () => {
     });
 
     it('should disable "Publicar" while sending and ignore repeated clicks (CA7)', async () => {
+      stubNavigation();
       const sending = new Subject<PublishedSchedule>();
       const publishSchedule = spyPublishSchedule().mockReturnValue(sending);
       const fixture = await recurringReadyToPublish();
@@ -1541,11 +1568,11 @@ describe('TripFormPage', () => {
       expect(page.scheduleForm.controls.weekdays.value).toEqual([1]);
       expect(compiled.textContent).toContain(ROUTE_SHOWN);
       expect(publishButton(compiled)?.disabled).toBe(false);
-      expect(page.scheduleSummary()).toBeNull();
       expect(navigate).not.toHaveBeenCalled();
     });
 
     it('should try again with the schedule id kept by the server after a failure (CA8)', async () => {
+      stubNavigation();
       const publishSchedule = spyPublishSchedule()
         .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
         .mockReturnValueOnce(of(PUBLISHED));
@@ -1560,6 +1587,7 @@ describe('TripFormPage', () => {
     });
 
     it('should forget the schedule id once the undo deleted the schedule (CA8)', async () => {
+      stubNavigation();
       const publishSchedule = spyPublishSchedule()
         .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
         .mockReturnValueOnce(throwError(() => failed(null)))

@@ -788,6 +788,37 @@ describe('TripService', () => {
         expect.objectContaining({ code: 'SCHEDULE_PUBLISH_FAILED' }),
       );
     });
+
+    it('should let a visitor find a published occurrence with the search of US07, on its date and time (CA4)', () => {
+      const occurrences = occurrencesOf(INPUT);
+      publish(INPUT);
+      answerSchedule('schedule-server-1');
+      const saved: unknown[] = [];
+      for (let index = 0; index < occurrences.length; index++) {
+        const req = httpMock.expectOne({ method: 'POST', url: TRIPS_URL });
+        const record = { ...req.request.body, id: `trip-server-${index}` };
+        saved.push(record);
+        req.flush(record);
+      }
+      // Uma ocorrência do meio: a quarta-feira 21/01/2099 às 18:00.
+      const occurrence = occurrences[1];
+      expect(occurrence.departureAt).toBe(localIso(2099, 0, 21, 18, 0));
+
+      // Visitante: a busca não pede sessão nem envia credenciais (RN28).
+      let found: TripSearchResult[] = [];
+      service
+        .search({ placeId: 'place-centro', direction: 'to-campus', date: occurrence.date })
+        .subscribe((results) => (found = results));
+      httpMock.expectOne(`http://localhost:3000/places/place-centro`).flush(CENTRO);
+      const searchReq = httpMock.expectOne(`${TRIPS_URL}?direction=to-campus`);
+      expect(searchReq.request.headers.has('Authorization')).toBe(false);
+      expect(searchReq.request.withCredentials).toBe(false);
+      searchReq.flush(saved);
+
+      expect(found.map((trip) => trip.id)).toEqual(['trip-server-1']);
+      expect(found[0].departureAt).toBe(occurrence.departureAt);
+      expect(found[0].availableSeats).toBe(3);
+    });
   });
 
   it('should format a date as the local calendar day (YYYY-MM-DD)', () => {

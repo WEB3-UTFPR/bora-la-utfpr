@@ -51,10 +51,12 @@ import {
   TripService,
 } from '../../../core/trips/trip.service';
 import { isRouteServiceError, RouteService } from '../../../core/trips/route.service';
+import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { lastOccurrenceDate, Weekday } from '../../../core/trips/recurrence';
 import { VehicleService } from '../../../core/vehicles/vehicle.service';
 import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
 import { DIRECTION_OPTIONS } from '../trip-search-form/trip-search-form';
+import { ScheduleSummary } from '../trips-page';
 
 export const NO_VEHICLE_MESSAGE = 'Cadastre um veículo antes de oferecer uma carona.';
 
@@ -282,6 +284,7 @@ export class TripFormPage {
   private readonly routeService = inject(RouteService);
   private readonly errorHandler = inject(ErrorHandler);
   private readonly router = inject(Router);
+  private readonly tripSearchStore = inject(TripSearchStore);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly vehicles = this.vehicleService.vehicles;
@@ -470,12 +473,6 @@ export class TripFormPage {
    * o reaproveita e não duplica as viagens (CA8). Vale enquanto a pessoa não sai da tela.
    */
   private scheduleId: string | null = null;
-
-  /**
-   * Resumo da programação publicada (quantidade de viagens e data da última, YYYY-MM-DD), para a
-   * mensagem "Programação publicada: <N> viagens até <DD/MM/AAAA>." que a busca mostra (Tarefa 5).
-   */
-  readonly scheduleSummary = signal<{ count: number; until: string } | null>(null);
 
   /**
    * Os dois formulários contam: na viagem avulsa, os controles da programação estão
@@ -686,13 +683,27 @@ export class TripFormPage {
   }
 
   /**
-   * Programação publicada: "Publicar" fica bloqueado e o resumo fica pronto. A ida para a busca,
-   * com a mensagem de sucesso, é a próxima tarefa do plano (CA4).
+   * Programação publicada: "Publicar" fica bloqueado e a busca da US07 abre já preenchida com o
+   * ponto, o sentido e a data da primeira ocorrência (CA4). O resumo vai no `state` da navegação:
+   * a busca mostra "Programação publicada: ..." só para quem chega por aqui.
    */
   private onSchedulePublished(schedule: PublishedSchedule): void {
     this.scheduleId = schedule.scheduleId;
     this.publishStatus.set('published');
-    this.scheduleSummary.set({ count: schedule.tripCount, until: schedule.endDate });
+    const { placeId, direction } = this.tripForm.getRawValue();
+    // O nome vai junto, como na busca, para o detalhe dizer para qual busca o link volta.
+    const placeName = this.places().find((place) => place.id === placeId)?.name;
+    this.tripSearchStore.lastSearch.set({
+      placeId,
+      direction,
+      date: schedule.firstDate,
+      ...(placeName ? { placeName } : {}),
+    });
+    const scheduleSummary: ScheduleSummary = {
+      count: schedule.tripCount,
+      until: schedule.endDate,
+    };
+    void this.router.navigateByUrl('/trips', { state: { scheduleSummary } });
   }
 
   /**

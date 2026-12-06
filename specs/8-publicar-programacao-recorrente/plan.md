@@ -37,7 +37,7 @@
   - Teste primeiro: `trip.service.spec.ts` prova os `POST` da programação e de cada ocorrência (cada uma com as próprias vagas e `recurringScheduleId`); que uma falha no meio apaga o que foi criado e devolve `SCHEDULE_PUBLISH_FAILED`; que uma nova tentativa não recria o que já existe; `trip-form-page.spec.ts` prova a mensagem de falha com os campos mantidos, o botão desabilitado enquanto envia e a nova tentativa com o mesmo id.
   - Arquivos previstos: `core/trips/trip.model.ts`, `trip.service.ts`, `trip.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`, `db.json`.
 
-- [ ] **Tarefa 5 — Mostrar a programação publicada na busca**
+- [x] **Tarefa 5 — Mostrar a programação publicada na busca**
   - Cobre: CA4, CA9.
   - Teste primeiro: `trip-form-page.spec.ts` prova a ida para `/trips` com a busca da primeira ocorrência e o resumo no `state`, e que sair da tela antes de publicar não faz nenhum `POST`; `trips-page.spec.ts` prova a mensagem "Programação publicada: N viagens até DD/MM/AAAA." só quando chega por publicação; `trip.service.spec.ts` prova que uma ocorrência publicada aparece na busca da US07 para visitante.
   - Arquivos previstos: `trip-form-page.ts`, `.spec.ts`, `features/trips/trips-page.ts`, `.html`, `.spec.ts`, `trip.service.spec.ts`.

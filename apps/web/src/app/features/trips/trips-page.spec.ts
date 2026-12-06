@@ -10,6 +10,7 @@ import { throwError } from 'rxjs';
 import { Place } from '../../core/trips/trip.model';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
 import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../core/trips/trip-search.store';
+import { RouterTestingHarness } from '@angular/router/testing';
 
 const EMPTY_SEARCH_MESSAGE =
   'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
@@ -44,7 +45,10 @@ describe('TripsPage', () => {
     await TestBed.configureTestingModule({
       imports: [TripsPage],
       providers: [
-        provideRouter([{ path: 'trips/:tripId', component: TripDetailStub }]),
+        provideRouter([
+          { path: 'trips', component: TripsPage },
+          { path: 'trips/:tripId', component: TripDetailStub },
+        ]),
         provideHttpClient(),
         provideHttpClientTesting(),
       ],
@@ -509,6 +513,64 @@ describe('TripsPage', () => {
       const items = (fixture.nativeElement as HTMLElement).querySelectorAll('.trip-result');
       expect(items.length).toBe(1);
       expect(items[0].textContent).toContain('Centro, Guarapuava');
+    });
+  });
+  describe('schedule published (US06 CA4)', () => {
+    const SCHEDULE_PUBLISHED_MESSAGE = 'Programação publicada: 27 viagens até 13/07/2099.';
+
+    /** A busca que a tela da programação deixa lembrada: a primeira ocorrência. */
+    const FIRST_OCCURRENCE = {
+      placeId: 'place-centro',
+      direction: 'to-campus' as const,
+      date: '2099-01-19',
+      placeName: 'Centro',
+    };
+
+    /** Abre `/trips` pela navegação, com ou sem o `state` deixado pela publicação. */
+    async function openSearch(state?: Record<string, unknown>): Promise<HTMLElement> {
+      TestBed.inject(TripSearchStore).lastSearch.set(FIRST_OCCURRENCE);
+      const harness = await RouterTestingHarness.create();
+      await TestBed.inject(Router).navigateByUrl('/trips', state ? { state } : {});
+      harness.detectChanges();
+      httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(PLACES[0]);
+      httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+        {
+          id: 'trip-first',
+          driverId: 'user-demo-1',
+          vehicleId: 'vehicle-1',
+          direction: 'to-campus',
+          origin: 'Centro, Guarapuava',
+          destination: 'UTFPR Campus Guarapuava',
+          route: [[-25.3935, -51.4562]],
+          departureAt: localIso(2099, 0, 19, 7, 30),
+          offeredSeats: 3,
+          status: 'scheduled',
+          recurringScheduleId: 'schedule-server-1',
+        },
+      ]);
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      return harness.routeNativeElement as HTMLElement;
+    }
+
+    it('should show "Programação publicada: N viagens até DD/MM/AAAA." with the first occurrence when arriving from publishing', async () => {
+      const root = await openSearch({ scheduleSummary: { count: 27, until: '2099-07-13' } });
+
+      const status = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
+        element.textContent?.includes(SCHEDULE_PUBLISHED_MESSAGE),
+      );
+      expect(status).toBeTruthy();
+      const items = root.querySelectorAll('.trip-result');
+      expect(items.length).toBe(1);
+      expect(items[0].textContent).toContain('Saída às 07:30');
+    });
+
+    it('should not show the schedule message when the search is opened any other way', async () => {
+      const root = await openSearch();
+
+      expect(root.textContent).not.toContain('Programação publicada');
+      expect(root.querySelectorAll('.trip-result').length).toBe(1);
     });
   });
 });
