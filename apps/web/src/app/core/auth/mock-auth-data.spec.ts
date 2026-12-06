@@ -1,0 +1,640 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  AUTH_API_URL,
+  AUTH_CLOCK,
+  AUTH_TOKEN_GENERATOR,
+  MockAuthData,
+  RegisterAccountResult,
+} from './mock-auth-data';
+import {
+  AuthError,
+  ConfirmationLink,
+  ConfirmationResult,
+  ConfirmationStatus,
+  MockAuthAccount,
+  User,
+} from './auth.model';
+
+describe('MockAuthData', () => {
+  let service: MockAuthData;
+  let httpMock: HttpTestingController;
+  const baseUrl = 'http://localhost:3000';
+  const fixedNow = new Date('2026-11-27T12:00:00.000Z');
+  const fixedToken = 'token-fixo-123';
+  let currentNow: Date;
+  let generatedToken: string;
+
+  beforeEach(() => {
+    currentNow = fixedNow;
+    generatedToken = fixedToken;
+
+    TestBed.configureTestingModule({
+      providers: [
+        MockAuthData,
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AUTH_API_URL, useValue: baseUrl },
+        { provide: AUTH_CLOCK, useValue: () => currentNow },
+        { provide: AUTH_TOKEN_GENERATOR, useValue: () => generatedToken },
+      ],
+    });
+
+    service = TestBed.inject(MockAuthData);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  describe('createAccount', () => {
+    it('should POST mockAuthAccounts with normalized email and null emailConfirmedAt', () => {
+      let createdAccount: MockAuthAccount | undefined;
+
+      service.createAccount({ email: '  Test.User@Exemplo.com  ' }).subscribe((account) => {
+        createdAccount = account;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body.email).toBe('test.user@exemplo.com');
+      expect(req.request.body.emailConfirmedAt).toBeNull();
+      expect(req.request.body.confirmationLinks).toEqual([]);
+      expect(req.request.body.lastMessage).toBeNull();
+      expect(req.request.body.password).toBeUndefined();
+
+      req.flush(req.request.body);
+      expect(createdAccount?.email).toBe('test.user@exemplo.com');
+    });
+  });
+
+  describe('createUser', () => {
+    it('should POST users with zeroed counters and linked authUserId as passenger profile', () => {
+      let createdUser: User | undefined;
+
+      service
+        .createUser({
+          firstName: '  João  ',
+          lastName: '  Silva  ',
+          authUserId: 'auth-123',
+        })
+        .subscribe((user) => {
+          createdUser = user;
+        });
+
+      const req = httpMock.expectOne(`${baseUrl}/users`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body.firstName).toBe('João');
+      expect(req.request.body.lastName).toBe('Silva');
+      expect(req.request.body.authUserId).toBe('auth-123');
+      expect(req.request.body.recoveryStreak).toBe(0);
+      expect(req.request.body.infractionCount).toBe(0);
+      expect(req.request.body.blockCount).toBe(0);
+      expect(req.request.body.password).toBeUndefined();
+
+      req.flush(req.request.body);
+      expect(createdUser?.firstName).toBe('João');
+      expect(createdUser?.recoveryStreak).toBe(0);
+    });
+  });
+
+  describe('sendConfirmationMessage', () => {
+    it('should PATCH mockAuthAccounts with active 24h confirmation link and lastMessage', () => {
+      const account: MockAuthAccount = {
+        id: 'acc-1',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-1',
+      };
+
+      let updatedAccount: MockAuthAccount | undefined;
+      service.sendConfirmationMessage(account).subscribe((acc) => {
+        updatedAccount = acc;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-1`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body.confirmationLinks).toEqual([
+        {
+          token: fixedToken,
+          issuedAt: '2026-11-27T12:00:00.000Z',
+          expiresAt: '2026-11-28T12:00:00.000Z',
+          status: 'active',
+        },
+      ]);
+      expect(req.request.body.lastMessage).toEqual({
+        recipient: 'ana@exemplo.com',
+        link: `/auth/confirm-email?token=${fixedToken}`,
+        sentAt: '2026-11-27T12:00:00.000Z',
+      });
+
+      const responseAccount: MockAuthAccount = {
+        ...account,
+        ...req.request.body,
+      };
+      req.flush(responseAccount);
+
+      expect(updatedAccount).toEqual(responseAccount);
+    });
+  });
+
+  describe('confirmEmail', () => {
+    const usedLink: ConfirmationLink = {
+      token: 'tok-used',
+      issuedAt: '2026-11-27T10:00:00.000Z',
+      expiresAt: '2026-11-28T10:00:00.000Z',
+      status: 'used',
+    };
+
+    const activeAccount = (
+      linkOverrides: Partial<ConfirmationLink> = {},
+      accountOverrides: Partial<MockAuthAccount> = {},
+    ): MockAuthAccount => ({
+      id: 'acc-confirm',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [
+        {
+          token: 'tok-active',
+          issuedAt: '2026-11-27T11:00:00.000Z',
+          expiresAt: '2026-11-28T11:00:00.000Z',
+          status: 'active',
+          ...linkOverrides,
+        },
+      ],
+      lastMessage: null,
+      registrationId: 'reg-confirm',
+      ...accountOverrides,
+    });
+
+    interface ConfirmationCase {
+      label: string;
+      token: string;
+      account: MockAuthAccount;
+      expectedStatus: ConfirmationStatus;
+    }
+
+    const confirmationCases: ConfirmationCase[] = [
+      {
+        label: 'an active link issued less than 24 hours ago',
+        token: 'tok-active',
+        account: activeAccount(),
+        expectedStatus: 'confirmed',
+      },
+      {
+        label: 'an unknown token',
+        token: 'tok-unknown',
+        account: activeAccount(),
+        expectedStatus: 'invalid',
+      },
+      {
+        label: 'a link issued exactly 24 hours ago',
+        token: 'tok-active',
+        account: activeAccount({
+          issuedAt: '2026-11-26T12:00:00.000Z',
+          expiresAt: '2026-11-27T12:00:00.000Z',
+        }),
+        expectedStatus: 'invalid',
+      },
+      {
+        label: 'a link older than 24 hours',
+        token: 'tok-active',
+        account: activeAccount({
+          issuedAt: '2026-11-26T11:00:00.000Z',
+          expiresAt: '2026-11-27T11:00:00.000Z',
+        }),
+        expectedStatus: 'invalid',
+      },
+      {
+        label: 'a link superseded by a resend',
+        token: 'tok-active',
+        account: activeAccount({ status: 'superseded' }),
+        expectedStatus: 'invalid',
+      },
+    ];
+
+    it.each(confirmationCases)('should interpret $label', ({ token, account, expectedStatus }) => {
+      let result: ConfirmationResult | undefined;
+
+      service.confirmEmail(token).subscribe((res) => {
+        result = res;
+      });
+
+      const getRequest = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(getRequest.request.method).toBe('GET');
+      getRequest.flush([account]);
+
+      if (expectedStatus === 'confirmed') {
+        const patchRequest = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-confirm`);
+        expect(patchRequest.request.method).toBe('PATCH');
+        // Corpo inteiro: confirma apenas o e-mail e consome o link, sem papel de motorista.
+        expect(patchRequest.request.body).toEqual({
+          emailConfirmedAt: fixedNow.toISOString(),
+          confirmationLinks: [{ ...account.confirmationLinks[0], status: 'used' }],
+        });
+
+        patchRequest.flush({ ...account, ...patchRequest.request.body });
+
+        expect(result?.status).toBe('confirmed');
+        expect(result?.account?.emailConfirmedAt).toBe(fixedNow.toISOString());
+        return;
+      }
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-confirm`);
+      expect(result).toEqual({ status: expectedStatus, account: null });
+    });
+
+    it('should report an already-confirmed email for a used link without writing', () => {
+      const account: MockAuthAccount = activeAccount(usedLink, {
+        emailConfirmedAt: '2026-11-27T10:00:00.000Z',
+      });
+      let result: ConfirmationResult | undefined;
+
+      service.confirmEmail('tok-used').subscribe((res) => {
+        result = res;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-confirm`);
+
+      expect(result?.status).toBe('already-confirmed');
+      expect(result?.account).toEqual(account);
+    });
+
+    it('should not rewrite a confirmed account when another active link is opened', () => {
+      const secondActiveLink: ConfirmationLink = {
+        token: 'tok-active-2',
+        issuedAt: '2026-11-27T11:30:00.000Z',
+        expiresAt: '2026-11-28T11:30:00.000Z',
+        status: 'active',
+      };
+      const account = activeAccount(
+        {},
+        {
+          emailConfirmedAt: '2026-11-27T10:00:00.000Z',
+          confirmationLinks: [usedLink, secondActiveLink],
+        },
+      );
+      let result: ConfirmationResult | undefined;
+
+      service.confirmEmail('tok-active-2').subscribe((res) => {
+        result = res;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-confirm`);
+
+      expect(result).toEqual({ status: 'already-confirmed', account });
+    });
+  });
+
+  describe('resendConfirmationMessage (CA5 & CA9 — reenvio concluído)', () => {
+    const previousActiveLink: ConfirmationLink = {
+      token: 'tok-old',
+      issuedAt: '2026-11-27T12:00:00.000Z',
+      expiresAt: '2026-11-28T12:00:00.000Z',
+      status: 'active',
+    };
+
+    const usedLink: ConfirmationLink = {
+      token: 'tok-used',
+      issuedAt: '2026-11-26T12:00:00.000Z',
+      expiresAt: '2026-11-27T12:00:00.000Z',
+      status: 'used',
+    };
+
+    const pendingAccount = (): MockAuthAccount => ({
+      id: 'acc-resend',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [previousActiveLink, usedLink],
+      lastMessage: {
+        recipient: 'ana@exemplo.com',
+        link: '/auth/confirm-email?token=tok-old',
+        sentAt: '2026-11-27T12:00:00.000Z',
+      },
+      registrationId: 'reg-resend',
+    });
+
+    it('should supersede the previous active link and publish a new 24h link in a single PATCH', () => {
+      const account = pendingAccount();
+      currentNow = new Date('2026-11-28T13:00:00.000Z');
+      generatedToken = 'tok-new';
+
+      let updatedAccount: MockAuthAccount | undefined;
+      service.resendConfirmationMessage(account).subscribe((saved) => {
+        updatedAccount = saved;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-resend`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body).toEqual({
+        confirmationLinks: [
+          { ...previousActiveLink, status: 'superseded' },
+          usedLink,
+          {
+            token: 'tok-new',
+            issuedAt: '2026-11-28T13:00:00.000Z',
+            expiresAt: '2026-11-29T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+        lastMessage: {
+          recipient: 'ana@exemplo.com',
+          link: '/auth/confirm-email?token=tok-new',
+          sentAt: '2026-11-28T13:00:00.000Z',
+        },
+      });
+
+      req.flush({ ...account, ...req.request.body });
+      expect(updatedAccount?.lastMessage?.link).toBe('/auth/confirm-email?token=tok-new');
+      expect(updatedAccount?.emailConfirmedAt).toBeNull();
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+    });
+  });
+
+  describe('resendConfirmationByToken (CA5 — recuperação a partir do link)', () => {
+    const account: MockAuthAccount = {
+      id: 'acc-token',
+      email: 'bia@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [
+        {
+          token: 'tok-expired',
+          issuedAt: '2026-11-26T12:00:00.000Z',
+          expiresAt: '2026-11-27T12:00:00.000Z',
+          status: 'active',
+        },
+      ],
+      lastMessage: {
+        recipient: 'bia@exemplo.com',
+        link: '/auth/confirm-email?token=tok-expired',
+        sentAt: '2026-11-26T12:00:00.000Z',
+      },
+      registrationId: 'reg-token',
+    };
+
+    it('should locate the account by token and publish a new link', () => {
+      generatedToken = 'tok-new';
+
+      let savedAccount: MockAuthAccount | null | undefined;
+      service.resendConfirmationByToken('tok-expired').subscribe((saved) => {
+        savedAccount = saved;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-token`);
+      expect(req.request.method).toBe('PATCH');
+      req.flush({ ...account, ...req.request.body });
+
+      expect(savedAccount?.lastMessage?.link).toBe('/auth/confirm-email?token=tok-new');
+      expect(savedAccount?.confirmationLinks.map((link) => link.status)).toEqual([
+        'superseded',
+        'active',
+      ]);
+    });
+
+    it('should return null for an unknown token without writing', () => {
+      let savedAccount: MockAuthAccount | null | undefined;
+      service.resendConfirmationByToken('tok-unknown').subscribe((saved) => {
+        savedAccount = saved;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([account]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-token`);
+
+      expect(savedAccount).toBeNull();
+    });
+
+    it('should not resend a link for an already-confirmed account', () => {
+      const confirmedAccount: MockAuthAccount = {
+        ...account,
+        emailConfirmedAt: '2026-11-27T10:00:00.000Z',
+      };
+
+      let savedAccount: MockAuthAccount | null | undefined;
+      service.resendConfirmationByToken('tok-expired').subscribe((saved) => {
+        savedAccount = saved;
+      });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([confirmedAccount]);
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts/acc-token`);
+
+      expect(savedAccount).toEqual(confirmedAccount);
+    });
+  });
+
+  describe('registerOrReconcileAccount (CA7 — prevenção de duplicação e reconciliação parcial)', () => {
+    const existingAccount: MockAuthAccount = {
+      id: 'acc-existing',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-existing',
+    };
+
+    const existingUser: User = {
+      id: 'usr-existing',
+      firstName: 'Ana',
+      lastName: 'Silva',
+      authUserId: 'acc-existing',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+
+    it('should create account and user when email does not exist yet', () => {
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: '  Ana.Nova@Exemplo.com  ',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      const getAccountsReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(getAccountsReq.request.method).toBe('GET');
+      getAccountsReq.flush([existingAccount]);
+
+      const postAccountReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(postAccountReq.request.method).toBe('POST');
+      expect(postAccountReq.request.body.email).toBe('ana.nova@exemplo.com');
+      const createdAccount: MockAuthAccount = postAccountReq.request.body;
+      postAccountReq.flush(createdAccount);
+
+      const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(postUserReq.request.method).toBe('POST');
+      expect(postUserReq.request.body.authUserId).toBe(createdAccount.id);
+      const createdUser: User = postUserReq.request.body;
+      postUserReq.flush(createdUser);
+
+      expect(result).toEqual({
+        status: 'created',
+        authAccount: createdAccount,
+        user: createdUser,
+      });
+    });
+
+    it('should detect duplicate email with case/whitespace variations without creating a second account or user', () => {
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: '  ANA@EXEMPLO.COM  ',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([existingAccount]);
+
+      const getUsersReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(getUsersReq.request.method).toBe('GET');
+      getUsersReq.flush([existingUser]);
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+      httpMock.expectNone(`${baseUrl}/users`);
+
+      expect(result).toEqual({
+        status: 'existing-pending',
+        authAccount: existingAccount,
+        user: existingUser,
+      });
+    });
+
+    it('should return existing-confirmed when existing account already has emailConfirmedAt', () => {
+      const confirmedAccount: MockAuthAccount = {
+        ...existingAccount,
+        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+      };
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([confirmedAccount]);
+      httpMock.expectOne(`${baseUrl}/users`).flush([existingUser]);
+
+      expect(result).toEqual({
+        status: 'existing-confirmed',
+        authAccount: confirmedAccount,
+        user: existingUser,
+      });
+    });
+
+    it('should report an unknown outcome when a write loses its response after the account was persisted', () => {
+      let caughtError: AuthError | undefined;
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+          registrationId: 'reg-attempt',
+        })
+        .subscribe({
+          error: (error: AuthError) => {
+            caughtError = error;
+          },
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
+
+      const postAccountReq = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      const persistedAccount: MockAuthAccount = {
+        ...existingAccount,
+        id: 'acc-partial',
+        registrationId: 'reg-attempt',
+      };
+      postAccountReq.flush(persistedAccount);
+
+      httpMock
+        .expectOne(`${baseUrl}/users`)
+        .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+      expect(caughtError?.code).toBe('UNKNOWN_OUTCOME');
+      expect(caughtError?.message).toContain('Não foi possível confirmar');
+      expect(caughtError?.message).not.toContain('falhou');
+    });
+
+    it('should reconcile a partial account after an unknown outcome without creating a second account', () => {
+      let result: RegisterAccountResult | undefined;
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+          registrationId: 'reg-attempt',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([existingAccount]);
+
+      const getUsersReq = httpMock.expectOne(`${baseUrl}/users`);
+      getUsersReq.flush([]);
+
+      const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(postUserReq.request.method).toBe('POST');
+      expect(postUserReq.request.body.authUserId).toBe(existingAccount.id);
+      const createdUser: User = postUserReq.request.body;
+      postUserReq.flush(createdUser);
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+
+      expect(result).toEqual({
+        status: 'existing-pending',
+        authAccount: existingAccount,
+        user: createdUser,
+      });
+    });
+
+    it('should reconcile a partially persisted account without profile by creating only the missing user', () => {
+      let result: RegisterAccountResult | undefined;
+
+      service
+        .registerOrReconcileAccount({
+          firstName: 'Ana',
+          lastName: 'Silva',
+          email: 'ana@exemplo.com',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([existingAccount]);
+      httpMock.expectOne(`${baseUrl}/users`).flush([]);
+
+      const postUserReq = httpMock.expectOne(`${baseUrl}/users`);
+      expect(postUserReq.request.method).toBe('POST');
+      expect(postUserReq.request.body.authUserId).toBe(existingAccount.id);
+      const createdUser: User = postUserReq.request.body;
+      postUserReq.flush(createdUser);
+
+      expect(result).toEqual({
+        status: 'existing-pending',
+        authAccount: existingAccount,
+        user: createdUser,
+      });
+    });
+  });
+});

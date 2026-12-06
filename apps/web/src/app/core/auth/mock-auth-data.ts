@@ -1,0 +1,283 @@
+import { inject, Injectable, InjectionToken } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { catchError, map, Observable, of, switchMap, throwError } from 'rxjs';
+import {
+  AuthError,
+  ConfirmationLink,
+  ConfirmationResult,
+  MockAuthAccount,
+  MockAuthMessage,
+  User,
+} from './auth.model';
+
+// TODO #22: Mock de dados para autenticação e confirmação no MVP via json-server.
+// Na E3 será substituído pela integração com o BaaS Supabase.
+
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
+export const AUTH_API_URL = new InjectionToken<string>('AUTH_API_URL', {
+  providedIn: 'root',
+  factory: () => 'http://localhost:3000',
+});
+
+export const AUTH_CLOCK = new InjectionToken<() => Date>('AUTH_CLOCK', {
+  providedIn: 'root',
+  factory: () => () => new Date(),
+});
+
+export const AUTH_TOKEN_GENERATOR = new InjectionToken<() => string>('AUTH_TOKEN_GENERATOR', {
+  providedIn: 'root',
+  factory: () => () => crypto.randomUUID(),
+});
+
+export type RegisterAccountStatus = 'created' | 'existing-pending' | 'existing-confirmed';
+
+export interface RegisterAccountResult {
+  status: RegisterAccountStatus;
+  authAccount: MockAuthAccount;
+  user: User;
+}
+
+export function createUnknownOutcomeError(): AuthError {
+  return {
+    code: 'UNKNOWN_OUTCOME',
+    message:
+      'Não foi possível confirmar se o cadastro foi concluído. Verifique sua conexão e tente novamente. Se a conta já existir, siga a orientação de acesso ou reenvio.',
+  };
+}
+
+@Injectable({
+  providedIn: 'root',
+})
+export class MockAuthData {
+  private readonly http = inject(HttpClient);
+  private readonly apiUrl = inject(AUTH_API_URL);
+  private readonly clock = inject(AUTH_CLOCK);
+  private readonly generateToken = inject(AUTH_TOKEN_GENERATOR);
+
+  createAccount(data: { email: string; registrationId?: string }): Observable<MockAuthAccount> {
+    const normalizedEmail = data.email.trim().toLowerCase();
+    const id = crypto.randomUUID();
+    const registrationId = data.registrationId ?? crypto.randomUUID();
+
+    const account: MockAuthAccount = {
+      id,
+      email: normalizedEmail,
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId,
+    };
+
+    return this.http.post<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts`, account);
+  }
+
+  createUser(data: { firstName: string; lastName: string; authUserId: string }): Observable<User> {
+    const id = crypto.randomUUID();
+    const user: User = {
+      id,
+      firstName: data.firstName.trim(),
+      lastName: data.lastName.trim(),
+      authUserId: data.authUserId,
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+
+    return this.http.post<User>(`${this.apiUrl}/users`, user);
+  }
+
+  registerOrReconcileAccount(data: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    registrationId?: string;
+  }): Observable<RegisterAccountResult> {
+    const normalizedEmail = data.email.trim().toLowerCase();
+
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      switchMap((accounts) => {
+        const existingAccount = accounts.find(
+          (account) =>
+            account.email.trim().toLowerCase() === normalizedEmail ||
+            (!!data.registrationId && account.registrationId === data.registrationId),
+        );
+
+        if (!existingAccount) {
+          return this.createAccount({
+            email: normalizedEmail,
+            registrationId: data.registrationId,
+          }).pipe(
+            switchMap((authAccount) =>
+              this.createUser({
+                firstName: data.firstName,
+                lastName: data.lastName,
+                authUserId: authAccount.id,
+              }).pipe(
+                map((user) => ({
+                  status: 'created' as const,
+                  authAccount,
+                  user,
+                })),
+              ),
+            ),
+            // Uma gravação já iniciada sem resposta impede afirmar se a conta
+            // ou o perfil foram persistidos (CA12).
+            catchError(() => throwError(() => createUnknownOutcomeError())),
+          );
+        }
+
+        const existingStatus: RegisterAccountStatus = existingAccount.emailConfirmedAt
+          ? 'existing-confirmed'
+          : 'existing-pending';
+
+        return this.reconcileUserForAccount(existingAccount, existingStatus, data).pipe(
+          catchError(() => throwError(() => createUnknownOutcomeError())),
+        );
+      }),
+    );
+  }
+
+  private reconcileUserForAccount(
+    account: MockAuthAccount,
+    status: RegisterAccountStatus,
+    data: { firstName: string; lastName: string },
+  ): Observable<RegisterAccountResult> {
+    return this.http.get<User[]>(`${this.apiUrl}/users`).pipe(
+      switchMap((users) => {
+        const existingUser = users.find((user) => user.authUserId === account.id);
+        if (existingUser) {
+          return of<RegisterAccountResult>({
+            status,
+            authAccount: account,
+            user: existingUser,
+          });
+        }
+
+        return this.createUser({
+          firstName: data.firstName,
+          lastName: data.lastName,
+          authUserId: account.id,
+        }).pipe(
+          map((user) => ({
+            status,
+            authAccount: account,
+            user,
+          })),
+        );
+      }),
+    );
+  }
+
+  sendConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {
+    return this.publishConfirmationMessage(account);
+  }
+
+  resendConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {
+    return this.publishConfirmationMessage(account);
+  }
+
+  resendConfirmationByToken(token: string): Observable<MockAuthAccount | null> {
+    // TODO #22: o json-server não filtra arrays aninhados; a migração para o
+    // Supabase deve localizar o link pelo token sem trazer todas as contas ao navegador.
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      switchMap((accounts) => {
+        const account = accounts.find((candidate) =>
+          candidate.confirmationLinks.some((link) => link.token === token),
+        );
+
+        if (!account) {
+          return of<MockAuthAccount | null>(null);
+        }
+
+        if (account.emailConfirmedAt) {
+          return of<MockAuthAccount | null>(account);
+        }
+
+        return this.resendConfirmationMessage(account);
+      }),
+    );
+  }
+
+  private publishConfirmationMessage(account: MockAuthAccount): Observable<MockAuthAccount> {
+    const now = this.clock();
+    const issuedAt = now.toISOString();
+    const expiresAt = new Date(now.getTime() + TWENTY_FOUR_HOURS_MS).toISOString();
+    const token = this.generateToken();
+
+    const newLink: ConfirmationLink = {
+      token,
+      issuedAt,
+      expiresAt,
+      status: 'active',
+    };
+
+    const confirmationLinks = account.confirmationLinks.map((link) =>
+      link.status === 'active' ? { ...link, status: 'superseded' as const } : link,
+    );
+
+    const lastMessage: MockAuthMessage = {
+      recipient: account.email,
+      link: `/auth/confirm-email?token=${token}`,
+      sentAt: issuedAt,
+    };
+
+    return this.http.patch<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${account.id}`, {
+      confirmationLinks: [...confirmationLinks, newLink],
+      lastMessage,
+    });
+  }
+
+  confirmEmail(token: string): Observable<ConfirmationResult> {
+    // TODO #22: o json-server não filtra arrays aninhados; a migração para o
+    // Supabase deve localizar o link pelo token sem trazer todas as contas ao navegador.
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      switchMap((accounts) => {
+        let match: { account: MockAuthAccount; link: ConfirmationLink } | null = null;
+
+        for (const account of accounts) {
+          const link = account.confirmationLinks.find((candidate) => candidate.token === token);
+          if (link) {
+            match = { account, link };
+            break;
+          }
+        }
+
+        if (!match) {
+          return of<ConfirmationResult>({ status: 'invalid', account: null });
+        }
+
+        const { account, link } = match;
+
+        if (link.status === 'used') {
+          return of<ConfirmationResult>({ status: 'already-confirmed', account });
+        }
+
+        if (link.status !== 'active') {
+          return of<ConfirmationResult>({ status: 'invalid', account: null });
+        }
+
+        if (account.emailConfirmedAt) {
+          return of<ConfirmationResult>({ status: 'already-confirmed', account });
+        }
+
+        const now = this.clock();
+        if (now.getTime() >= new Date(link.expiresAt).getTime()) {
+          return of<ConfirmationResult>({ status: 'invalid', account: null });
+        }
+
+        const emailConfirmedAt = now.toISOString();
+        const confirmationLinks = account.confirmationLinks.map((candidate) =>
+          candidate.token === token ? { ...candidate, status: 'used' as const } : candidate,
+        );
+
+        return this.http
+          .patch<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${account.id}`, {
+            emailConfirmedAt,
+            confirmationLinks,
+          })
+          .pipe(map((saved) => ({ status: 'confirmed' as const, account: saved })));
+      }),
+    );
+  }
+}

@@ -212,8 +212,9 @@ Organização confirmada pela equipe:
 - `shared/`: componentes reutilizáveis de apresentação e pipes, sem acesso direto
   ao servidor.
 - `features/`: uma pasta por domínio, com as páginas e os componentes da funcionalidade.
-- `layout/`: a casca comum da aplicação (`AppShell`, cabeçalho e navegação), usada
-  como rota pai das features (US07). Não acessa o servidor e não importa features.
+- `shared/layout/`: a casca comum da aplicação (`AppShell`, cabeçalho, navegação,
+  rodapé e gaveta no celular), usada como rota pai das features (US07 e US01). Não
+  acessa o servidor e não importa features.
 
 **Dependências:** cada feature pode importar `core/` e `shared/`, mas não outra
 feature diretamente. `core/` e `shared/` não importam features. A comunicação
@@ -415,7 +416,7 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | :------- | :--- | :--------- | :----------------- | :---------- |
 | US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | `db.json`: coleções `vehicles` e `trips` |
 | US04 (#5) | `/vehicles/new` | `VehiclesPage` com `VehicleForm` (`showForm` via rota) | idem | idem |
-| US07 (#9) | `/` → `/trips` | `AppShell` (`layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
+| US07 (#9) | `/` → `/trips` | `AppShell` (`shared/layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
 | US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
 | US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
 | US05 (#6) | `/trips/new` | `TripFormPage` (`features/trips/trip-form/`), link "Oferecer carona" no `AppShell` | `TripService.publishTrip` (`POST /trips`, `status: 'scheduled'`); `RouteService.calculateRoute` (rota de exemplo, `core/trips/`); `AddressService.lookupCep` (ViaCEP, `core/address/`); `VehicleService` | `db.json`: `vehicles`, `places` e `trips` (com `driverId`, `vehicleId`, `meetingAddress`) |

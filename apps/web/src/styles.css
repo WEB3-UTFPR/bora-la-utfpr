@@ -73,43 +73,112 @@ button:focus-visible {
   color: var(--color-text-muted);
 }
 
-main,
+/* App Shell and Layout Structure */
 .app-shell {
-  max-width: var(--layout-max-width);
-  margin-inline: auto;
-  padding: var(--space-xl) var(--layout-margin);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .app-header {
-  margin-bottom: var(--space-lg);
-  padding-bottom: var(--space-md);
+  background: var(--color-surface);
   border-bottom: 1px solid var(--color-disabled);
+  width: 100%;
 }
 
-.app-nav {
+.header-container {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  max-width: var(--layout-max-width);
+  margin-inline: auto;
+  padding: var(--space-md) var(--layout-margin);
+}
+
+.app-brand {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.app-nav .nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
   gap: var(--space-md);
 }
 
-.app-nav-link {
-  padding: var(--space-xs) var(--space-sm);
-  color: var(--color-text-muted);
-  font-family: var(--font-heading);
-  font-weight: 600;
+.app-nav .nav-link {
   text-decoration: none;
-  border-bottom: 3px solid transparent;
-}
-
-.app-nav-link:hover,
-.app-nav-link-active {
   color: var(--color-text);
-  border-bottom-color: var(--color-primary);
+  font-weight: 600;
+  font-size: var(--text-body);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: 4px;
 }
 
-.app-nav-link:focus-visible {
+.app-nav .nav-link:hover {
+  color: var(--color-primary-hover);
+}
+
+.app-nav .nav-link.active {
+  color: var(--color-primary);
+  font-weight: 700;
+  border-bottom: 2px solid var(--color-primary);
+}
+
+.app-main {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--layout-max-width);
+  margin-inline: auto;
+  padding: var(--space-lg) var(--layout-margin);
+  box-sizing: border-box;
+}
+
+.app-footer {
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-disabled);
+  margin-top: auto;
+  width: 100%;
+}
+
+.footer-container {
+  max-width: var(--layout-max-width);
+  margin-inline: auto;
+  padding: var(--space-md) var(--layout-margin);
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+/* Mobile Drawer — hamburger button and navigation visibility. */
+/* Mobile-first: hamburger visible, inline nav hidden. */
+.hamburger-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: var(--text-section);
+  color: var(--color-text);
+  padding: var(--space-xs);
+  line-height: 1;
+}
+
+.hamburger-btn:focus-visible {
   outline: 3px solid var(--color-text);
   outline-offset: 2px;
+}
+
+/* Inline nav (inside header) hidden on mobile */
+.header-nav {
+  display: none;
 }
 
 .trips-page {
@@ -520,6 +589,15 @@ main,
 @media (min-width: 768px) {
   :root {
     --layout-margin: 32px;
+  }
+
+  /* At md+: show inline nav, hide hamburger */
+  .header-nav {
+    display: flex;
+  }
+
+  .hamburger-btn {
+    display: none;
   }
 
   .vehicles-header {

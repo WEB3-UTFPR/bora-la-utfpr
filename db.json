@@ -1,4 +1,6 @@
 {
+  "users": [],
+  "mockAuthAccounts": [],
   "vehicles": [
     {
       "id": "vehicle-1",
