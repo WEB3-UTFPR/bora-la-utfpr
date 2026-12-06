@@ -18,7 +18,7 @@
   - Teste primeiro: `trip-form-page.spec.ts` prova que, sem veículos, aparece "Cadastre um veículo antes de oferecer uma carona." com link para `/vehicles/new` e sem formulário; com veículos, o seletor só mostra os da pessoa, e o campus aparece como destino na ida e origem na volta, sem campo editável; `app.spec.ts` prova o link "Oferecer carona" no cabeçalho.
   - Arquivos previstos: `trips.routes.ts`, `layout/app-shell.html`, `app.spec.ts`, `features/trips/trip-form/trip-form-page.ts`, `.html`, `.spec.ts`, `styles.css`.
 
-- [ ] **Tarefa 2 — Validar os campos, as vagas pelo veículo e a saída no futuro**
+- [x] **Tarefa 2 — Validar os campos, as vagas pelo veículo e a saída no futuro**
   - Cobre: CA3, CA5, CA10.
   - Teste primeiro: `trip-form-page.spec.ts` prova cada mensagem de campo obrigatório, vagas de 1 até a capacidade (trocar para veículo menor mostra o erro), saída no passado com "A saída precisa ser depois de agora.", botão "Publicar" desabilitado com erro, e que sair da tela não faz nenhum `POST`.
   - Arquivos previstos: `trip-form-page.ts`, `.html`, `.spec.ts`, `styles.css`.

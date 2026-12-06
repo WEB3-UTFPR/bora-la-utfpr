@@ -4,8 +4,18 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TripFormPage } from './trip-form-page';
 import { Vehicle } from '../../../core/vehicles/vehicle.model';
+import { Place } from '../../../core/trips/trip.model';
+import { toLocalDateKey } from '../../../core/trips/trip.service';
 
 const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
+const PLACES_URL = 'http://localhost:3000/places';
+const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
+
+const PLACES: Place[] = [
+  { id: 'place-utfpr', name: 'UTFPR Campus Guarapuava', lat: -25.3854, lng: -51.4935 },
+  { id: 'place-centro', name: 'Praça Cleve', lat: -25.3935, lng: -51.4562 },
+  { id: 'place-rodoviaria', name: 'Rodoviária', lat: -25.3984, lng: -51.4622 },
+];
 const NO_VEHICLE_MESSAGE = 'Cadastre um veículo antes de oferecer uma carona.';
 const CAMPUS_NAME = 'UTFPR Campus Guarapuava';
 
@@ -56,6 +66,11 @@ describe('TripFormPage', () => {
     httpMock.expectOne(VEHICLES_URL).flush(vehicles);
     fixture.detectChanges();
     await fixture.whenStable();
+    if (vehicles.length > 0) {
+      httpMock.expectOne(PLACES_URL).flush(PLACES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
     return fixture;
   }
 
@@ -147,5 +162,198 @@ describe('TripFormPage', () => {
 
     expect(compiled.textContent).toContain('Indo para a UTFPR');
     expect(compiled.textContent).toContain('Voltando da UTFPR');
+  });
+
+  describe('validation (CA3, CA5, CA10)', () => {
+    function dayFromToday(offset: number): string {
+      const day = new Date();
+      day.setDate(day.getDate() + offset);
+      return toLocalDateKey(day);
+    }
+
+    const VALID_VALUES = {
+      direction: 'to-campus' as const,
+      street: 'Rua XV de Novembro',
+      number: '100',
+      neighborhood: 'Centro',
+      city: 'Guarapuava',
+      placeId: 'place-centro',
+      date: dayFromToday(1),
+      time: '07:30',
+      vehicleId: 'vehicle-1',
+      offeredSeats: 3,
+    };
+
+    async function render(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    function fieldErrors(compiled: HTMLElement): string[] {
+      return Array.from(compiled.querySelectorAll('.trip-form-field-error')).map(
+        (element) => element.textContent?.trim() ?? '',
+      );
+    }
+
+    function publishButton(compiled: HTMLElement): HTMLButtonElement | null {
+      const buttons = Array.from(compiled.querySelectorAll<HTMLButtonElement>('form button'));
+      return buttons.find((button) => button.textContent?.trim() === 'Publicar') ?? null;
+    }
+
+    it('should show the message of each empty required field once touched (CA5)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      let compiled = await render(fixture);
+      expect(fieldErrors(compiled)).toEqual([]);
+
+      page.tripForm.markAllAsTouched();
+      compiled = await render(fixture);
+
+      expect(fieldErrors(compiled)).toEqual([
+        'Informe a rua.',
+        'Informe o número.',
+        'Informe o bairro.',
+        'Informe a cidade.',
+        'Informe o ponto no mapa.',
+        'Informe a data da viagem.',
+        'Informe o horário de saída.',
+        'Informe o veículo.',
+        'Informe as vagas.',
+      ]);
+    });
+
+    it('should treat a blank address text as empty (CA5)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      page.tripForm.patchValue({ ...VALID_VALUES, street: '   ' });
+      page.tripForm.controls.street.markAsTouched();
+      const compiled = await render(fixture);
+
+      expect(fieldErrors(compiled)).toEqual(['Informe a rua.']);
+      expect(page.tripForm.valid).toBe(false);
+    });
+
+    it('should show the message when the person leaves an empty field (CA5)', async () => {
+      const fixture = await setup(VEHICLES);
+      let compiled = await render(fixture);
+
+      const date = compiled.querySelector<HTMLInputElement>('#trip-form-date');
+      expect(date).toBeTruthy();
+      date?.dispatchEvent(new Event('blur'));
+      compiled = await render(fixture);
+
+      expect(fieldErrors(compiled)).toEqual(['Informe a data da viagem.']);
+    });
+
+    it('should offer the reference places without the campus (ponto no mapa)', async () => {
+      const fixture = await setup(VEHICLES);
+      const compiled = await render(fixture);
+
+      const select = compiled
+        .querySelector<HTMLElement>('#trip-form-place')
+        ?.closest<HTMLElement>('p-select');
+      expect(select).toBeTruthy();
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      select?.click();
+      await render(fixture);
+
+      const options = Array.from(document.querySelectorAll('[role="option"]')).map((option) =>
+        option.textContent?.trim(),
+      );
+      expect(options).toEqual(['Praça Cleve', 'Rodoviária']);
+      fixture.destroy();
+    });
+
+    it('should accept seats from 1 up to the capacity of the chosen vehicle (CA3)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      const seats = page.tripForm.controls.offeredSeats;
+
+      page.tripForm.patchValue(VALID_VALUES);
+      for (const valid of [1, 4]) {
+        seats.setValue(valid);
+        expect(seats.valid).toBe(true);
+      }
+
+      for (const invalid of [0, 5, 2.5, -1]) {
+        seats.setValue(invalid);
+        seats.markAsTouched();
+        const compiled = await render(fixture);
+        expect(seats.valid).toBe(false);
+        expect(fieldErrors(compiled)).toEqual([
+          'As vagas devem ser um número inteiro entre 1 e 4 para este veículo.',
+        ]);
+      }
+    });
+
+    it('should show the seats above the new limit as an error after switching to a smaller vehicle (CA3)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      page.tripForm.patchValue({ ...VALID_VALUES, vehicleId: 'vehicle-1', offeredSeats: 4 });
+      page.tripForm.controls.offeredSeats.markAsTouched();
+      let compiled = await render(fixture);
+      expect(fieldErrors(compiled)).toEqual([]);
+      expect(page.tripForm.valid).toBe(true);
+
+      page.tripForm.controls.vehicleId.setValue('vehicle-2');
+      compiled = await render(fixture);
+
+      expect(page.tripForm.controls.offeredSeats.valid).toBe(false);
+      expect(fieldErrors(compiled)).toEqual([
+        'As vagas devem ser um número inteiro entre 1 e 2 para este veículo.',
+      ]);
+    });
+
+    it('should reject a departure in the past (CA5)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      page.tripForm.patchValue({ ...VALID_VALUES, date: dayFromToday(-1), time: '23:00' });
+      page.tripForm.markAllAsTouched();
+      let compiled = await render(fixture);
+
+      expect(page.tripForm.valid).toBe(false);
+      expect(compiled.textContent).toContain(PAST_DEPARTURE_MESSAGE);
+
+      page.tripForm.controls.date.setValue(dayFromToday(1));
+      compiled = await render(fixture);
+
+      expect(page.tripForm.valid).toBe(true);
+      expect(compiled.textContent).not.toContain(PAST_DEPARTURE_MESSAGE);
+    });
+
+    it('should keep "Publicar" disabled while the form has an error (CA5)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      let compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      page.tripForm.patchValue({ ...VALID_VALUES, vehicleId: 'vehicle-2', offeredSeats: 3 });
+      compiled = await render(fixture);
+
+      expect(page.tripForm.valid).toBe(false);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should not create any trip when the person leaves the screen before publishing (CA10)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      page.tripForm.patchValue(VALID_VALUES);
+      await render(fixture);
+      fixture.destroy();
+
+      httpMock.expectNone((request) => request.method === 'POST');
+    });
   });
 });
