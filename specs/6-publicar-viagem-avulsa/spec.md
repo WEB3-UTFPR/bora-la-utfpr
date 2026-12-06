@@ -46,6 +46,11 @@ pela API pública ViaCEP.
 | Sem veículo | `"Cadastre um veículo antes de oferecer uma carona."` + link |
 | Rota não calculada | `"Não foi possível calcular a rota. Confira o ponto escolhido e tente novamente."` |
 | Publicação falhou | `"Não foi possível publicar a viagem. Verifique sua conexão e tente novamente."` |
+| Pontos de encontro não carregaram (defeito interno) | `"Algo deu errado ao carregar os pontos de encontro. Toque em \"Carregar pontos de novo\" ou recarregue a página."` + botão "Carregar pontos de novo" |
+| Consulta do CEP com defeito interno | `"Algo deu errado ao consultar o CEP. Preencha o endereço manualmente."` |
+| Cálculo da rota com defeito interno | `"Algo deu errado ao calcular a rota. Escolha o ponto de novo e toque em \"Calcular rota\"."` |
+| Publicação com defeito interno | `"Algo deu errado ao publicar a viagem. Confira os dados e toque em \"Publicar\" de novo."` |
+| Viagem publicada | `"Viagem publicada!"` (no detalhe `/trips/<id>`) |
 
 ## Critérios de aceite
 
