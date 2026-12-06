@@ -5,6 +5,11 @@ import { App } from './app';
 import { routes } from './app.routes';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { firstValueFrom } from 'rxjs';
+import { AuthService } from './core/auth/auth';
+import { MockAuthAccount, User } from './core/auth/auth.model';
+import { hashPassword } from './core/auth/password-hash';
+import { SESSION_KEY } from './core/auth/session-store';
 
 describe('App navigation and layout (AppShell)', () => {
   beforeEach(async () => {
@@ -145,12 +150,14 @@ describe('App', () => {
       'Caronas',
       'Oferecer carona',
       'Meus veículos',
+      'Entrar',
       'Criar conta',
     ]);
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/trips',
       '/trips/new',
       '/vehicles',
+      '/auth/sign-in',
       '/auth/sign-up',
     ]);
     expect(compiled.querySelector('h1')?.textContent).toContain('Encontrar caronas');
@@ -173,6 +180,7 @@ describe('App', () => {
       'Caronas',
       'Oferecer carona',
       'Meus veículos',
+      'Entrar',
       'Criar conta',
     ]);
     expect(compiled.querySelector('h1')?.textContent).toContain('Meus veículos');
@@ -225,5 +233,88 @@ describe('App', () => {
     expect(compiled.textContent).toContain(
       'Cadastre ao menos um veículo primeiro para poder oferecer viagens como motorista.',
     );
+  });
+
+  it('should end the session even with "Lembrar de mim", show "Você saiu da sua conta." and bring back "Entrar" and "Criar conta" when choosing "Sair" (US02 CA1 menu, CA4)', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const password = 'senhaSegura123';
+    const passwordSalt = 'sal-de-teste';
+    const account: MockAuthAccount = {
+      id: 'auth-demo-driver',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: '2099-01-01T10:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'registration-1',
+      passwordSalt,
+      passwordHash: await hashPassword(password, passwordSalt),
+    };
+    const user: User = {
+      id: 'user-demo-1',
+      firstName: 'Ana',
+      lastName: 'Souza',
+      authUserId: 'auth-demo-driver',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+
+    const auth = TestBed.inject(AuthService);
+    const signedIn = firstValueFrom(
+      auth.signIn({ email: account.email, password, rememberMe: true }),
+    );
+    httpMock
+      .expectOne('http://localhost:3000/mockAuthAccounts?email=ana@exemplo.com')
+      .flush([account]);
+    await vi.waitFor(() =>
+      httpMock.expectOne('http://localhost:3000/users?authUserId=auth-demo-driver').flush([user]),
+    );
+    await signedIn;
+    expect(localStorage.getItem(SESSION_KEY)).not.toBeNull();
+
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/trips');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/places').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const headerNav = () => compiled.querySelector('header nav') as HTMLElement;
+    const headerLinks = () =>
+      Array.from(headerNav().querySelectorAll('a')).map((link) => link.textContent?.trim());
+    const signOutButton = () =>
+      Array.from(headerNav().querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Sair',
+      );
+
+    expect(headerNav().textContent).toContain('Ana');
+    expect(signOutButton()).toBeTruthy();
+    expect(headerLinks()).not.toContain('Entrar');
+    expect(headerLinks()).not.toContain('Criar conta');
+
+    signOutButton()?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.match('http://localhost:3000/places').forEach((request) => request.flush([]));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(auth.isSignedIn()).toBe(false);
+    expect(auth.currentUser()).toBeNull();
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(router.url).toBe('/trips');
+    const status = Array.from(compiled.querySelectorAll('main [role="status"]')).find((element) =>
+      element.textContent?.includes('Você saiu da sua conta.'),
+    );
+    expect(status).toBeTruthy();
+    expect(headerLinks()).toContain('Entrar');
+    expect(headerLinks()).toContain('Criar conta');
+    expect(signOutButton()).toBeUndefined();
+    expect(headerNav().textContent).not.toContain('Ana');
   });
 });

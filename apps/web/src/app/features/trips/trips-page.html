@@ -1,6 +1,12 @@
 <section class="trips-page" aria-labelledby="trips-heading">
   <h1 id="trips-heading">Encontrar caronas</h1>
 
+  @if (signedOut()) {
+    <div class="trips-signed-out" role="status">
+      <p-message severity="info" [text]="signedOutMessage" />
+    </div>
+  }
+
   @if (scheduleSummary; as summary) {
     <div class="trips-published" role="status">
       <p-message severity="success">

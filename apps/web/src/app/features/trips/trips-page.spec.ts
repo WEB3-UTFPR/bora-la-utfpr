@@ -581,4 +581,52 @@ describe('TripsPage', () => {
       expect(root.querySelectorAll('.trip-result').length).toBe(1);
     });
   });
+
+  describe('signed out (US02 CA4)', () => {
+    const SIGNED_OUT_MESSAGE = 'Você saiu da sua conta.';
+
+    /** Abre `/trips` pela navegação, com ou sem o `state` deixado por "Sair". */
+    async function openSearch(state?: Record<string, unknown>): Promise<HTMLElement> {
+      const harness = await RouterTestingHarness.create();
+      await TestBed.inject(Router).navigateByUrl('/trips', state ? { state } : {});
+      harness.detectChanges();
+      httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      return harness.routeNativeElement as HTMLElement;
+    }
+
+    it('should show "Você saiu da sua conta." when arriving from "Sair"', async () => {
+      const root = await openSearch({ signedOut: true });
+
+      const status = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
+        element.textContent?.includes(SIGNED_OUT_MESSAGE),
+      );
+      expect(status).toBeTruthy();
+    });
+
+    it('should show the message when "Sair" is chosen while already on the search', async () => {
+      const harness = await RouterTestingHarness.create('/trips');
+      httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+      harness.detectChanges();
+      const root = harness.routeNativeElement as HTMLElement;
+      expect(root.textContent).not.toContain(SIGNED_OUT_MESSAGE);
+
+      await TestBed.inject(Router).navigate(['/trips'], {
+        state: { signedOut: true },
+        onSameUrlNavigation: 'reload',
+      });
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+
+      expect(harness.routeNativeElement).toBe(root);
+      expect(root.textContent).toContain(SIGNED_OUT_MESSAGE);
+    });
+
+    it('should not show the signed-out message when the search is opened any other way', async () => {
+      const root = await openSearch();
+
+      expect(root.textContent).not.toContain(SIGNED_OUT_MESSAGE);
+    });
+  });
 });

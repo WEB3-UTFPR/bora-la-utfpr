@@ -22,6 +22,8 @@ export const EMPTY_SEARCH_MESSAGE =
 export const UNEXPECTED_SEARCH_ERROR_MESSAGE =
   'Algo deu errado ao buscar as caronas. Tente novamente.';
 
+export const SIGNED_OUT_MESSAGE = 'Você saiu da sua conta.';
+
 export const UNEXPECTED_PLACES_ERROR_MESSAGE =
   'Algo deu errado ao carregar os locais. Tente novamente.';
 
@@ -66,12 +68,23 @@ export class TripsPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly tripSearchStore = inject(TripSearchStore);
   private readonly errorHandler = inject(ErrorHandler);
+  private readonly router = inject(Router);
 
   /**
    * Quem acabou de publicar uma programação (US06) chega com `state.scheduleSummary` e vê
    * "Programação publicada: ..."; quem abre a busca de outro jeito não vê nada.
    */
-  protected readonly scheduleSummary = readScheduleSummary(inject(Router));
+  protected readonly scheduleSummary = readScheduleSummary(this.router);
+
+  /**
+   * Quem acabou de escolher "Sair" no menu chega com `state.signedOut` e vê
+   * "Você saiu da sua conta." (US02 CA4). Lido da última navegação concluída, para
+   * aparecer também quando a pessoa já estava na busca e a tela é reaproveitada.
+   */
+  protected readonly signedOut = computed(
+    () => this.router.lastSuccessfulNavigation()?.extras.state?.['signedOut'] === true,
+  );
+  protected readonly signedOutMessage = SIGNED_OUT_MESSAGE;
 
   /** A tela abre preenchida com a última busca realizada, quando houver (CA9). */
   private readonly rememberedSearch = this.tripSearchStore.lastSearch();

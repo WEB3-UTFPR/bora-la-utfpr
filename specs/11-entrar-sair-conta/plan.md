@@ -53,7 +53,7 @@
   - Teste primeiro: `sign-in.spec.ts` prova as mensagens de cada campo e "Acessar plataforma" desabilitado; a mensagem única de credenciais com os campos mantidos; a mensagem de falha com nova tentativa e o botão desabilitado durante o envio; o defeito interno indo ao `ErrorHandler` com a mensagem genérica; e a ida para o `returnUrl` interno ou para `/trips`.
   - Arquivos previstos: `features/auth/sign-in/sign-in.ts`, `.html`, `.spec.ts`, `features/auth/auth.routes.ts`, `styles.css`.
 
-- [ ] **Tarefa 5 — Menu conectado e "Sair"**
+- [x] **Tarefa 5 — Menu conectado e "Sair"**
   - Cobre: CA1 (menu) e CA4 (tela).
   - Teste primeiro: `navigation.spec.ts` prova "Entrar" e "Criar conta" para quem está desconectado, e o primeiro nome com "Sair" para quem está conectado; `app.spec.ts` prova que "Sair" encerra a sessão, mostra "Você saiu da sua conta." e volta o menu.
   - Arquivos previstos: `shared/layout/navigation/navigation.ts`, `.html`, `.spec.ts`, `app.spec.ts`, `features/trips/trips-page.ts`, `.html`, `.spec.ts`.

@@ -37,17 +37,38 @@
         Meus veículos
       </a>
     </li>
-    <li class="nav-item">
-      <a
-        routerLink="/auth/sign-up"
-        routerLinkActive="active"
-        #signUpLink="routerLinkActive"
-        [attr.aria-current]="signUpLink.isActive ? 'page' : null"
-        class="nav-link"
-        (click)="onLinkClick()"
-      >
-        Criar conta
-      </a>
-    </li>
+    @if (isSignedIn()) {
+      <li class="nav-item">
+        <span class="nav-user">{{ firstName() }}</span>
+      </li>
+      <li class="nav-item">
+        <p-button type="button" label="Sair" [text]="true" (onClick)="onSignOut()" />
+      </li>
+    } @else {
+      <li class="nav-item">
+        <a
+          routerLink="/auth/sign-in"
+          routerLinkActive="active"
+          #signInLink="routerLinkActive"
+          [attr.aria-current]="signInLink.isActive ? 'page' : null"
+          class="nav-link"
+          (click)="onLinkClick()"
+        >
+          Entrar
+        </a>
+      </li>
+      <li class="nav-item">
+        <a
+          routerLink="/auth/sign-up"
+          routerLinkActive="active"
+          #signUpLink="routerLinkActive"
+          [attr.aria-current]="signUpLink.isActive ? 'page' : null"
+          class="nav-link"
+          (click)="onLinkClick()"
+        >
+          Criar conta
+        </a>
+      </li>
+    }
   </ul>
 </nav>
