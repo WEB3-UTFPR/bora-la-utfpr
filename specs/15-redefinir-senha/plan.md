@@ -37,10 +37,11 @@
   - Arquivos previstos: `core/auth/auth.model.ts`, `core/auth/mock-auth-data.ts`, `.spec.ts`, `core/auth/auth.ts`, `auth.spec.ts`.
   - Ajuste técnico registrado na triagem da rodada 1 (2026-12-06, decisão de Gabriel, `reviews/tarefa-02-decisoes-r1.md`): `checkPasswordResetToken` ganha tempo limite de 15 s e converte erro HTTP ou tempo esgotado em `{ code: 'RESET_CHECK_FAILED' }` com a mensagem "Não foi possível conferir o link agora. Verifique sua conexão e tente de novo." A Tarefa 4 mostra essa mensagem na tela.
 
-- [ ] **Tarefa 3 — Tela "Esqueci minha senha"**
+- [x] **Tarefa 3 — Tela "Esqueci minha senha"**
   - Cobre: CA1, CA5 e CA6 (tela de pedido) e CA8 (campo de e-mail).
   - Teste primeiro: `forgot-password.spec.ts` prova as mensagens do campo e "Enviar link" desabilitado; a mesma frase para conta existente e para e-mail sem conta; o link "Criar nova senha" na caixa de demonstração só quando há mensagem; o aviso "nenhum e-mail real foi enviado"; a mensagem de falha com o e-mail mantido e nova tentativa; e o botão desabilitado durante o envio.
   - Arquivos previstos: `features/auth/forgot-password/forgot-password.ts`, `.html`, `.spec.ts`, `features/auth/auth.routes.ts`, `styles.css`.
+  - Ajuste técnico registrado na triagem da rodada 1 (2026-12-06, decisão de Gabriel, `reviews/tarefa-03-decisoes-r1.md`): a leitura do token de dentro do link simulado vira uma função única em `core/auth/` (com teste próprio), usada pela tela de pedido e pela caixa de demonstração da US01. Por isso `features/auth/components/demo-mailbox/demo-mailbox.ts` (e seu teste, se preciso) entra na lista de arquivos.
 
 - [ ] **Tarefa 4 — Tela "Criar nova senha"**
   - Cobre: CA2, CA4, CA6 (tela de troca), CA8 (campos de senha) e CA9 (tela).
