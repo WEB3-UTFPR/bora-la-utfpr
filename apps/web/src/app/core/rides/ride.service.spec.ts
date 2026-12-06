@@ -2,9 +2,10 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Observable } from 'rxjs';
 import { AccountPermissions, AuthService, deriveAccountPermissions } from '../auth/auth';
 import { User } from '../auth/auth.model';
-import { RideRequest, RideServiceError } from './ride.model';
+import { RideRequest, RideRequestSummary, RideServiceError } from './ride.model';
 import {
   ALREADY_REQUESTED_MESSAGE,
   OWN_TRIP_MESSAGE,
@@ -328,5 +329,379 @@ describe('RideService', () => {
         httpMock.expectNone(`${API}/trips/trip-a`);
       },
     );
+  });
+  describe('listing requests', () => {
+    /** Perfil completo como gravado em `/users`: o serviço só pode repassar o primeiro nome. */
+    function profile(id: string, firstName: string, lastName: string): User {
+      return {
+        id,
+        firstName,
+        lastName,
+        authUserId: `auth-${id}`,
+        recoveryStreak: 2,
+        infractionCount: 1,
+        blockCount: 0,
+      };
+    }
+
+    function rideRequest(
+      id: string,
+      tripId: string,
+      passengerId: string,
+      status: RideRequest['status'],
+    ): RideRequest {
+      return { id, tripId, passengerId, status, requestedAt: NOW.toISOString(), decidedAt: null };
+    }
+
+    /** Lista e devolve o que chegou: os pedidos ou o erro. */
+    function list(source: Observable<RideRequestSummary[]>): {
+      summaries: RideRequestSummary[] | null;
+      error: unknown;
+    } {
+      const outcome: { summaries: RideRequestSummary[] | null; error: unknown } = {
+        summaries: null,
+        error: null,
+      };
+      source.subscribe({
+        next: (summaries) => (outcome.summaries = summaries),
+        error: (error: unknown) => (outcome.error = error),
+      });
+      return outcome;
+    }
+
+    describe('listMyRequests', () => {
+      it('should bring the session passenger requests with the trip and only the driver first name, earliest departure first (CA1)', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([
+            rideRequest('req-1', 'trip-a', PASSENGER.id, 'pending'),
+            rideRequest('req-2', 'trip-b', PASSENGER.id, 'declined'),
+          ]);
+        httpMock.expectOne(`${API}/trips?id:in=trip-a,trip-b`).flush([
+          tripRecord('trip-a', { driverId: 'user-driver-3' }),
+          tripRecord('trip-b', {
+            driverId: 'user-driver-4',
+            origin: 'UTFPR Campus Guarapuava',
+            destination: 'Bairro Santa Cruz, Guarapuava',
+            departureAt: '2099-01-15T09:30:00.000Z',
+          }),
+        ]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3,user-driver-4`)
+          .flush([
+            profile('user-driver-3', 'Carlos', 'Souza'),
+            profile('user-driver-4', 'Ana', 'Pereira'),
+          ]);
+
+        expect(outcome.error).toBeNull();
+        expect(outcome.summaries).toEqual([
+          {
+            id: 'req-2',
+            trip: {
+              id: 'trip-b',
+              origin: 'UTFPR Campus Guarapuava',
+              destination: 'Bairro Santa Cruz, Guarapuava',
+              departureAt: '2099-01-15T09:30:00.000Z',
+            },
+            otherPersonFirstName: 'Ana',
+            situation: 'declined',
+          },
+          {
+            id: 'req-1',
+            trip: {
+              id: 'trip-a',
+              origin: 'Centro, Guarapuava',
+              destination: 'UTFPR Campus Guarapuava',
+              departureAt: DEPARTURE,
+            },
+            otherPersonFirstName: 'Carlos',
+            situation: 'pending',
+          },
+        ] satisfies RideRequestSummary[]);
+      });
+
+      it('should ask each trip and driver only once', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([
+            rideRequest('req-1', 'trip-a', PASSENGER.id, 'declined'),
+            rideRequest('req-2', 'trip-a', PASSENGER.id, 'pending'),
+            rideRequest('req-3', 'trip-b', PASSENGER.id, 'pending'),
+          ]);
+        httpMock
+          .expectOne(`${API}/trips?id:in=trip-a,trip-b`)
+          .flush([tripRecord('trip-a'), tripRecord('trip-b')]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+
+        expect(outcome.summaries?.map((summary) => summary.id)).toEqual([
+          'req-1',
+          'req-2',
+          'req-3',
+        ]);
+      });
+
+      it('should return an empty list without reading trips or profiles when there are no requests', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock.expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`).flush([]);
+
+        expect(outcome.summaries).toEqual([]);
+        expect(outcome.error).toBeNull();
+      });
+
+      it.each([
+        ['the requests', 0],
+        ['the trips', 1],
+        ['the profiles', 2],
+      ])('should turn a failure while reading %s into RIDE_FAILED', (_label, failingStep) => {
+        const outcome = list(service.listMyRequests());
+        const steps: [string, object[]][] = [
+          [
+            `${API}/rideRequests?passengerId=${PASSENGER.id}`,
+            [rideRequest('req-1', 'trip-a', PASSENGER.id, 'pending')],
+          ],
+          [`${API}/trips?id:in=trip-a`, [tripRecord('trip-a')]],
+          [`${API}/users?id:in=user-driver-3`, [profile('user-driver-3', 'Carlos', 'Souza')]],
+        ];
+
+        for (const [index, [url, body]] of steps.entries()) {
+          if (index === failingStep) {
+            httpMock.expectOne(url).flush(null, { status: 500, statusText: 'Server Error' });
+            break;
+          }
+          httpMock.expectOne(url).flush(body);
+        }
+
+        expect(outcome.error).toEqual({
+          code: 'RIDE_FAILED',
+          message: RIDE_FAILED_MESSAGE,
+        } satisfies RideServiceError);
+        expect(outcome.summaries).toBeNull();
+      });
+
+      it('should treat listing without a session as a defect, without contacting the server', () => {
+        currentUser.set(null);
+        isSignedIn.set(false);
+
+        const outcome = list(service.listMyRequests());
+
+        expect(outcome.error).toBeInstanceOf(Error);
+        httpMock.expectNone(`${API}/rideRequests?passengerId=${PASSENGER.id}`);
+      });
+
+      it.each([
+        ['its trip', [], [profile('user-driver-3', 'Carlos', 'Souza')]],
+        ['the driver profile', [tripRecord('trip-a')], []],
+      ])(
+        'should treat a request without %s as a defect, not as RIDE_FAILED',
+        (_label, trips, users) => {
+          const outcome = list(service.listMyRequests());
+
+          httpMock
+            .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+            .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'pending')]);
+          httpMock.expectOne(`${API}/trips?id:in=trip-a`).flush(trips);
+          if (trips.length > 0) {
+            httpMock.expectOne(`${API}/users?id:in=user-driver-3`).flush(users);
+          }
+
+          expect(outcome.error).toBeInstanceOf(Error);
+        },
+      );
+
+      it('should still list for a blocked account, which can only consult (RN03)', () => {
+        permissions.set(deriveAccountPermissions(true, new Date('2099-12-31T23:59:00.000Z')));
+
+        const outcome = list(service.listMyRequests());
+
+        httpMock.expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`).flush([]);
+        expect(outcome.summaries).toEqual([]);
+      });
+    });
+
+    describe('listReceivedRequests', () => {
+      it('should bring the requests on the session driver trips with the trip and only the passenger first name, earliest departure first (CA1, CA6)', () => {
+        const outcome = list(service.listReceivedRequests());
+
+        httpMock.expectOne(`${API}/trips?driverId=${PASSENGER.id}`).flush([
+          tripRecord('trip-a', { driverId: PASSENGER.id }),
+          tripRecord('trip-b', {
+            driverId: PASSENGER.id,
+            departureAt: '2099-01-15T09:30:00.000Z',
+          }),
+        ]);
+        httpMock
+          .expectOne(`${API}/rideRequests?tripId:in=trip-a,trip-b`)
+          .flush([
+            rideRequest('req-1', 'trip-a', 'user-rider-5', 'declined'),
+            rideRequest('req-2', 'trip-b', 'user-rider-6', 'pending'),
+          ]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-rider-5,user-rider-6`)
+          .flush([
+            profile('user-rider-5', 'Davi', 'Rocha'),
+            profile('user-rider-6', 'Eva', 'Melo'),
+          ]);
+
+        expect(outcome.error).toBeNull();
+        expect(outcome.summaries).toEqual([
+          {
+            id: 'req-2',
+            trip: {
+              id: 'trip-b',
+              origin: 'Centro, Guarapuava',
+              destination: 'UTFPR Campus Guarapuava',
+              departureAt: '2099-01-15T09:30:00.000Z',
+            },
+            otherPersonFirstName: 'Eva',
+            situation: 'pending',
+          },
+          {
+            id: 'req-1',
+            trip: {
+              id: 'trip-a',
+              origin: 'Centro, Guarapuava',
+              destination: 'UTFPR Campus Guarapuava',
+              departureAt: DEPARTURE,
+            },
+            otherPersonFirstName: 'Davi',
+            situation: 'declined',
+          },
+        ] satisfies RideRequestSummary[]);
+      });
+
+      it('should return an empty list without reading requests when the driver has no trips', () => {
+        const outcome = list(service.listReceivedRequests());
+
+        httpMock.expectOne(`${API}/trips?driverId=${PASSENGER.id}`).flush([]);
+
+        expect(outcome.summaries).toEqual([]);
+      });
+
+      it('should return an empty list without reading profiles when the trips have no requests', () => {
+        const outcome = list(service.listReceivedRequests());
+
+        httpMock
+          .expectOne(`${API}/trips?driverId=${PASSENGER.id}`)
+          .flush([tripRecord('trip-a', { driverId: PASSENGER.id })]);
+        httpMock.expectOne(`${API}/rideRequests?tripId:in=trip-a`).flush([]);
+
+        expect(outcome.summaries).toEqual([]);
+      });
+
+      it.each([
+        ['the trips', 0],
+        ['the requests', 1],
+        ['the profiles', 2],
+      ])('should turn a failure while reading %s into RIDE_FAILED', (_label, failingStep) => {
+        const outcome = list(service.listReceivedRequests());
+        const steps: [string, object[]][] = [
+          [
+            `${API}/trips?driverId=${PASSENGER.id}`,
+            [tripRecord('trip-a', { driverId: PASSENGER.id })],
+          ],
+          [
+            `${API}/rideRequests?tripId:in=trip-a`,
+            [rideRequest('req-1', 'trip-a', 'user-rider-5', 'pending')],
+          ],
+          [`${API}/users?id:in=user-rider-5`, [profile('user-rider-5', 'Davi', 'Rocha')]],
+        ];
+
+        for (const [index, [url, body]] of steps.entries()) {
+          if (index === failingStep) {
+            httpMock.expectOne(url).flush(null, { status: 0, statusText: 'Unknown Error' });
+            break;
+          }
+          httpMock.expectOne(url).flush(body);
+        }
+
+        expect(outcome.error).toEqual({
+          code: 'RIDE_FAILED',
+          message: RIDE_FAILED_MESSAGE,
+        } satisfies RideServiceError);
+      });
+
+      it('should treat listing without a session as a defect, without contacting the server', () => {
+        currentUser.set(null);
+        isSignedIn.set(false);
+
+        const outcome = list(service.listReceivedRequests());
+
+        expect(outcome.error).toBeInstanceOf(Error);
+        httpMock.expectNone(`${API}/trips?driverId=${PASSENGER.id}`);
+      });
+    });
+
+    describe('situation shown', () => {
+      /** Recebe um único pedido em "Meus pedidos" e devolve a situação mostrada. */
+      function situationOf(status: RideRequest['status'], departureAt: string): string | undefined {
+        const outcome = list(service.listMyRequests());
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, status)]);
+        httpMock
+          .expectOne(`${API}/trips?id:in=trip-a`)
+          .flush([tripRecord('trip-a', { departureAt })]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        return outcome.summaries?.[0]?.situation;
+      }
+
+      it.each([
+        ['pending', 'pending'],
+        ['awaiting-confirmation', 'awaiting-confirmation'],
+        ['accepted', 'confirmed'],
+        ['declined', 'declined'],
+        ['auto-cancelled', 'auto-cancelled'],
+      ] as const)('should show %s before the departure as %s', (status, situation) => {
+        expect(situationOf(status, DEPARTURE)).toBe(situation);
+      });
+
+      it.each([
+        ['pending', 'at the departure time', NOW.toISOString()],
+        ['pending', 'after the departure time', '2099-01-15T08:59:00.000Z'],
+        ['awaiting-confirmation', 'at the departure time', NOW.toISOString()],
+        ['awaiting-confirmation', 'after the departure time', '2099-01-15T08:59:00.000Z'],
+      ] as const)(
+        'should show %s %s as expired, without writing anything (CA8)',
+        (status, _label, departureAt) => {
+          expect(situationOf(status, departureAt)).toBe('expired');
+          // Nada é gravado: o afterEach confere que não sobrou nenhuma requisição (PATCH ou POST).
+        },
+      );
+
+      it.each([
+        ['accepted', 'confirmed'],
+        ['declined', 'declined'],
+        ['auto-cancelled', 'auto-cancelled'],
+      ] as const)('should keep %s after the departure as %s', (status, situation) => {
+        expect(situationOf(status, '2099-01-15T08:59:00.000Z')).toBe(situation);
+      });
+
+      it('should show an expired request on the driver side too (CA8)', () => {
+        const outcome = list(service.listReceivedRequests());
+
+        httpMock
+          .expectOne(`${API}/trips?driverId=${PASSENGER.id}`)
+          .flush([
+            tripRecord('trip-a', { driverId: PASSENGER.id, departureAt: NOW.toISOString() }),
+          ]);
+        httpMock
+          .expectOne(`${API}/rideRequests?tripId:in=trip-a`)
+          .flush([rideRequest('req-1', 'trip-a', 'user-rider-5', 'awaiting-confirmation')]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-rider-5`)
+          .flush([profile('user-rider-5', 'Davi', 'Rocha')]);
+
+        expect(outcome.summaries?.[0]?.situation).toBe('expired');
+      });
+    });
   });
 });

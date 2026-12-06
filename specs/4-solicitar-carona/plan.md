@@ -27,7 +27,7 @@
   - Teste primeiro: `ride.service.spec.ts` prova que `requestRide` cria um pedido `pending` com `passengerId` da sessão e `requestedAt`, sem criar reserva; que dois pedidos em viagens diferentes com o mesmo horário convivem; que pedido ativo ou reserva na mesma viagem dá `ALREADY_REQUESTED` sem gravar; que a própria viagem dá `OWN_TRIP`; que viagem cancelada ou que já saiu é barrada; e que falha de rede vira `RIDE_FAILED`.
   - Arquivos previstos: `core/rides/ride.model.ts`, `core/rides/ride.service.ts`, `.spec.ts`, `db.json` (coleções vazias e conta `passageiro@`).
 
-- [ ] **Tarefa 2 — Listar pedidos feitos e recebidos com a situação**
+- [x] **Tarefa 2 — Listar pedidos feitos e recebidos com a situação**
   - Cobre: CA8 (serviço) e a base de CA1/CA6 ("a outra pessoa vê").
   - Teste primeiro: `ride.service.spec.ts` prova que `listMyRequests` e `listReceivedRequests` trazem os pedidos certos com a viagem e só o primeiro nome da outra pessoa; que `accepted` aparece como `confirmed`; e que `pending` ou `awaiting-confirmation` com a saída já passada aparece como `expired`, sem gravar nada.
   - Arquivos previstos: `core/rides/ride.model.ts`, `ride.service.ts`, `.spec.ts`.

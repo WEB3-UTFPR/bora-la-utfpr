@@ -52,6 +52,26 @@ export type RideRequestSituation =
   | 'auto-cancelled'
   | 'expired';
 
+/** A viagem de um pedido, só com o que as listas de "Minhas viagens" mostram. */
+export interface RideRequestTrip {
+  id: string;
+  origin: string;
+  destination: string;
+  /** Data e hora (ISO) da saída. */
+  departureAt: string;
+}
+
+/**
+ * Pedido como aparece em "Pedidos recebidos" ou "Meus pedidos": a viagem, a situação de tela e
+ * só o primeiro nome da outra pessoa (o motorista para quem pediu, o passageiro para quem recebeu).
+ */
+export interface RideRequestSummary {
+  id: string;
+  trip: RideRequestTrip;
+  otherPersonFirstName: string;
+  situation: RideRequestSituation;
+}
+
 export type RideErrorCode =
   | 'RIDE_FAILED'
   | 'TRIP_FULL'
