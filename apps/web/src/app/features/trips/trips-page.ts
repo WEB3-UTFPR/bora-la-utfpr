@@ -1,0 +1,147 @@
+import { Component, computed, DestroyRef, ErrorHandler, inject, signal } from '@angular/core';
+import { DatePipe, I18nPluralPipe } from '@angular/common';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, of, Subscription, switchMap, tap } from 'rxjs';
+import { RouterLink } from '@angular/router';
+import { Button } from 'primeng/button';
+import { Message } from 'primeng/message';
+import { Tag } from 'primeng/tag';
+import {
+  Place,
+  TripDirection,
+  TripSearchResult,
+  TripServiceError,
+} from '../../core/trips/trip.model';
+import { toLocalDateKey, TripService } from '../../core/trips/trip.service';
+import { RememberedTripSearch, TripSearchStore } from '../../core/trips/trip-search.store';
+import { TripSearchForm } from './trip-search-form/trip-search-form';
+
+export const EMPTY_SEARCH_MESSAGE =
+  'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
+
+export const UNEXPECTED_SEARCH_ERROR_MESSAGE =
+  'Algo deu errado ao buscar as caronas. Tente novamente.';
+
+export const UNEXPECTED_PLACES_ERROR_MESSAGE =
+  'Algo deu errado ao carregar os locais. Tente novamente.';
+
+/** O que a tela mostra no alerta; "Tentar novamente" só quando repetir pode resolver. */
+interface PageAlert {
+  message: string;
+  canRetry: boolean;
+}
+
+function isTripServiceError(error: unknown): error is TripServiceError {
+  return typeof error === 'object' && error !== null && 'code' in error && 'message' in error;
+}
+
+@Component({
+  selector: 'app-trips-page',
+  imports: [DatePipe, I18nPluralPipe, RouterLink, Button, Message, Tag, TripSearchForm],
+  templateUrl: './trips-page.html',
+})
+export class TripsPage {
+  private readonly tripService = inject(TripService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly tripSearchStore = inject(TripSearchStore);
+  private readonly errorHandler = inject(ErrorHandler);
+
+  /** A tela abre preenchida com a última busca realizada, quando houver (CA9). */
+  private readonly rememberedSearch = this.tripSearchStore.lastSearch();
+  readonly placeId = signal<string>(this.rememberedSearch?.placeId ?? '');
+  readonly direction = signal<TripDirection>(this.rememberedSearch?.direction ?? 'to-campus');
+  readonly date = signal<string>(this.rememberedSearch?.date ?? toLocalDateKey(new Date()));
+
+  private readonly placesReload = signal<number>(0);
+  private readonly placesError = signal<PageAlert | null>(null);
+  protected readonly places = toSignal(
+    toObservable(this.placesReload).pipe(
+      switchMap(() =>
+        this.tripService.getPlaces().pipe(
+          tap(() => this.placesError.set(null)),
+          catchError((error: unknown) => {
+            this.placesError.set(this.toAlert(error, UNEXPECTED_PLACES_ERROR_MESSAGE));
+            return of([] as Place[]);
+          }),
+        ),
+      ),
+    ),
+    { initialValue: [] as Place[] },
+  );
+
+  protected readonly results = signal<TripSearchResult[] | null>(null);
+  private readonly searchError = signal<PageAlert | null>(null);
+  /** Falha da busca ou da lista de locais (CA7). */
+  protected readonly error = computed<PageAlert | null>(
+    () => this.searchError() ?? this.placesError(),
+  );
+
+  /** A última busca enviada, para "Tentar novamente" refazer exatamente a mesma. */
+  private submittedSearch: RememberedTripSearch | null = null;
+  private searchSubscription: Subscription | null = null;
+
+  protected readonly emptySearchMessage = EMPTY_SEARCH_MESSAGE;
+  protected readonly seatsLabel: Record<string, string> = {
+    '=1': '1 vaga disponível',
+    other: '# vagas disponíveis',
+  };
+
+  constructor() {
+    // Voltar à busca (do detalhe ou ao reabrir o app) mostra de novo os resultados (CA9).
+    if (this.rememberedSearch) {
+      this.runSearch(this.rememberedSearch);
+    }
+  }
+
+  onSearch(): void {
+    const placeId = this.placeId();
+    // O nome vai junto para o detalhe dizer para qual busca o link volta (ID15).
+    const placeName = this.places().find((place) => place.id === placeId)?.name;
+    this.runSearch({
+      placeId,
+      direction: this.direction(),
+      date: this.date(),
+      ...(placeName ? { placeName } : {}),
+    });
+  }
+
+  onRetry(): void {
+    if (this.placesError()) {
+      this.placesReload.update((count) => count + 1);
+    }
+    if (this.searchError() && this.submittedSearch) {
+      this.runSearch(this.submittedSearch);
+    }
+  }
+
+  private runSearch(search: RememberedTripSearch): void {
+    this.submittedSearch = search;
+    // Só a busca realizada vira filtro lembrado; o que foi só preenchido não é salvo (CA9).
+    this.tripSearchStore.lastSearch.set(search);
+    this.searchError.set(null);
+    this.results.set(null);
+    // Só a resposta da busca mais recente conta; ao sair da tela, a que chegar depois é descartada.
+    this.searchSubscription?.unsubscribe();
+    this.searchSubscription = this.tripService
+      .search(search)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (trips) => this.results.set(trips),
+        error: (error: unknown) =>
+          this.searchError.set(this.toAlert(error, UNEXPECTED_SEARCH_ERROR_MESSAGE)),
+      });
+  }
+
+  /**
+   * Erro normalizado do service mostra a própria mensagem. Qualquer outro é defeito interno:
+   * vai para o `ErrorHandler` (não some) e a tela mostra uma mensagem genérica sem quebrar.
+   */
+  private toAlert(error: unknown, unexpectedMessage: string): PageAlert {
+    if (isTripServiceError(error)) {
+      // Local removido: repetir a mesma busca não resolve, a pessoa precisa escolher outro.
+      return { message: error.message, canRetry: error.code !== 'PLACE_UNAVAILABLE' };
+    }
+    this.errorHandler.handleError(error);
+    return { message: unexpectedMessage, canRetry: true };
+  }
+}
