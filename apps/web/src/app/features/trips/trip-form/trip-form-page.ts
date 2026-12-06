@@ -45,6 +45,7 @@ import {
   TripService,
 } from '../../../core/trips/trip.service';
 import { isRouteServiceError, RouteService } from '../../../core/trips/route.service';
+import { lastOccurrenceDate, Weekday } from '../../../core/trips/recurrence';
 import { VehicleService } from '../../../core/vehicles/vehicle.service';
 import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
 import { DIRECTION_OPTIONS } from '../trip-search-form/trip-search-form';
@@ -59,9 +60,6 @@ export const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
 export const NO_WEEKDAY_MESSAGE = 'Escolha pelo menos um dia da semana.';
 
 export const START_DATE_IN_PAST_MESSAGE = 'A programação precisa começar hoje ou depois.';
-
-export const NO_FUTURE_OCCURRENCE_MESSAGE =
-  'Nenhuma viagem cai depois de agora. Confira os dias e os horários.';
 
 /** Horário vazio de um dia marcado, no modo "Horário diferente por dia" (spec, Mensagens exibidas). */
 export function dayTimeRequiredMessage(dayName: string): string {
@@ -113,9 +111,6 @@ export const REQUIRED_MESSAGES = {
 /** "Viagem Avulsa" (US05) ou "Recorrente (Semestre)" (US06). */
 export type TripFrequency = 'once' | 'weekly';
 
-/** Dias da semana da programação, de segunda (1) a sábado (6), como `Date.getDay()`. */
-export type Weekday = 1 | 2 | 3 | 4 | 5 | 6;
-
 /** Rótulos do protótipo; `name` completa os textos de cada dia ("Horário de segunda"). */
 export const WEEKDAYS: { value: Weekday; label: string; name: string }[] = [
   { value: 1, label: 'Seg', name: 'segunda' },
@@ -133,51 +128,21 @@ export const FREQUENCY_OPTIONS: { label: string; value: TripFrequency }[] = [
 ];
 
 /**
- * "Válido até": a primeira ocorrência é o primeiro dia marcado a partir de "Começa em", e a
- * programação vale até seis meses depois dela (RN11). Sem data ou sem dia marcado, não há aviso.
- * TODO #8: aproximação provisória; a Tarefa 3 a troca pela última ocorrência de
- * `buildOccurrences` (`core/trips/recurrence.ts`).
+ * Horário de cada dia marcado, como `buildOccurrences` recebe: com o horário único, todos os dias
+ * marcados recebem esse horário (CA3); com "Horário diferente por dia", cada um o seu (CA2).
  */
-export function approximateValidUntil(
-  startDate: string,
-  weekdays: readonly Weekday[],
-): Date | null {
-  const first = new Date(`${startDate}T00:00`);
-  if (!startDate || weekdays.length === 0 || Number.isNaN(first.getTime())) {
-    return null;
-  }
-  while (!weekdays.some((weekday) => weekday === first.getDay())) {
-    first.setDate(first.getDate() + 1);
-  }
-  first.setMonth(first.getMonth() + 6);
-  return first;
-}
-
-/**
- * Alguma viagem da primeira semana, a partir de "Começa em", cai depois de `now`?
- * `timeOf` dá o horário de cada dia marcado (vazio para dia sem horário).
- * TODO #8: checagem provisória e isolada; a Tarefa 3 a troca por `buildOccurrences`
- * (`core/trips/recurrence.ts`), que gera as ocorrências de verdade.
- */
-export function hasOccurrenceAfter(
-  startDate: string,
-  timeOf: (weekday: number) => string,
-  now: Date,
-): boolean {
-  for (let offset = 0; offset < 7; offset++) {
-    const day = new Date(`${startDate}T00:00`);
-    day.setDate(day.getDate() + offset);
-    const time = timeOf(day.getDay());
-    if (!time) {
-      continue;
-    }
-    const [hours, minutes] = time.split(':').map(Number);
-    day.setHours(hours, minutes, 0, 0);
-    if (day.getTime() > now.getTime()) {
-      return true;
-    }
-  }
-  return false;
+export function departureTimesByDay(schedule: {
+  weekdays: readonly Weekday[];
+  timePerDay: boolean;
+  time: string;
+  timesByDay: Partial<Record<string, string>>;
+}): Partial<Record<Weekday, string>> {
+  return Object.fromEntries(
+    schedule.weekdays.map((weekday) => [
+      weekday,
+      schedule.timePerDay ? (schedule.timesByDay[String(weekday)] ?? '') : schedule.time,
+    ]),
+  );
 }
 
 /** Habilita ou desabilita só quando muda, para não emitir eventos à toa. */
@@ -218,8 +183,8 @@ export interface ScheduleFormGroup {
   frequency: FormControl<TripFrequency>;
   /** Dias marcados. */
   weekdays: FormControl<Weekday[]>;
-  /** O `time` vale para todos os dias marcados ("Mesmo horário para todos os dias"). */
-  sameTime: FormControl<boolean>;
+  /** "Horário diferente por dia": desligada, o `time` vale para todos os dias marcados (CA3). */
+  timePerDay: FormControl<boolean>;
   /** "Horário diferente por dia": um horário por dia, pela chave do dia ('1' a '6'). */
   timesByDay: FormRecord<FormControl<string>>;
 }
@@ -259,9 +224,9 @@ function atLeastOneWeekday(control: AbstractControl<Weekday[]>): ValidationError
 
 /**
  * Data e horário conforme a frequência. Na viagem avulsa, a saída precisa ser depois de agora
- * (CA5 da US05). Na programação, "Começa em" pode ser hoje, mas não antes (`startDateInPast`), e
- * alguma viagem precisa cair depois de agora (`noFutureOccurrence`). Dia ou horário faltando têm
- * a própria mensagem: aqui não contam.
+ * (CA5 da US05). Na programação, "Começa em" pode ser hoje, mas não antes (`startDateInPast`); se
+ * o horário de hoje já passou, ela começa na semana seguinte, sem erro. Dia ou horário faltando
+ * têm a própria mensagem: aqui não contam.
  */
 function departureRules(scheduleForm: FormGroup<ScheduleFormGroup>): ValidatorFn {
   return (group: AbstractControl) => {
@@ -270,27 +235,14 @@ function departureRules(scheduleForm: FormGroup<ScheduleFormGroup>): ValidatorFn
     if (!date) {
       return null;
     }
-    const { frequency, weekdays, sameTime, timesByDay } = scheduleForm.getRawValue();
-    if (frequency === 'once') {
+    if (scheduleForm.controls.frequency.value === 'once') {
       if (!time) {
         return null;
       }
       const departure = new Date(`${date}T${time}`).getTime();
       return departure > Date.now() ? null : { departureInPast: true };
     }
-    if (date < toLocalDateKey(new Date())) {
-      return { startDateInPast: true };
-    }
-    const timeOf = (weekday: number): string => {
-      if (!weekdays.some((marked) => marked === weekday)) {
-        return '';
-      }
-      return sameTime ? time : (timesByDay[String(weekday)] ?? '');
-    };
-    if (weekdays.length === 0 || weekdays.some((weekday) => !timeOf(weekday))) {
-      return null;
-    }
-    return hasOccurrenceAfter(date, timeOf, new Date()) ? null : { noFutureOccurrence: true };
+    return date < toLocalDateKey(new Date()) ? { startDateInPast: true } : null;
   };
 }
 
@@ -340,7 +292,7 @@ export class TripFormPage {
       { value: [], disabled: true },
       { nonNullable: true, validators: [atLeastOneWeekday] },
     ),
-    sameTime: new FormControl<boolean>({ value: true, disabled: true }, { nonNullable: true }),
+    timePerDay: new FormControl<boolean>({ value: false, disabled: true }, { nonNullable: true }),
     timesByDay: new FormRecord<FormControl<string>>(
       Object.fromEntries(
         WEEKDAYS.map(({ value }) => [
@@ -422,9 +374,9 @@ export class TripFormPage {
     return this.scheduleForm.controls.frequency.value === 'weekly';
   });
 
-  protected readonly sameTime = computed<boolean>(() => {
+  protected readonly timePerDay = computed<boolean>(() => {
     this.scheduleEvents();
-    return this.scheduleForm.controls.sameTime.value;
+    return this.scheduleForm.controls.timePerDay.value;
   });
 
   /**
@@ -454,14 +406,25 @@ export class TripFormPage {
     return visited && weekdays.hasError('required') ? NO_WEEKDAY_MESSAGE : null;
   });
 
-  /** Data da última ocorrência, mostrada como "Válido até <DD/MM/AAAA>". */
+  /**
+   * Data da última ocorrência de verdade (`buildOccurrences`, RN11), mostrada como "Válido até
+   * <DD/MM/AAAA>". Sem data, dia marcado ou horário não há ocorrência e não há aviso.
+   */
   protected readonly validUntil = computed<Date | null>(() => {
     this.formEvents();
     this.scheduleEvents();
-    return approximateValidUntil(
-      this.tripForm.controls.date.value,
-      this.scheduleForm.controls.weekdays.value,
+    const { weekdays, timePerDay, timesByDay } = this.scheduleForm.getRawValue();
+    const { date, time } = this.tripForm.getRawValue();
+    const last = lastOccurrenceDate(
+      {
+        // O id da programação não muda as datas; os ids das ocorrências não são usados aqui.
+        scheduleId: '',
+        startDate: date,
+        timesByDay: departureTimesByDay({ weekdays, timePerDay, time, timesByDay }),
+      },
+      new Date(),
     );
+    return last ? new Date(`${last}T00:00`) : null;
   });
 
   /** Rota calculada para o sentido e o ponto atuais; mudar um dos dois a descarta (CA1). */
@@ -515,19 +478,12 @@ export class TripFormPage {
     >;
   });
 
-  /** Saída avulsa no passado (US05) ou programação sem nenhuma viagem depois de agora (CA6). */
+  /** Saída avulsa no passado (CA5 da US05). */
   protected readonly departureError = computed<string | null>(() => {
     this.formEvents();
-    this.scheduleEvents();
     const { date, time } = this.tripForm.controls;
     const visited = date.touched || date.dirty || time.touched || time.dirty;
-    if (visited && this.tripForm.hasError('departureInPast')) {
-      return PAST_DEPARTURE_MESSAGE;
-    }
-    const scheduleVisited = visited || this.scheduleForm.touched || this.scheduleForm.dirty;
-    return scheduleVisited && this.tripForm.hasError('noFutureOccurrence')
-      ? NO_FUTURE_OCCURRENCE_MESSAGE
-      : null;
+    return visited && this.tripForm.hasError('departureInPast') ? PAST_DEPARTURE_MESSAGE : null;
   });
 
   /** "Começa em" antes de hoje (CA6). */
@@ -563,7 +519,7 @@ export class TripFormPage {
     merge(
       this.scheduleForm.controls.frequency.valueChanges,
       this.scheduleForm.controls.weekdays.valueChanges,
-      this.scheduleForm.controls.sameTime.valueChanges,
+      this.scheduleForm.controls.timePerDay.valueChanges,
     )
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.syncScheduleControls());
@@ -612,15 +568,15 @@ export class TripFormPage {
   }
 
   private syncScheduleControls(): void {
-    const { frequency, weekdays, sameTime, timesByDay } = this.scheduleForm.controls;
+    const { frequency, weekdays, timePerDay, timesByDay } = this.scheduleForm.controls;
     const recurring = frequency.value === 'weekly';
-    const timePerDay = recurring && !sameTime.value;
+    const perDay = recurring && timePerDay.value;
     setEnabled(weekdays, recurring);
-    setEnabled(sameTime, recurring);
-    setEnabled(this.tripForm.controls.time, !timePerDay);
+    setEnabled(timePerDay, recurring);
+    setEnabled(this.tripForm.controls.time, !perDay);
     for (const day of WEEKDAYS) {
       const control = timesByDay.controls[String(day.value)];
-      setEnabled(control, timePerDay && weekdays.value.includes(day.value));
+      setEnabled(control, perDay && weekdays.value.includes(day.value));
     }
   }
 

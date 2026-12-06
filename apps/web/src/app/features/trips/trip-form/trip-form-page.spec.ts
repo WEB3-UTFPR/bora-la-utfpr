@@ -8,6 +8,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import {
+  departureTimesByDay,
   RELOAD_PLACES_LABEL,
   TripFormPage,
   UNEXPECTED_CEP_ERROR_MESSAGE,
@@ -291,7 +292,7 @@ describe('TripFormPage', () => {
       expect(labelOf(compiled, 'trip-form-date')).toBe('Data da viagem');
       expect(labelOf(compiled, 'trip-form-time')).toBe('Horário de saída');
       expect(toggles(compiled, 'Dias da semana')).toEqual([]);
-      expect(compiled.querySelector('#trip-form-same-time')).toBeNull();
+      expect(compiled.querySelector('#trip-form-time-per-day')).toBeNull();
       expect(compiled.textContent).not.toContain('Válido até');
 
       // Os controles da programação não deixam a viagem avulsa inválida.
@@ -311,35 +312,71 @@ describe('TripFormPage', () => {
       const weekdays = toggles(compiled, 'Dias da semana');
       expect(weekdays.map((button) => button.textContent?.trim())).toEqual(WEEKDAY_LABELS);
       expect(pressed(weekdays)).toEqual([]);
-      expect(labelOf(compiled, 'trip-form-same-time')).toBe('Mesmo horário para todos os dias');
-      expect(compiled.querySelector<HTMLInputElement>('#trip-form-same-time')?.checked).toBe(true);
+      // "Horário diferente por dia" começa desligada: um horário único por padrão (CA3).
+      expect(labelOf(compiled, 'trip-form-time-per-day')).toBe('Horário diferente por dia');
+      expect(compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day')?.checked).toBe(
+        false,
+      );
       expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
       expect(timesByDayLabels(compiled)).toEqual([]);
 
       // Sem dia marcado, o aviso não aparece.
-      page.tripForm.controls.date.setValue('2030-03-04');
+      page.tripForm.patchValue({ date: '2030-03-04', time: '07:30' });
       compiled = await render(fixture);
       expect(compiled.textContent).not.toContain('Válido até');
 
-      // Começa numa segunda; a primeira quarta é 06/03/2030, e a programação vale seis meses (RN11).
+      // Começa numa segunda; a primeira quarta é 06/03/2030, seis meses depois é 06/09/2030 (uma
+      // sexta), então a última quarta é 04/09/2030 (RN11).
       compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
       expect(pressed(toggles(compiled, 'Dias da semana'))).toEqual(['Qua']);
       expect(page.scheduleForm.controls.weekdays.value).toEqual([3]);
       expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
-        'Válido até 06/09/2030',
+        'Válido até 04/09/2030',
       );
 
-      // Começando numa quinta, a primeira quarta é a da semana seguinte.
+      // Começando numa quinta, a primeira quarta é a da semana seguinte (13/03/2030).
       page.tripForm.controls.date.setValue('2030-03-07');
       compiled = await render(fixture);
       expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
-        'Válido até 13/09/2030',
+        'Válido até 11/09/2030',
       );
 
       // Sem data, o aviso não aparece.
       page.tripForm.controls.date.setValue('');
       compiled = await render(fixture);
       expect(compiled.textContent).not.toContain('Válido até');
+    });
+
+    it('should show in "Válido até" the date of the last real occurrence (RN11)', async () => {
+      // "Agora" é 20/02/2027. 01/03/2027 é segunda; seis meses depois é 01/09/2027, uma quarta:
+      // a última segunda da programação é 30/08/2027.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date(2027, 1, 20, 10, 0));
+        const fixture = await setup(VEHICLES);
+        const page = fixture.componentInstance;
+        let compiled = await chooseRecurring(fixture);
+        page.tripForm.patchValue({ date: '2027-03-01', time: '07:30' });
+
+        compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
+
+        expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+          'Válido até 30/08/2027',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should give the single time to every marked day and, per day, each day its own time (CA2, CA3)', () => {
+      const timesByDay = { '1': '07:30', '2': '', '3': '18:00', '4': '', '5': '', '6': '09:00' };
+
+      expect(
+        departureTimesByDay({ weekdays: [1, 3, 6], timePerDay: false, time: '07:00', timesByDay }),
+      ).toEqual({ 1: '07:00', 3: '07:00', 6: '07:00' });
+      expect(
+        departureTimesByDay({ weekdays: [1, 3], timePerDay: true, time: '07:00', timesByDay }),
+      ).toEqual({ 1: '07:30', 3: '18:00' });
     });
 
     it('should show one time for each marked day and hide the single time with "Horário diferente por dia" (CA2)', async () => {
@@ -351,10 +388,10 @@ describe('TripFormPage', () => {
       compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
       compiled = await click(
         fixture,
-        compiled.querySelector<HTMLInputElement>('#trip-form-same-time') as HTMLInputElement,
+        compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day') as HTMLInputElement,
       );
 
-      expect(page.scheduleForm.controls.sameTime.value).toBe(false);
+      expect(page.scheduleForm.controls.timePerDay.value).toBe(true);
       expect(compiled.textContent).toContain('Horário diferente por dia');
       expect(compiled.querySelector('#trip-form-time')).toBeNull();
       expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda', 'Horário de quarta']);
@@ -368,7 +405,7 @@ describe('TripFormPage', () => {
       // De volta ao horário único.
       compiled = await click(
         fixture,
-        compiled.querySelector<HTMLInputElement>('#trip-form-same-time') as HTMLInputElement,
+        compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day') as HTMLInputElement,
       );
       expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
       expect(timesByDayLabels(compiled)).toEqual([]);
@@ -382,7 +419,7 @@ describe('TripFormPage', () => {
       compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
       compiled = await click(
         fixture,
-        compiled.querySelector<HTMLInputElement>('#trip-form-same-time') as HTMLInputElement,
+        compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day') as HTMLInputElement,
       );
       expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda']);
 
@@ -391,15 +428,15 @@ describe('TripFormPage', () => {
       expect(page.scheduleForm.controls.frequency.value).toBe('once');
       expect(labelOf(compiled, 'trip-form-date')).toBe('Data da viagem');
       expect(toggles(compiled, 'Dias da semana')).toEqual([]);
-      expect(compiled.querySelector('#trip-form-same-time')).toBeNull();
+      expect(compiled.querySelector('#trip-form-time-per-day')).toBeNull();
       expect(timesByDayLabels(compiled)).toEqual([]);
       expect(compiled.textContent).not.toContain('Válido até');
       expect(compiled.textContent).not.toContain('Horário diferente por dia');
       expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
 
       // Escondidos, os controles da programação ficam desabilitados e não bloqueiam a avulsa.
-      const { weekdays, sameTime, timesByDay } = page.scheduleForm.controls;
-      expect([weekdays.disabled, sameTime.disabled, timesByDay.disabled]).toEqual([
+      const { weekdays, timePerDay, timesByDay } = page.scheduleForm.controls;
+      expect([weekdays.disabled, timePerDay.disabled, timesByDay.disabled]).toEqual([
         true,
         true,
         true,
@@ -480,7 +517,7 @@ describe('TripFormPage', () => {
       async function chooseTimePerDay(
         fixture: ComponentFixture<TripFormPage>,
       ): Promise<HTMLElement> {
-        return click(fixture, field(fixture.nativeElement as HTMLElement, 'trip-form-same-time'));
+        return click(fixture, field(fixture.nativeElement as HTMLElement, 'trip-form-time-per-day'));
       }
 
       it('should show "Escolha pelo menos um dia da semana." and disable "Publicar" with no day marked (CA6)', async () => {
@@ -557,34 +594,29 @@ describe('TripFormPage', () => {
         expect(publishButton(compiled)?.disabled).toBe(false);
       });
 
-      it('should show "Nenhuma viagem cai depois de agora. Confira os dias e os horários." and disable "Publicar" when no trip is in the future (CA6)', async () => {
-        const NO_FUTURE_MESSAGE =
-          'Nenhuma viagem cai depois de agora. Confira os dias e os horários.';
+      it('should accept a schedule that starts today after today\'s time, starting next week without any message (spec, second adjustment)', async () => {
         const fixture = await recurringWithRoute();
         await markDays(fixture, 'Qua');
         await fill(fixture, 'trip-form-date', TODAY);
 
-        // Começa hoje, só quarta (hoje) marcada, às 08:00, que já passou.
+        // Começa hoje (quarta, 10:00), só quarta marcada, às 08:00, que já passou: a primeira
+        // viagem é 13/03/2030, e a última quarta até 13/09/2030 é 11/09/2030.
         let compiled = await fill(fixture, 'trip-form-time', '08:00');
 
-        expect(fieldErrors(compiled)).toEqual([NO_FUTURE_MESSAGE]);
-        expect(compiled.textContent).toContain('Rota calculada');
-        expect(publishButton(compiled)?.disabled).toBe(true);
-
-        compiled = await fill(fixture, 'trip-form-time', '18:00');
         expect(fieldErrors(compiled)).toEqual([]);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+          'Válido até 11/09/2030',
+        );
         expect(publishButton(compiled)?.disabled).toBe(false);
 
         // O mesmo vale com um horário por dia.
         await chooseTimePerDay(fixture);
         compiled = await fill(fixture, 'trip-form-time-3', '09:59');
-        expect(fieldErrors(compiled)).toEqual([NO_FUTURE_MESSAGE]);
-        expect(publishButton(compiled)?.disabled).toBe(true);
-
-        // Marcar outro dia da primeira semana com horário traz uma viagem para depois de agora.
-        await markDays(fixture, 'Qui');
-        compiled = await fill(fixture, 'trip-form-time-4', '07:00');
         expect(fieldErrors(compiled)).toEqual([]);
+        expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+          'Válido até 11/09/2030',
+        );
         expect(publishButton(compiled)?.disabled).toBe(false);
       });
     });

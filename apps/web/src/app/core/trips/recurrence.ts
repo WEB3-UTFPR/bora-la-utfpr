@@ -3,6 +3,8 @@
  * data e hora são locais, como na US05 (`new Date(\`${date}T${time}\`)`).
  */
 
+import { toLocalDateKey } from './local-date';
+
 /** Dias da semana da programação, de segunda (1) a sábado (6), como `Date.getDay()`. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -91,15 +93,4 @@ function sameDayMonthsLater(day: Date, months: number): Date {
     day.getMonth() + months,
     Math.min(day.getDate(), lastDayOfTargetMonth),
   );
-}
-
-/**
- * Mesma conversão de `toLocalDateKey` em `trip.service.ts`, repetida aqui para manter este
- * arquivo sem Angular e evitar uma importação circular quando o `TripService` usar estas funções.
- */
-function toLocalDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const dayOfMonth = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${dayOfMonth}`;
 }

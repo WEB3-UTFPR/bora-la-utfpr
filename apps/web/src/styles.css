@@ -377,7 +377,7 @@ main,
   font-size: var(--text-compact);
 }
 
-.trip-form-same-time {
+.trip-form-time-per-day-option {
   display: flex;
   align-items: center;
   gap: var(--space-sm);

@@ -191,18 +191,22 @@
           }
         </div>
 
-        <div class="trip-form-same-time">
+        <div class="trip-form-time-per-day-option">
           <p-toggleswitch
-            inputId="trip-form-same-time"
-            [formControl]="scheduleForm.controls.sameTime"
+            inputId="trip-form-time-per-day"
+            [formControl]="scheduleForm.controls.timePerDay"
           />
-          <label for="trip-form-same-time" class="trip-form-label">
-            Mesmo horário para todos os dias
+          <label
+            id="trip-form-time-per-day-label"
+            for="trip-form-time-per-day"
+            class="trip-form-label"
+          >
+            Horário diferente por dia
           </label>
         </div>
       }
 
-      @if (!isRecurring() || sameTime()) {
+      @if (!isRecurring() || !timePerDay()) {
         <div class="trip-form-field">
           <label for="trip-form-time" class="trip-form-label">Horário de saída</label>
           <input pInputText id="trip-form-time" type="time" formControlName="time" />
@@ -211,8 +215,7 @@
           }
         </div>
       } @else {
-        <fieldset class="trip-form-times-by-day">
-          <legend class="trip-form-label">Horário diferente por dia</legend>
+        <fieldset class="trip-form-times-by-day" aria-labelledby="trip-form-time-per-day-label">
           @for (day of markedWeekdays(); track day.value) {
             <div class="trip-form-field">
               <label [for]="'trip-form-time-' + day.value" class="trip-form-label">

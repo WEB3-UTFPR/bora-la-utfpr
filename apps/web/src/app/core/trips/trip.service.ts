@@ -4,6 +4,7 @@ import { catchError, forkJoin, map, Observable, of, switchMap, throwError } from
 import { API_BASE_URL } from '../api/api-base-url';
 import { ACTIVE_DEMO_USER_ID } from '../vehicles/vehicle.service';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
+import { toLocalDateKey } from './local-date';
 import {
   Place,
   MeetingAddress,
@@ -48,13 +49,8 @@ interface TripRecord {
   route: [number, number][];
 }
 
-/** Dia do calendário no fuso local do navegador, no formato YYYY-MM-DD. */
-export function toLocalDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+/** Reexportada para os imports atuais; a regra mora em `local-date.ts`. */
+export { toLocalDateKey };
 
 /**
  * Na ida o local é onde a pessoa embarca; na volta, onde ela desce (CA2). Nos dois
