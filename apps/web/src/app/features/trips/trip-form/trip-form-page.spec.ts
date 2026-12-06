@@ -1,3 +1,4 @@
+import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
@@ -164,41 +165,45 @@ describe('TripFormPage', () => {
     expect(compiled.textContent).toContain('Voltando da UTFPR');
   });
 
+  function dayFromToday(offset: number): string {
+    const day = new Date();
+    day.setDate(day.getDate() + offset);
+    return toLocalDateKey(day);
+  }
+
+  const VALID_VALUES = {
+    direction: 'to-campus' as const,
+    street: 'Rua XV de Novembro',
+    number: '100',
+    neighborhood: 'Centro',
+    city: 'Guarapuava',
+    placeId: 'place-centro',
+    date: dayFromToday(1),
+    time: '07:30',
+    vehicleId: 'vehicle-1',
+    offeredSeats: 3,
+  };
+
+  async function render(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  function formButton(compiled: HTMLElement, label: string): HTMLButtonElement | null {
+    const buttons = Array.from(compiled.querySelectorAll<HTMLButtonElement>('form button'));
+    return buttons.find((button) => button.textContent?.trim() === label) ?? null;
+  }
+
+  function publishButton(compiled: HTMLElement): HTMLButtonElement | null {
+    return formButton(compiled, 'Publicar');
+  }
+
   describe('validation (CA3, CA5, CA10)', () => {
-    function dayFromToday(offset: number): string {
-      const day = new Date();
-      day.setDate(day.getDate() + offset);
-      return toLocalDateKey(day);
-    }
-
-    const VALID_VALUES = {
-      direction: 'to-campus' as const,
-      street: 'Rua XV de Novembro',
-      number: '100',
-      neighborhood: 'Centro',
-      city: 'Guarapuava',
-      placeId: 'place-centro',
-      date: dayFromToday(1),
-      time: '07:30',
-      vehicleId: 'vehicle-1',
-      offeredSeats: 3,
-    };
-
-    async function render(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
-      fixture.detectChanges();
-      await fixture.whenStable();
-      return fixture.nativeElement as HTMLElement;
-    }
-
     function fieldErrors(compiled: HTMLElement): string[] {
       return Array.from(compiled.querySelectorAll('.trip-form-field-error')).map(
         (element) => element.textContent?.trim() ?? '',
       );
-    }
-
-    function publishButton(compiled: HTMLElement): HTMLButtonElement | null {
-      const buttons = Array.from(compiled.querySelectorAll<HTMLButtonElement>('form button'));
-      return buttons.find((button) => button.textContent?.trim() === 'Publicar') ?? null;
     }
 
     it('should show the message of each empty required field once touched (CA5)', async () => {
@@ -373,12 +378,6 @@ describe('TripFormPage', () => {
       uf: 'PR',
     };
 
-    async function render(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
-      fixture.detectChanges();
-      await fixture.whenStable();
-      return fixture.nativeElement as HTMLElement;
-    }
-
     function input(compiled: HTMLElement, id: string): HTMLInputElement {
       const element = compiled.querySelector<HTMLInputElement>(`#${id}`);
       expect(element).toBeTruthy();
@@ -511,6 +510,167 @@ describe('TripFormPage', () => {
       const compiled = await type(fixture, 'trip-form-cep', '8505352');
 
       expect(compiled.textContent).not.toContain(CEP_NOT_FOUND_MESSAGE);
+    });
+  });
+  describe('example route (CA1, CA6)', () => {
+    const PLACE_URL = 'http://localhost:3000/places/place-centro';
+    const OTHER_PLACE_URL = 'http://localhost:3000/places/place-rodoviaria';
+    const CAMPUS_URL = 'http://localhost:3000/places/place-utfpr';
+    const ROUTE_FAILED_MESSAGE =
+      'Não foi possível calcular a rota. Confira o ponto escolhido e tente novamente.';
+    const ROUTE_SHOWN = 'Rota calculada';
+
+    function routeButton(compiled: HTMLElement): HTMLButtonElement {
+      const button = formButton(compiled, 'Calcular rota');
+      expect(button).toBeTruthy();
+      return button as HTMLButtonElement;
+    }
+
+    async function clickCalculate(fixture: ComponentFixture<TripFormPage>): Promise<void> {
+      routeButton(fixture.nativeElement as HTMLElement).click();
+      await render(fixture);
+    }
+
+    async function answerRoute(
+      fixture: ComponentFixture<TripFormPage>,
+      placeUrl = PLACE_URL,
+    ): Promise<HTMLElement> {
+      httpMock
+        .expectOne(placeUrl)
+        .flush(PLACES.find((place) => placeUrl.endsWith(place.id)) ?? null);
+      httpMock.expectOne(CAMPUS_URL).flush(PLACES[0]);
+      return render(fixture);
+    }
+
+    async function calculatedRoute(): Promise<ComponentFixture<TripFormPage>> {
+      const fixture = await setup(VEHICLES);
+      fixture.componentInstance.tripForm.patchValue(VALID_VALUES);
+      await render(fixture);
+      await clickCalculate(fixture);
+      await answerRoute(fixture);
+      return fixture;
+    }
+
+    it('should show the calculated route and enable "Publicar" after "Calcular rota" (CA1)', async () => {
+      const fixture = await setup(VEHICLES);
+      fixture.componentInstance.tripForm.patchValue(VALID_VALUES);
+      let compiled = await render(fixture);
+
+      expect(publishButton(compiled)?.disabled).toBe(true);
+      expect(compiled.textContent).not.toContain(ROUTE_SHOWN);
+
+      await clickCalculate(fixture);
+      compiled = await answerRoute(fixture);
+
+      expect(compiled.textContent).toContain(ROUTE_SHOWN);
+      expect(compiled.querySelector('.trip-form-route')?.textContent).toContain('Praça Cleve');
+      expect(compiled.querySelector('.trip-form-route')?.textContent).toContain(CAMPUS_NAME);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+    });
+
+    it('should not offer "Calcular rota" before a point is chosen', async () => {
+      const fixture = await setup(VEHICLES);
+      const compiled = await render(fixture);
+
+      expect(routeButton(compiled).disabled).toBe(true);
+      httpMock.expectNone((request) => request.url.startsWith(`${PLACES_URL}/`));
+    });
+
+    it('should block "Publicar" again when the direction changes after the route (CA1)', async () => {
+      const fixture = await calculatedRoute();
+
+      fixture.componentInstance.tripForm.controls.direction.setValue('from-campus');
+      const compiled = await render(fixture);
+
+      expect(compiled.textContent).not.toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should block "Publicar" again when the point changes after the route (CA1)', async () => {
+      const fixture = await calculatedRoute();
+
+      fixture.componentInstance.tripForm.controls.placeId.setValue('place-rodoviaria');
+      let compiled = await render(fixture);
+
+      expect(compiled.textContent).not.toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      await clickCalculate(fixture);
+      compiled = await answerRoute(fixture, OTHER_PLACE_URL);
+
+      expect(compiled.querySelector('.trip-form-route')?.textContent).toContain('Rodoviária');
+      expect(publishButton(compiled)?.disabled).toBe(false);
+    });
+
+    it('should ignore a route still being calculated when the point changes (CA1)', async () => {
+      const fixture = await setup(VEHICLES);
+      fixture.componentInstance.tripForm.patchValue(VALID_VALUES);
+      await render(fixture);
+      await clickCalculate(fixture);
+      const pending = [httpMock.expectOne(PLACE_URL), httpMock.expectOne(CAMPUS_URL)];
+
+      fixture.componentInstance.tripForm.controls.placeId.setValue('place-rodoviaria');
+      await render(fixture);
+
+      expect(pending.every((request) => request.cancelled)).toBe(true);
+      const compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should keep "Publicar" disabled when the route is calculated but the form is invalid', async () => {
+      const fixture = await calculatedRoute();
+
+      fixture.componentInstance.tripForm.controls.number.setValue('');
+      const compiled = await render(fixture);
+
+      expect(compiled.textContent).toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should show the route message, keep the fields and allow a new try when the route fails (CA6)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      page.tripForm.patchValue(VALID_VALUES);
+      await render(fixture);
+
+      await clickCalculate(fixture);
+      httpMock.expectOne(PLACE_URL).flush('', { status: 404, statusText: 'Not Found' });
+      httpMock.expectOne(CAMPUS_URL);
+      let compiled = await render(fixture);
+
+      expect(compiled.textContent).toContain(ROUTE_FAILED_MESSAGE);
+      expect(compiled.textContent).not.toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+      expect(page.tripForm.getRawValue()).toEqual({ ...VALID_VALUES, cep: '' });
+      httpMock.expectNone((request) => request.method === 'POST');
+
+      await clickCalculate(fixture);
+      compiled = await answerRoute(fixture);
+
+      expect(compiled.textContent).not.toContain(ROUTE_FAILED_MESSAGE);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+    });
+
+    it('should report an unexpected route defect to the ErrorHandler without breaking the screen', async () => {
+      const fixture = await setup(VEHICLES);
+      const handleError = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      fixture.componentInstance.tripForm.patchValue(VALID_VALUES);
+      await render(fixture);
+
+      await clickCalculate(fixture);
+      // Resposta que não é objeto: defeito interno, não falha de rota.
+      httpMock.expectOne(PLACE_URL).flush(null);
+      httpMock.expectOne(CAMPUS_URL).flush(PLACES[0]);
+      const compiled = await render(fixture);
+
+      expect(handleError).toHaveBeenCalledTimes(1);
+      expect(compiled.textContent).not.toContain(ROUTE_FAILED_MESSAGE);
+      expect(compiled.querySelector('form [role="alert"]')).toBeTruthy();
+      expect(compiled.querySelector('form')).toBeTruthy();
+      expect(publishButton(compiled)?.disabled).toBe(true);
+      expect(routeButton(compiled).disabled).toBe(false);
     });
   });
 });

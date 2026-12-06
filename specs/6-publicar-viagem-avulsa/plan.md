@@ -28,7 +28,7 @@
   - Teste primeiro: `address.service.spec.ts` prova o `GET https://viacep.com.br/ws/85053525/json/`, a conversão para `Address`, CEP inexistente e ViaCEP fora do ar; `trip-form-page.spec.ts` prova "Informe um CEP com 8 números.", o preenchimento de rua, bairro e cidade, as duas mensagens de falha e que os campos continuam editáveis à mão.
   - Arquivos previstos: `core/address/address.model.ts`, `address.service.ts`, `address.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`.
 
-- [ ] **Tarefa 4 — Calcular a rota de exemplo e liberar a publicação**
+- [x] **Tarefa 4 — Calcular a rota de exemplo e liberar a publicação**
   - Cobre: CA1, CA6.
   - Teste primeiro: `route.service.spec.ts` prova a rota do ponto ao campus na ida e do campus ao ponto na volta, e a falha como `ROUTE_FAILED`; `trip-form-page.spec.ts` prova que "Calcular rota" mostra a rota e libera "Publicar", que mudar sentido ou ponto bloqueia de novo, e que a falha mostra a mensagem de rota sem apagar os campos.
   - Arquivos previstos: `core/trips/route.service.ts`, `route.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`.

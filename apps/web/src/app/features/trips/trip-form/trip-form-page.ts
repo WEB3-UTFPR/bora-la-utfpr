@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, ErrorHandler, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -15,9 +15,11 @@ import {
   distinctUntilChanged,
   filter,
   map,
+  merge,
   Observable,
   of,
   startWith,
+  Subscription,
   switchMap,
   take,
   tap,
@@ -36,6 +38,7 @@ import {
 } from '../../../core/address/address.service';
 import { Place, TripDirection, TripServiceError } from '../../../core/trips/trip.model';
 import { TripService } from '../../../core/trips/trip.service';
+import { isRouteServiceError, RouteService } from '../../../core/trips/route.service';
 import { VehicleService } from '../../../core/vehicles/vehicle.service';
 import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
 import { DIRECTION_OPTIONS } from '../trip-search-form/trip-search-form';
@@ -51,6 +54,9 @@ const MEETING_POINT_LABEL = 'Endereço de encontro';
 export const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
 
 export const CEP_FORMAT_MESSAGE = 'Informe um CEP com 8 números.';
+
+export const UNEXPECTED_ROUTE_ERROR_MESSAGE =
+  'Algo deu errado ao calcular a rota. Tente novamente.';
 
 /** Resultado de uma consulta de CEP: o endereço achado ou o erro normalizado do service. */
 type CepLookup = { address: Address; error: null } | { address: null; error: AddressServiceError };
@@ -146,6 +152,8 @@ export class TripFormPage {
   private readonly vehicleService = inject(VehicleService);
   private readonly tripService = inject(TripService);
   private readonly addressService = inject(AddressService);
+  private readonly routeService = inject(RouteService);
+  private readonly errorHandler = inject(ErrorHandler);
 
   protected readonly vehicles = this.vehicleService.vehicles;
   protected readonly hasVehicles = this.vehicleService.hasVehicles;
@@ -207,8 +215,26 @@ export class TripFormPage {
     initialValue: null,
   });
 
-  /** Rota calculada para os dados atuais; preenchida pela Tarefa 4 ("Calcular rota"). */
-  private readonly route = signal<[number, number][] | null>(null);
+  /** Rota calculada para o sentido e o ponto atuais; mudar um dos dois a descarta (CA1). */
+  protected readonly route = signal<[number, number][] | null>(null);
+  /** Mensagem da falha ao calcular a rota (CA6); os campos ficam como estão. */
+  protected readonly routeError = signal<string | null>(null);
+  private routeRequest: Subscription | null = null;
+
+  /** Sem ponto escolhido não há o que calcular. */
+  protected readonly isCalculateRouteDisabled = computed<boolean>(() => {
+    this.formEvents();
+    return !this.tripForm.controls.placeId.value;
+  });
+
+  /** Pontas da rota mostrada, na ordem do sentido: na ida, do ponto ao campus (RN06). */
+  protected readonly routeSummary = computed<string>(() => {
+    const placeId = this.placeId();
+    const placeName = this.places().find((place) => place.id === placeId)?.name ?? '';
+    return this.direction() === 'to-campus'
+      ? `${placeName} → ${CAMPUS_NAME}`
+      : `${CAMPUS_NAME} → ${placeName}`;
+  });
 
   protected readonly isPublishDisabled = computed<boolean>(() => {
     this.formEvents();
@@ -246,7 +272,20 @@ export class TripFormPage {
     initialValue: this.tripForm.controls.direction.value,
   });
 
+  private readonly placeId = toSignal(this.tripForm.controls.placeId.valueChanges, {
+    initialValue: this.tripForm.controls.placeId.value,
+  });
+
   constructor() {
+    // A rota vale só para o sentido e o ponto em que foi calculada (CA1): mudar um deles a
+    // descarta, inclusive a que ainda está sendo calculada.
+    merge(
+      this.tripForm.controls.direction.valueChanges,
+      this.tripForm.controls.placeId.valueChanges,
+    )
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.resetRoute());
+
     // Trocar o veículo muda o limite das vagas (CA3): o valor atual é revalidado.
     this.tripForm.controls.vehicleId.valueChanges
       .pipe(takeUntilDestroyed())
@@ -271,6 +310,35 @@ export class TripFormPage {
         const { street, neighborhood, city } = lookup.address;
         this.tripForm.patchValue({ street, neighborhood, city });
       });
+  }
+
+  /** "Calcular rota": rota de exemplo do ponto escolhido no sentido atual (CA1, CA6). */
+  protected calculateRoute(): void {
+    const { placeId, direction } = this.tripForm.getRawValue();
+    this.resetRoute();
+    this.routeRequest = this.routeService.calculateRoute(placeId, direction).subscribe({
+      next: (route) => this.route.set(route),
+      error: (error: unknown) => this.routeError.set(this.toRouteMessage(error)),
+    });
+  }
+
+  private resetRoute(): void {
+    this.routeRequest?.unsubscribe();
+    this.routeRequest = null;
+    this.route.set(null);
+    this.routeError.set(null);
+  }
+
+  /**
+   * Erro normalizado do service mostra a própria mensagem. Qualquer outro é defeito interno:
+   * vai para o `ErrorHandler` (não some) e a tela mostra uma mensagem genérica sem quebrar.
+   */
+  private toRouteMessage(error: unknown): string {
+    if (isRouteServiceError(error)) {
+      return error.message;
+    }
+    this.errorHandler.handleError(error);
+    return UNEXPECTED_ROUTE_ERROR_MESSAGE;
   }
 
   /** Só o erro normalizado do service vira mensagem; defeito interno segue adiante sem disfarce. */

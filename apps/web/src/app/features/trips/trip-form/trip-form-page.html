@@ -186,6 +186,24 @@
         }
       </div>
 
+      <div class="trip-form-route-step">
+        <p-button
+          type="button"
+          label="Calcular rota"
+          severity="secondary"
+          [disabled]="isCalculateRouteDisabled()"
+          (onClick)="calculateRoute()"
+        />
+        @if (route()) {
+          <p class="trip-form-route" role="status">Rota calculada: {{ routeSummary() }}</p>
+        }
+        @if (routeError(); as message) {
+          <div role="alert">
+            <p-message severity="error" [text]="message" />
+          </div>
+        }
+      </div>
+
       <div class="trip-form-actions">
         <p-button type="submit" label="Publicar" [disabled]="isPublishDisabled()" />
       </div>
