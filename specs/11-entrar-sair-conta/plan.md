@@ -45,6 +45,7 @@
   - Cobre: CA2, CA3, CA4 (parte do serviço).
   - Teste primeiro: `session-store.spec.ts` e `auth.spec.ts` provam que "lembrar" grava no `localStorage` e "não lembrar" no `sessionStorage`; que `restoreSession()` recupera a pessoa; que sessão estragada ou conta inexistente é descartada sem erro; que `signOut()` limpa as duas gavetas mesmo com "lembrar"; e que a sessão gravada não tem senha nem resumo.
   - Arquivos previstos: `core/auth/session-store.ts`, `.spec.ts`, `auth.ts`, `auth.spec.ts`, `app.config.ts`.
+  - Ajuste técnico registrado na execução (2026-12-06, decisão de Gabriel): `core/auth/mock-auth-data.ts` e `mock-auth-data.spec.ts` entram na lista, porque `restoreSession()` precisa buscar a conta pelo `accountId` do bilhete e a camada de dados só buscava por e-mail. Entra `findAccountById(id)` (`GET /mockAuthAccounts/:id`, 404 vira `null`), mantendo o acesso ao json-server só no `MockAuthData`.
 
 - [ ] **Tarefa 4 — Tela de entrada**
   - Cobre: CA9, CA5, CA7 (tela) e CA1 (ida depois de entrar).
