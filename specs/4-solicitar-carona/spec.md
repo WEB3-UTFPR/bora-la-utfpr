@@ -1,6 +1,6 @@
 ---
 issue: 4
-status: rascunho
+status: aprovada
 ---
 
 # US08 — Solicitar uma carona e receber uma decisão
