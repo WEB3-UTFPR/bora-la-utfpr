@@ -27,7 +27,7 @@
   - Teste primeiro: `trip-form-page.spec.ts` prova cada mensagem nova da spec (nenhum dia, horário vazio único e por dia, "Começa em" no passado, nenhuma ocorrência no futuro) e "Publicar" desabilitado com cada uma, mesmo com a rota calculada.
   - Arquivos previstos: `trip-form-page.ts`, `.html`, `.spec.ts`.
 
-- [ ] **Tarefa 3 — Gerar as ocorrências de seis meses**
+- [x] **Tarefa 3 — Gerar as ocorrências de seis meses**
   - Cobre: CA1, CA2, CA3 (as datas e os horários).
   - Teste primeiro: `recurrence.spec.ts` prova os dias certos por seis meses a partir da primeira ocorrência, o horário por dia e o horário único, que ocorrências já passadas ficam de fora, e os ids fixos (o mesmo dado gera os mesmos ids).
   - Arquivos previstos: `core/trips/recurrence.ts`, `recurrence.spec.ts`.
