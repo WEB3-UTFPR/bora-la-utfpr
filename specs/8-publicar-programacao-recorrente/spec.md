@@ -1,6 +1,6 @@
 ---
 issue: 8
-status: rascunho
+status: aprovada
 ---
 
 # US06 — Publicar uma programação recorrente
