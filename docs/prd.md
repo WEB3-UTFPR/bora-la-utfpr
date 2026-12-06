@@ -153,7 +153,7 @@ possa escolher com qual deles oferecerei caronas.
 
 **Regras relacionadas:** RN03, RN05, RN06, RN07.
 
-### US06 — Publicar uma programação recorrente · `Must Have` · `M` · Status: `Ready`
+### US06 — Publicar uma programação recorrente · `Must Have` · `M` · Status: `Live`
 
 **Como** motorista, **eu quero** programar viagens que se repetem durante a semana
 **para que** eu possa oferecer caronas na minha rotina sem cadastrar cada ocorrência
@@ -398,3 +398,4 @@ conclusão da viagem **para que** o histórico de viagens realizadas permaneça 
 | 2026-09-15 | 1.0.0 | Versão inicial produzida pela entrevista `/utf-prd`. |
 | 2026-12-05 | 1.0.1 | US07 passa a `Live` (#9). |
 | 2026-12-06 | 1.0.2 | US05 passa a `Live` (#6). |
+| 2026-12-06 | 1.0.3 | US06 passa a `Live` (#8). |

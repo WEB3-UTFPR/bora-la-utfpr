@@ -8,23 +8,32 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import {
+  departureTimesByDay,
   RELOAD_PLACES_LABEL,
   TripFormPage,
   UNEXPECTED_CEP_ERROR_MESSAGE,
   UNEXPECTED_PLACES_ERROR_MESSAGE,
   UNEXPECTED_PUBLISH_ERROR_MESSAGE,
   UNEXPECTED_ROUTE_ERROR_MESSAGE,
+  UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE,
 } from './trip-form-page';
 import { Vehicle } from '../../../core/vehicles/vehicle.model';
-import { throwError } from 'rxjs';
-import { Place, TripSearchResult } from '../../../core/trips/trip.model';
+import { of, Subject, throwError } from 'rxjs';
+import {
+  Place,
+  PublishedSchedule,
+  SchedulePublishError,
+  TripSearchResult,
+} from '../../../core/trips/trip.model';
 import {
   PLACES_FAILED_MESSAGE,
+  SCHEDULE_PUBLISH_FAILED_MESSAGE,
   toLocalDateKey,
   TripService,
 } from '../../../core/trips/trip.service';
 import { RouteService } from '../../../core/trips/route.service';
 import { AddressService } from '../../../core/address/address.service';
+import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../../core/trips/trip-search.store';
 
 const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
 const PLACES_URL = 'http://localhost:3000/places';
@@ -77,6 +86,8 @@ describe('TripFormPage', () => {
   afterEach(() => {
     httpMock.verify();
     vi.unstubAllGlobals();
+    // A programação publicada lembra a busca no navegador: não vaza para outros testes.
+    localStorage.removeItem(LAST_TRIP_SEARCH_KEY);
   });
 
   /** `answerPlaces: null` quando a busca dos pontos não chega ao HTTP (service substituído). */
@@ -220,6 +231,409 @@ describe('TripFormPage', () => {
   function publishButton(compiled: HTMLElement): HTMLButtonElement | null {
     return formButton(compiled, 'Publicar');
   }
+
+  describe('frequency: one-off or recurring (CA2, CA3, CA10)', () => {
+    const WEEKDAY_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+    /** Botões alternáveis (`role="button"` com `aria-pressed`) de um grupo, pelo rótulo do grupo. */
+    function toggles(compiled: HTMLElement, groupLabel: string): HTMLElement[] {
+      const groups = Array.from(compiled.querySelectorAll<HTMLElement>('form [role="group"]'));
+      const group = groups.find((element) => {
+        const labelId = element.getAttribute('aria-labelledby') ?? '';
+        return compiled.querySelector(`#${labelId}`)?.textContent?.trim() === groupLabel;
+      });
+      return Array.from(group?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? []);
+    }
+
+    function toggle(compiled: HTMLElement, groupLabel: string, label: string): HTMLElement {
+      const button = toggles(compiled, groupLabel).find(
+        (element) => element.textContent?.trim() === label,
+      );
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    }
+
+    function pressed(buttons: HTMLElement[]): string[] {
+      return buttons
+        .filter((button) => button.getAttribute('aria-pressed') === 'true')
+        .map((button) => button.textContent?.trim() ?? '');
+    }
+
+    function labelOf(compiled: HTMLElement, id: string): string | undefined {
+      return compiled.querySelector(`label[for="${id}"]`)?.textContent?.trim();
+    }
+
+    /** Rótulos dos campos de horário por dia, na ordem da tela. */
+    function timesByDayLabels(compiled: HTMLElement): string[] {
+      return Array.from(compiled.querySelectorAll<HTMLInputElement>('input[id^="trip-form-time-"]'))
+        .filter((input) => input.type === 'time')
+        .map((input) => labelOf(compiled, input.id) ?? '');
+    }
+
+    async function chooseRecurring(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      const compiled = await render(fixture);
+      return click(fixture, toggle(compiled, 'Frequência', 'Recorrente (Semestre)'));
+    }
+
+    /**
+     * O PrimeNG repassa a seleção a cada botão por `ngModel`, que só escreve o valor numa
+     * microtarefa: uma segunda passada de detecção mostra o `aria-pressed` atualizado.
+     */
+    async function click(
+      fixture: ComponentFixture<TripFormPage>,
+      element: HTMLElement,
+    ): Promise<HTMLElement> {
+      element.click();
+      await render(fixture);
+      return render(fixture);
+    }
+
+    it('should open in "Viagem Avulsa", like US05, without the recurring fields (CA10)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      const compiled = await render(fixture);
+
+      expect(page.scheduleForm.controls.frequency.value).toBe('once');
+      expect(toggles(compiled, 'Frequência').map((button) => button.textContent?.trim())).toEqual([
+        'Viagem Avulsa',
+        'Recorrente (Semestre)',
+      ]);
+      expect(pressed(toggles(compiled, 'Frequência'))).toEqual(['Viagem Avulsa']);
+      expect(labelOf(compiled, 'trip-form-date')).toBe('Data da viagem');
+      expect(labelOf(compiled, 'trip-form-time')).toBe('Horário de saída');
+      expect(toggles(compiled, 'Dias da semana')).toEqual([]);
+      expect(compiled.querySelector('#trip-form-time-per-day')).toBeNull();
+      expect(compiled.textContent).not.toContain('Válido até');
+
+      // Os controles da programação não deixam a viagem avulsa inválida.
+      page.tripForm.patchValue(VALID_VALUES);
+      expect(page.tripForm.valid).toBe(true);
+    });
+
+    it('should show the weekdays from Monday to Saturday, the single time and "Válido até" after choosing "Recorrente (Semestre)" (CA3)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      let compiled = await chooseRecurring(fixture);
+
+      expect(page.scheduleForm.controls.frequency.value).toBe('weekly');
+      expect(pressed(toggles(compiled, 'Frequência'))).toEqual(['Recorrente (Semestre)']);
+      expect(labelOf(compiled, 'trip-form-date')).toBe('Começa em');
+      const weekdays = toggles(compiled, 'Dias da semana');
+      expect(weekdays.map((button) => button.textContent?.trim())).toEqual(WEEKDAY_LABELS);
+      expect(pressed(weekdays)).toEqual([]);
+      // "Horário diferente por dia" começa desligada: um horário único por padrão (CA3).
+      expect(labelOf(compiled, 'trip-form-time-per-day')).toBe('Horário diferente por dia');
+      expect(compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day')?.checked).toBe(
+        false,
+      );
+      expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
+      expect(timesByDayLabels(compiled)).toEqual([]);
+
+      // Sem dia marcado, o aviso não aparece.
+      page.tripForm.patchValue({ date: '2030-03-04', time: '07:30' });
+      compiled = await render(fixture);
+      expect(compiled.textContent).not.toContain('Válido até');
+
+      // Começa numa segunda; a primeira quarta é 06/03/2030, seis meses depois é 06/09/2030 (uma
+      // sexta), então a última quarta é 04/09/2030 (RN11).
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
+      expect(pressed(toggles(compiled, 'Dias da semana'))).toEqual(['Qua']);
+      expect(page.scheduleForm.controls.weekdays.value).toEqual([3]);
+      expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+        'Válido até 04/09/2030',
+      );
+
+      // Começando numa quinta, a primeira quarta é a da semana seguinte (13/03/2030).
+      page.tripForm.controls.date.setValue('2030-03-07');
+      compiled = await render(fixture);
+      expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+        'Válido até 11/09/2030',
+      );
+
+      // Sem data, o aviso não aparece.
+      page.tripForm.controls.date.setValue('');
+      compiled = await render(fixture);
+      expect(compiled.textContent).not.toContain('Válido até');
+    });
+
+    it('should show in "Válido até" the date of the last real occurrence (RN11)', async () => {
+      // "Agora" é 20/02/2027. 01/03/2027 é segunda; seis meses depois é 01/09/2027, uma quarta:
+      // a última segunda da programação é 30/08/2027.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date(2027, 1, 20, 10, 0));
+        const fixture = await setup(VEHICLES);
+        const page = fixture.componentInstance;
+        let compiled = await chooseRecurring(fixture);
+        page.tripForm.patchValue({ date: '2027-03-01', time: '07:30' });
+
+        compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
+
+        expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+          'Válido até 30/08/2027',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should give the single time to every marked day and, per day, each day its own time (CA2, CA3)', () => {
+      const timesByDay = { '1': '07:30', '2': '', '3': '18:00', '4': '', '5': '', '6': '09:00' };
+
+      expect(
+        departureTimesByDay({ weekdays: [1, 3, 6], timePerDay: false, time: '07:00', timesByDay }),
+      ).toEqual({ 1: '07:00', 3: '07:00', 6: '07:00' });
+      expect(
+        departureTimesByDay({ weekdays: [1, 3], timePerDay: true, time: '07:00', timesByDay }),
+      ).toEqual({ 1: '07:30', 3: '18:00' });
+    });
+
+    it('should show one time for each marked day and hide the single time with "Horário diferente por dia" (CA2)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      let compiled = await chooseRecurring(fixture);
+
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
+      compiled = await click(
+        fixture,
+        compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day') as HTMLInputElement,
+      );
+
+      expect(page.scheduleForm.controls.timePerDay.value).toBe(true);
+      expect(compiled.textContent).toContain('Horário diferente por dia');
+      expect(compiled.querySelector('#trip-form-time')).toBeNull();
+      expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda', 'Horário de quarta']);
+      expect(page.tripForm.controls.time.disabled).toBe(true);
+
+      page.scheduleForm.controls.timesByDay.controls['1'].setValue('07:30');
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
+      expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda']);
+      expect(compiled.querySelector<HTMLInputElement>('#trip-form-time-1')?.value).toBe('07:30');
+
+      // De volta ao horário único.
+      compiled = await click(
+        fixture,
+        compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day') as HTMLInputElement,
+      );
+      expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
+      expect(timesByDayLabels(compiled)).toEqual([]);
+    });
+
+    it('should hide the recurring fields when going back to "Viagem Avulsa", which works as in US05 (CA10)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      let compiled = await chooseRecurring(fixture);
+      page.tripForm.controls.date.setValue('2030-03-04');
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
+      compiled = await click(
+        fixture,
+        compiled.querySelector<HTMLInputElement>('#trip-form-time-per-day') as HTMLInputElement,
+      );
+      expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda']);
+
+      compiled = await click(fixture, toggle(compiled, 'Frequência', 'Viagem Avulsa'));
+
+      expect(page.scheduleForm.controls.frequency.value).toBe('once');
+      expect(labelOf(compiled, 'trip-form-date')).toBe('Data da viagem');
+      expect(toggles(compiled, 'Dias da semana')).toEqual([]);
+      expect(compiled.querySelector('#trip-form-time-per-day')).toBeNull();
+      expect(timesByDayLabels(compiled)).toEqual([]);
+      expect(compiled.textContent).not.toContain('Válido até');
+      expect(compiled.textContent).not.toContain('Horário diferente por dia');
+      expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
+
+      // Escondidos, os controles da programação ficam desabilitados e não bloqueiam a avulsa.
+      const { weekdays, timePerDay, timesByDay } = page.scheduleForm.controls;
+      expect([weekdays.disabled, timePerDay.disabled, timesByDay.disabled]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(page.tripForm.controls.time.enabled).toBe(true);
+      page.tripForm.patchValue(VALID_VALUES);
+      expect(page.tripForm.valid).toBe(true);
+      expect(page.scheduleForm.valid).toBe(true);
+    });
+
+    describe('recurring validation (CA6)', () => {
+      // "Agora" é uma quarta, 06/03/2030, às 10:00; 11/03/2030 é a segunda seguinte.
+      const TODAY = '2030-03-06';
+      const NEXT_MONDAY = '2030-03-11';
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2030, 2, 6, 10, 0));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      function fieldErrors(compiled: HTMLElement): string[] {
+        return Array.from(compiled.querySelectorAll('.trip-form-field-error')).map(
+          (element) => element.textContent?.trim() ?? '',
+        );
+      }
+
+      function field(compiled: HTMLElement, id: string): HTMLInputElement {
+        const input = compiled.querySelector<HTMLInputElement>(`#${id}`);
+        expect(input).toBeTruthy();
+        return input as HTMLInputElement;
+      }
+
+      /** Digita no campo e sai dele, como a pessoa faz. */
+      async function fill(
+        fixture: ComponentFixture<TripFormPage>,
+        id: string,
+        value: string,
+      ): Promise<HTMLElement> {
+        const input = field(fixture.nativeElement as HTMLElement, id);
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event('blur'));
+        return render(fixture);
+      }
+
+      /**
+       * Programação recorrente que começa na segunda seguinte, com o trajeto, o veículo, as vagas
+       * e o horário único preenchidos e a rota calculada; nenhum dia marcado ainda.
+       */
+      async function recurringWithRoute(): Promise<ComponentFixture<TripFormPage>> {
+        const fixture = await setup(VEHICLES);
+        fixture.componentInstance.tripForm.patchValue({ ...VALID_VALUES, date: NEXT_MONDAY });
+        await chooseRecurring(fixture);
+        formButton(fixture.nativeElement as HTMLElement, 'Calcular rota')?.click();
+        await render(fixture);
+        httpMock.expectOne(`${PLACES_URL}/place-centro`).flush(PLACES[1]);
+        httpMock.expectOne(`${PLACES_URL}/place-utfpr`).flush(PLACES[0]);
+        const compiled = await render(fixture);
+        expect(compiled.textContent).toContain('Rota calculada');
+        return fixture;
+      }
+
+      async function markDays(
+        fixture: ComponentFixture<TripFormPage>,
+        ...labels: string[]
+      ): Promise<HTMLElement> {
+        let compiled = fixture.nativeElement as HTMLElement;
+        for (const label of labels) {
+          compiled = await click(fixture, toggle(compiled, 'Dias da semana', label));
+        }
+        return compiled;
+      }
+
+      async function chooseTimePerDay(
+        fixture: ComponentFixture<TripFormPage>,
+      ): Promise<HTMLElement> {
+        return click(
+          fixture,
+          field(fixture.nativeElement as HTMLElement, 'trip-form-time-per-day'),
+        );
+      }
+
+      it('should show "Escolha pelo menos um dia da semana." and disable "Publicar" with no day marked (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        let compiled = await render(fixture);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await markDays(fixture, 'Seg');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(false);
+
+        compiled = await markDays(fixture, 'Seg');
+
+        expect(fieldErrors(compiled)).toEqual(['Escolha pelo menos um dia da semana.']);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(true);
+      });
+
+      it('should show "Informe o horário de saída." and disable "Publicar" when the single time is empty (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        let compiled = await markDays(fixture, 'Seg');
+        expect(publishButton(compiled)?.disabled).toBe(false);
+
+        compiled = await fill(fixture, 'trip-form-time', '');
+
+        expect(fieldErrors(compiled)).toEqual(['Informe o horário de saída.']);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(true);
+      });
+
+      it('should show "Informe o horário de <dia>." for each marked day without time and ignore the hidden single time (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        await markDays(fixture, 'Seg', 'Qua');
+        // O horário único vazio fica escondido no modo por dia: não mostra mensagem nem bloqueia.
+        let compiled = await fill(fixture, 'trip-form-time', '');
+        expect(fieldErrors(compiled)).toEqual(['Informe o horário de saída.']);
+
+        compiled = await chooseTimePerDay(fixture);
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        await fill(fixture, 'trip-form-time-1', '');
+        compiled = await fill(fixture, 'trip-form-time-3', '');
+        expect(fieldErrors(compiled)).toEqual([
+          'Informe o horário de segunda.',
+          'Informe o horário de quarta.',
+        ]);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await fill(fixture, 'trip-form-time-1', '07:30');
+        expect(fieldErrors(compiled)).toEqual(['Informe o horário de quarta.']);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await fill(fixture, 'trip-form-time-3', '18:00');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(false);
+      });
+
+      it('should show "A programação precisa começar hoje ou depois." and disable "Publicar" when "Começa em" is in the past, but accept today (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        await markDays(fixture, 'Seg');
+
+        let compiled = await fill(fixture, 'trip-form-date', '2030-03-05');
+
+        expect(fieldErrors(compiled)).toEqual(['A programação precisa começar hoje ou depois.']);
+        expect(compiled.textContent).not.toContain(PAST_DEPARTURE_MESSAGE);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        // "Começa em" hoje vale, mesmo com o horário de hoje já passado: a regra da US05 não se aplica.
+        compiled = await fill(fixture, 'trip-form-date', TODAY);
+
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(false);
+      });
+
+      it("should accept a schedule that starts today after today's time, starting next week without any message (spec, second adjustment)", async () => {
+        const fixture = await recurringWithRoute();
+        await markDays(fixture, 'Qua');
+        await fill(fixture, 'trip-form-date', TODAY);
+
+        // Começa hoje (quarta, 10:00), só quarta marcada, às 08:00, que já passou: a primeira
+        // viagem é 13/03/2030, e a última quarta até 13/09/2030 é 11/09/2030.
+        let compiled = await fill(fixture, 'trip-form-time', '08:00');
+
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+          'Válido até 11/09/2030',
+        );
+        expect(publishButton(compiled)?.disabled).toBe(false);
+
+        // O mesmo vale com um horário por dia.
+        await chooseTimePerDay(fixture);
+        compiled = await fill(fixture, 'trip-form-time-3', '09:59');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+          'Válido até 11/09/2030',
+        );
+        expect(publishButton(compiled)?.disabled).toBe(false);
+      });
+    });
+  });
 
   describe('validation (CA3, CA5, CA10)', () => {
     function fieldErrors(compiled: HTMLElement): string[] {
@@ -994,6 +1408,234 @@ describe('TripFormPage', () => {
     it('should use the text of the spec for the publish defect, with a small action to take', () => {
       expect(UNEXPECTED_PUBLISH_ERROR_MESSAGE).toBe(
         'Algo deu errado ao publicar a viagem. Confira os dados e toque em "Publicar" de novo.',
+      );
+    });
+  });
+
+  describe('publishing a recurring schedule (CA1, CA7, CA8)', () => {
+    const PLACE_URL = 'http://localhost:3000/places/place-centro';
+    const CAMPUS_URL = 'http://localhost:3000/places/place-utfpr';
+    const ROUTE_SHOWN = 'Rota calculada';
+
+    const PUBLISHED: PublishedSchedule = {
+      scheduleId: 'schedule-server-1',
+      tripCount: 27,
+      firstDate: '2099-01-19',
+      endDate: '2099-07-13',
+    };
+
+    function failed(scheduleId: string | null): SchedulePublishError {
+      return {
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId,
+      };
+    }
+
+    /** "Recorrente (Semestre)" às segundas, 07:30, a partir de amanhã, com a rota calculada. */
+    async function recurringReadyToPublish(): Promise<ComponentFixture<TripFormPage>> {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      page.tripForm.patchValue(VALID_VALUES);
+      page.scheduleForm.patchValue({ frequency: 'weekly', weekdays: [1] });
+      await render(fixture);
+      formButton(fixture.nativeElement as HTMLElement, 'Calcular rota')?.click();
+      await render(fixture);
+      httpMock.expectOne(PLACE_URL).flush(PLACES[1]);
+      httpMock.expectOne(CAMPUS_URL).flush(PLACES[0]);
+      const compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      return fixture;
+    }
+
+    async function clickPublish(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      publishButton(fixture.nativeElement as HTMLElement)?.click();
+      return render(fixture);
+    }
+
+    function spyPublishSchedule() {
+      return vi.spyOn(TestBed.inject(TripService), 'publishSchedule');
+    }
+
+    function stubNavigation(): ReturnType<typeof vi.spyOn> {
+      return vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    }
+
+    const EXPECTED_INPUT = {
+      vehicleId: 'vehicle-1',
+      direction: 'to-campus',
+      meetingAddress: {
+        street: 'Rua XV de Novembro',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Guarapuava',
+      },
+      route: expect.any(Array),
+      offeredSeats: 3,
+      startDate: VALID_VALUES.date,
+      timesByDay: { 1: '07:30' },
+    };
+
+    it('should publish the schedule with publishSchedule, not as a one-off trip (CA1)', async () => {
+      stubNavigation();
+      const publishSchedule = spyPublishSchedule().mockReturnValue(of(PUBLISHED));
+      const publishTrip = vi.spyOn(TestBed.inject(TripService), 'publishTrip');
+      const fixture = await recurringReadyToPublish();
+
+      const compiled = await clickPublish(fixture);
+
+      expect(publishSchedule).toHaveBeenCalledTimes(1);
+      expect(publishSchedule).toHaveBeenCalledWith(EXPECTED_INPUT, null);
+      expect(publishTrip).not.toHaveBeenCalled();
+      // Programação já publicada: não dá para publicar de novo enquanto a tela troca.
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should open the search of US07 filled with the first occurrence and the summary in the state (CA4)', async () => {
+      const navigate = stubNavigation();
+      spyPublishSchedule().mockReturnValue(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+
+      // A busca abre com a busca lembrada: ponto, sentido e data da primeira ocorrência.
+      expect(TestBed.inject(TripSearchStore).lastSearch()).toEqual({
+        placeId: 'place-centro',
+        direction: 'to-campus',
+        date: '2099-01-19',
+        placeName: 'Praça Cleve',
+      });
+      // A busca mostra "Programação publicada: ..." só para quem chega por aqui.
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledWith('/trips', {
+        state: { scheduleSummary: { count: 27, until: '2099-07-13' } },
+      });
+    });
+
+    it('should not create any trip when the person leaves the screen before publishing the schedule (CA9)', async () => {
+      const fixture = await recurringReadyToPublish();
+
+      fixture.destroy();
+
+      httpMock.expectNone((request) => request.method === 'POST');
+    });
+
+    it('should not publish when the schedule is invalid, with the same condition that disables "Publicar" (CA6)', async () => {
+      const publishSchedule = spyPublishSchedule();
+      const fixture = await recurringReadyToPublish();
+      fixture.componentInstance.scheduleForm.controls.weekdays.setValue([]);
+      let compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      compiled.querySelector('form')?.dispatchEvent(new Event('submit'));
+      compiled = await render(fixture);
+
+      expect(publishSchedule).not.toHaveBeenCalled();
+      expect(compiled.textContent).toContain('Escolha pelo menos um dia da semana.');
+    });
+
+    it('should disable "Publicar" while sending and ignore repeated clicks (CA7)', async () => {
+      stubNavigation();
+      const sending = new Subject<PublishedSchedule>();
+      const publishSchedule = spyPublishSchedule().mockReturnValue(sending);
+      const fixture = await recurringReadyToPublish();
+
+      let compiled = await clickPublish(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      compiled = await clickPublish(fixture);
+      compiled.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await render(fixture);
+
+      expect(publishSchedule).toHaveBeenCalledTimes(1);
+      sending.next(PUBLISHED);
+      sending.complete();
+    });
+
+    it('should show the schedule publish message, keep the fields and allow a new try when publishing fails (CA7)', async () => {
+      const navigate = stubNavigation();
+      spyPublishSchedule().mockReturnValue(throwError(() => failed(null)));
+      const fixture = await recurringReadyToPublish();
+      const page = fixture.componentInstance;
+
+      const compiled = await clickPublish(fixture);
+
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        'Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em "Publicar" de novo.',
+      );
+      expect(page.tripForm.getRawValue()).toEqual({ ...VALID_VALUES, cep: '' });
+      expect(page.scheduleForm.controls.frequency.value).toBe('weekly');
+      expect(page.scheduleForm.controls.weekdays.value).toEqual([1]);
+      expect(compiled.textContent).toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should try again with the schedule id kept by the server after a failure (CA8)', async () => {
+      stubNavigation();
+      const publishSchedule = spyPublishSchedule()
+        .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
+        .mockReturnValueOnce(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+      const compiled = await clickPublish(fixture);
+
+      expect(publishSchedule).toHaveBeenNthCalledWith(1, EXPECTED_INPUT, null);
+      expect(publishSchedule).toHaveBeenNthCalledWith(2, EXPECTED_INPUT, 'schedule-server-1');
+      expect(compiled.querySelector('form [role="alert"]')).toBeNull();
+    });
+
+    it('should forget the schedule id once the undo deleted the schedule (CA8)', async () => {
+      stubNavigation();
+      const publishSchedule = spyPublishSchedule()
+        .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
+        .mockReturnValueOnce(throwError(() => failed(null)))
+        .mockReturnValueOnce(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+      await clickPublish(fixture);
+      await clickPublish(fixture);
+
+      expect(publishSchedule.mock.calls.map((call) => call[1])).toEqual([
+        null,
+        'schedule-server-1',
+        null,
+      ]);
+    });
+
+    it('should report an unexpected schedule defect to the ErrorHandler with the generic message, keeping the saved id', async () => {
+      const navigate = stubNavigation();
+      const handleError = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      const defect = new Error('defeito interno');
+      const publishSchedule = spyPublishSchedule()
+        .mockReturnValueOnce(throwError(() => failed('schedule-server-1')))
+        .mockReturnValueOnce(throwError(() => defect))
+        .mockReturnValueOnce(of(PUBLISHED));
+      const fixture = await recurringReadyToPublish();
+
+      await clickPublish(fixture);
+      const compiled = await clickPublish(fixture);
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expect(compiled.textContent).not.toContain(SCHEDULE_PUBLISH_FAILED_MESSAGE);
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE,
+      );
+      expect(compiled.querySelector('form')).toBeTruthy();
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+
+      await clickPublish(fixture);
+      expect(publishSchedule).toHaveBeenNthCalledWith(3, EXPECTED_INPUT, 'schedule-server-1');
+    });
+
+    it('should use the text of the spec for the schedule publish defect', () => {
+      expect(UNEXPECTED_SCHEDULE_PUBLISH_ERROR_MESSAGE).toBe(
+        'Algo deu errado ao publicar a programação. Confira os dados e toque em "Publicar" de novo.',
       );
     });
   });

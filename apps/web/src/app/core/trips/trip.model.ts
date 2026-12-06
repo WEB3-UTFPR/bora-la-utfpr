@@ -1,3 +1,5 @@
+import { Weekday } from './recurrence';
+
 export type TripDirection = 'to-campus' | 'from-campus';
 
 export interface Place {
@@ -54,20 +56,53 @@ export interface PublishTripInput {
   offeredSeats: number;
 }
 
+/** O que a pessoa preenche para publicar uma programação recorrente (US06). */
+export interface PublishScheduleInput extends Omit<PublishTripInput, 'date' | 'time'> {
+  /** "Começa em", no formato YYYY-MM-DD. */
+  startDate: string;
+  /** Horário (HH:mm) de cada dia marcado, como `buildOccurrences` recebe. */
+  timesByDay: Partial<Record<Weekday, string>>;
+}
+
+/** Programação publicada: todas as ocorrências existem, uma vez cada (CA1, CA8). */
+export interface PublishedSchedule {
+  /** Id que o servidor deu à programação. */
+  scheduleId: string;
+  /** Quantas viagens a programação tem. */
+  tripCount: number;
+  /** Data (YYYY-MM-DD) da primeira ocorrência. */
+  firstDate: string;
+  /** Data (YYYY-MM-DD) da última ocorrência. */
+  endDate: string;
+}
+
 /**
  * `NETWORK_ERROR`: a consulta falhou (servidor fora do ar ou sem internet, CA7).
  * `TRIP_UNAVAILABLE`: a viagem não existe, foi cancelada, lotou ou já saiu (CA5).
  * `PLACE_UNAVAILABLE`: o local escolhido para a busca não existe mais.
  * `PUBLISH_FAILED`: a viagem não foi salva (servidor fora do ar ou sem internet, US05 CA7).
+ * `SCHEDULE_PUBLISH_FAILED`: a programação não foi publicada (US06 CA7); a `message` diz se o que esta
+ * tentativa salvou foi desfeito ou se sobraram viagens porque o desfazer também falhou (CA8).
  */
 export type TripErrorCode =
   | 'NETWORK_ERROR'
   | 'TRIP_UNAVAILABLE'
   | 'PLACE_UNAVAILABLE'
-  | 'PUBLISH_FAILED';
+  | 'PUBLISH_FAILED'
+  | 'SCHEDULE_PUBLISH_FAILED';
 
 /** Erro normalizado da camada de dados de viagens (architecture §2.1). */
 export interface TripServiceError {
   code: TripErrorCode;
   message: string;
+}
+
+/** Falha da publicação da programação (US06 CA7). */
+export interface SchedulePublishError extends TripServiceError {
+  code: 'SCHEDULE_PUBLISH_FAILED';
+  /**
+   * Programação que continua salva depois do desfazer, para a nova tentativa reaproveitar (CA8);
+   * `null` quando ela não existe (não chegou a ser criada ou foi apagada no desfazer).
+   */
+  scheduleId: string | null;
 }

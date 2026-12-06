@@ -2,7 +2,7 @@ import { Component, computed, DestroyRef, ErrorHandler, inject, signal } from '@
 import { DatePipe, I18nPluralPipe } from '@angular/common';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of, Subscription, switchMap, tap } from 'rxjs';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { Tag } from 'primeng/tag';
@@ -25,6 +25,27 @@ export const UNEXPECTED_SEARCH_ERROR_MESSAGE =
 export const UNEXPECTED_PLACES_ERROR_MESSAGE =
   'Algo deu errado ao carregar os locais. Tente novamente.';
 
+/**
+ * Resumo que a tela da programação (US06) passa à busca no `state` da navegação, para a mensagem
+ * "Programação publicada: <N> viagens até <DD/MM/AAAA>." (CA4).
+ */
+export interface ScheduleSummary {
+  /** Quantas viagens a programação tem. */
+  count: number;
+  /** Data (YYYY-MM-DD) da última ocorrência. */
+  until: string;
+}
+
+/** Resumo deixado pela publicação da programação; sem ele (ou fora do formato), nada aparece. */
+function readScheduleSummary(router: Router): ScheduleSummary | null {
+  const summary: unknown = router.currentNavigation()?.extras.state?.['scheduleSummary'];
+  if (typeof summary !== 'object' || summary === null) {
+    return null;
+  }
+  const { count, until } = summary as Record<string, unknown>;
+  return typeof count === 'number' && typeof until === 'string' ? { count, until } : null;
+}
+
 /** O que a tela mostra no alerta; "Tentar novamente" só quando repetir pode resolver. */
 interface PageAlert {
   message: string;
@@ -45,6 +66,12 @@ export class TripsPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly tripSearchStore = inject(TripSearchStore);
   private readonly errorHandler = inject(ErrorHandler);
+
+  /**
+   * Quem acabou de publicar uma programação (US06) chega com `state.scheduleSummary` e vê
+   * "Programação publicada: ..."; quem abre a busca de outro jeito não vê nada.
+   */
+  protected readonly scheduleSummary = readScheduleSummary(inject(Router));
 
   /** A tela abre preenchida com a última busca realizada, quando houver (CA9). */
   private readonly rememberedSearch = this.tripSearchStore.lastSearch();
@@ -84,6 +111,12 @@ export class TripsPage {
   protected readonly seatsLabel: Record<string, string> = {
     '=1': '1 vaga disponível',
     other: '# vagas disponíveis',
+  };
+
+  /** "1 viagem" no singular, "N viagens" no plural (US06, quinto ajuste da spec). */
+  protected readonly scheduleTripsLabel: Record<string, string> = {
+    '=1': '1 viagem',
+    other: '# viagens',
   };
 
   constructor() {
