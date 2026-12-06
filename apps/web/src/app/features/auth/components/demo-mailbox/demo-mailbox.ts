@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth';
 import { AuthError } from '../../../../core/auth/auth.model';
+import { extractLinkToken } from '../../../../core/auth/link-token';
 
 @Component({
   selector: 'app-demo-mailbox',
@@ -57,12 +58,5 @@ export class DemoMailbox {
       });
   }
 
-  extractToken(link: string): string {
-    const queryIndex = link.indexOf('?');
-    if (queryIndex === -1) {
-      return '';
-    }
-    const params = new URLSearchParams(link.slice(queryIndex + 1));
-    return params.get('token') ?? '';
-  }
+  readonly extractToken = extractLinkToken;
 }

@@ -19,6 +19,10 @@ import {
   AuthError,
   ConfirmationResult,
   MockAuthAccount,
+  MockAuthMessage,
+  PasswordResetRequestResult,
+  PasswordResetStatus,
+  PasswordResetTokenStatus,
   SignInPayload,
   SignUpDeliveryStatus,
   SignUpPayload,
@@ -41,6 +45,9 @@ const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
 const SIGN_UP_TIMEOUT_MS = 15_000;
 const SIGN_IN_TIMEOUT_MS = 15_000;
+const RESET_REQUEST_TIMEOUT_MS = 15_000;
+const RESET_CHECK_TIMEOUT_MS = 15_000;
+const RESET_PASSWORD_TIMEOUT_MS = 15_000;
 // Mais curto que os outros: a retomada roda antes da primeira tela (provideAppInitializer).
 const RESTORE_SESSION_TIMEOUT_MS = 5_000;
 
@@ -79,6 +86,37 @@ async function matchesPassword(
   }
 
   return (await hashPassword(password, account.passwordSalt)) === account.passwordHash;
+}
+
+function createResetRequestFailedError(): AuthError {
+  return {
+    code: 'RESET_REQUEST_FAILED',
+    message:
+      'Não foi possível enviar o link agora. Verifique sua conexão e toque em "Enviar link" de novo.',
+  };
+}
+
+function createResetCheckFailedError(): AuthError {
+  return {
+    code: 'RESET_CHECK_FAILED',
+    message: 'Não foi possível conferir o link agora. Verifique sua conexão e tente de novo.',
+  };
+}
+
+function createResetFailedError(): AuthError {
+  return {
+    code: 'RESET_FAILED',
+    message:
+      'Não foi possível salvar a nova senha. Sua senha anterior continua valendo. Toque em "Salvar nova senha" de novo.',
+  };
+}
+
+function createResetUnknownError(): AuthError {
+  return {
+    code: 'RESET_UNKNOWN',
+    message:
+      'Não conseguimos confirmar se a senha foi alterada. Tente entrar com a nova senha. Se não funcionar, peça outro link.',
+  };
 }
 
 function normalizeConfirmationError(error: unknown): AuthError {
@@ -377,6 +415,97 @@ export class AuthService {
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {
     this.simulateDeliveryFailure.set(shouldFail);
+  }
+
+  // TODO #22: pedido de recuperação simulado; na E3 o Supabase Auth envia o e-mail real.
+  /**
+   * Pede o link de recuperação da senha (US03). Com ou sem conta, responde do mesmo
+   * jeito; só a conta existente ganha um link e a mensagem de demonstração (CA1, CA5).
+   * A falha simulada, um erro HTTP ou o tempo esgotado viram RESET_REQUEST_FAILED (CA6);
+   * defeito interno segue adiante sem disfarce.
+   */
+  requestPasswordReset(email: string): Observable<PasswordResetRequestResult> {
+    return defer(() => {
+      if (this.simulateDeliveryFailure()) {
+        return throwError(() => createResetRequestFailedError());
+      }
+
+      return this.mockAuthData.findAccountByEmail(normalizeEmail(email)).pipe(
+        switchMap((account) =>
+          account
+            ? this.mockAuthData.issuePasswordResetLink(account)
+            : of<MockAuthMessage | null>(null),
+        ),
+        timeout(RESET_REQUEST_TIMEOUT_MS),
+        map((demoMessage) => ({ demoMessage })),
+        catchError((error: unknown) =>
+          throwError(() =>
+            error instanceof HttpErrorResponse || error instanceof TimeoutError
+              ? createResetRequestFailedError()
+              : error,
+          ),
+        ),
+      );
+    });
+  }
+
+  // TODO #22: conferência simulada do link; na E3 o Supabase Auth valida o link de recuperação.
+  /**
+   * Diz se o link de recuperação ainda permite trocar a senha (US03 CA4).
+   * Um erro HTTP ou o tempo esgotado viram RESET_CHECK_FAILED; defeito interno segue
+   * adiante sem disfarce.
+   */
+  checkPasswordResetToken(token: string): Observable<PasswordResetTokenStatus> {
+    return this.mockAuthData.findUsablePasswordResetLink(token).pipe(
+      timeout(RESET_CHECK_TIMEOUT_MS),
+      map((account): PasswordResetTokenStatus => (account ? 'valid' : 'invalid')),
+      catchError((error: unknown) =>
+        throwError(() =>
+          error instanceof HttpErrorResponse || error instanceof TimeoutError
+            ? createResetCheckFailedError()
+            : error,
+        ),
+      ),
+    );
+  }
+
+  // TODO #22: troca de senha simulada; na E3 o Supabase Auth troca a senha.
+  /**
+   * Troca a senha pelo link de recuperação, conferido de novo porque pode ter vencido com
+   * a tela aberta (US03 CA2, CA4). Não conecta a pessoa.
+   * - erro do servidor, ou qualquer falha antes do PATCH: RESET_FAILED, a senha anterior vale (CA6);
+   * - conexão caída durante o PATCH ou tempo esgotado: RESET_UNKNOWN, sem afirmar nada (CA9);
+   * - defeito interno segue adiante sem disfarce.
+   */
+  resetPassword(token: string, newPassword: string): Observable<PasswordResetStatus> {
+    return this.mockAuthData.findUsablePasswordResetLink(token).pipe(
+      switchMap((account) => {
+        if (!account) {
+          return of<PasswordResetStatus>('invalid');
+        }
+
+        return this.mockAuthData.savePasswordReset(account, token, newPassword).pipe(
+          map((): PasswordResetStatus => 'reset'),
+          catchError((error: unknown) =>
+            throwError(() =>
+              error instanceof HttpErrorResponse && error.status === 0
+                ? createResetUnknownError()
+                : error,
+            ),
+          ),
+        );
+      }),
+      timeout(RESET_PASSWORD_TIMEOUT_MS),
+      catchError((error: unknown) => {
+        if (error instanceof TimeoutError) {
+          return throwError(() => createResetUnknownError());
+        }
+
+        return throwError(() =>
+          error instanceof HttpErrorResponse ? createResetFailedError() : error,
+        );
+      }),
+    );
   }
 
   confirmEmail(token: string): Observable<ConfirmationResult> {

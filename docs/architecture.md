@@ -427,6 +427,9 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US02 (#11) | todas | `Navigation` (`shared/layout/navigation/`): desconectado, "Entrar" e "Criar conta"; conectado, primeiro nome e "Sair" | `AuthService.signOut`, `restoreSession` (no `provideAppInitializer`); `SessionStore` (`core/auth/session-store.ts`) | navegador: chave `bora-la.session` com `{ accountId, userId }` no `localStorage` (lembrar) ou no `sessionStorage` |
 | US02 (#11) | `/vehicles`, `/trips/new` | `signedInGuard` e `driverGuard` (`core/auth/auth.guards.ts`) | sem sessão → `/auth/sign-in?returnUrl=`; pendente ou bloqueado → `/trips` | — |
 | US02 (#11) | `/trips` | `TripsPage` mostra "Você saiu da sua conta." (pelo `state` da navegação) e o aviso de e-mail pendente (com reenvio) ou de conta suspensa | `AuthService.accountNotice`, `AuthService.resendConfirmation` | — |
+| US03 (#15) | `/auth/sign-in` | `SignIn` ganha o link "Esqueci minha senha?" | — | — |
+| US03 (#15) | `/auth/forgot-password` | `ForgotPassword` (`features/auth/forgot-password/`): e-mail, a mesma frase com ou sem conta e a caixa de entrada simulada | `AuthService.requestPasswordReset` (`GET /mockAuthAccounts?email=`; com conta, `MockAuthData.issuePasswordResetLink` num único `PATCH`); `extractLinkToken` (`core/auth/link-token.ts`) | `db.json`: `mockAuthAccounts` com `passwordResetLinks` (opcional: `token`, `issuedAt`, `expiresAt`, `status`) |
+| US03 (#15) | `/auth/reset-password?token=` | `ResetPassword` (`features/auth/reset-password/`): confere o link ao abrir; nova senha e confirmação | `AuthService.checkPasswordResetToken`, `AuthService.resetPassword` (sal e resumo novos e link `used` num único `PATCH`; códigos `RESET_CHECK_FAILED`, `RESET_FAILED`, `RESET_UNKNOWN`) | idem |
 
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. Desde a US02, veículos e
 viagens usam o perfil de quem entrou (`AuthService.currentUser`); sem sessão, nada é
@@ -464,6 +467,12 @@ senha `demo1234`: `motorista@demo.boralautfpr.com.br` (confirmada, perfil
 `user-demo-1`), `pendente@demo.boralautfpr.com.br` (e-mail pendente) e
 `bloqueada@demo.boralautfpr.com.br` (bloqueada).
 
+Apoio da US03: o link de recuperação é simulado como o de confirmação da US01
+(`// TODO #22`): vale 1 hora, é de uso único e um pedido novo invalida o anterior
+(`superseded`). A mensagem de demonstração volta só para a tela de pedido; o
+`lastMessage` da US01 não é tocado. A troca grava a senha nova e o link como usado
+no mesmo `PATCH`, não conecta a pessoa e não muda `emailConfirmedAt` nem `blockedUntil`.
+
 ---
 
 ## 📅 7. Histórico
@@ -477,6 +486,7 @@ senha `demo1234`: `motorista@demo.boralautfpr.com.br` (confirmada, perfil
 | 2026-12-06 | 1.4.0 | US05 implementada: `/trips/new` no §6, `AddressService` (ViaCEP, ID20 na E2), `RouteService` de exemplo e `TripService.publishTrip`. |
 | 2026-12-06 | 1.5.0 | US06 implementada: programação recorrente em `/trips/new`, coleção `recurringSchedules`, `TripService.publishSchedule` e `direction`/`meetingAddress` no glossário de `RecurringSchedule`. |
 | 2026-12-06 | 1.6.0 | US02 implementada: `/auth/sign-in`, sessão em `bora-la.session` (`SessionStore`), guards de `/vehicles` e `/trips/new`, menu conectado e contas de demonstração; fim da pessoa fixa `user-demo-1`. |
+| 2026-12-06 | 1.7.0 | US03 implementada: `/auth/forgot-password` e `/auth/reset-password`, link "Esqueci minha senha?" na entrada, `passwordResetLinks` em `mockAuthAccounts` e `extractLinkToken` em `core/auth/`. |
 
 ## Conferência das declarações exigidas pela disciplina
 

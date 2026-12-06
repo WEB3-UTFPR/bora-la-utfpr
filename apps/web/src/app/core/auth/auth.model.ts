@@ -20,6 +20,16 @@ export interface ConfirmationLink {
   status: ConfirmationLinkStatus;
 }
 
+export type PasswordResetLinkStatus = 'active' | 'superseded' | 'used';
+
+// TODO #22: link de recuperação da senha simulado; na E3 o Supabase Auth emite o link.
+export interface PasswordResetLink {
+  token: string;
+  issuedAt: string;
+  expiresAt: string;
+  status: PasswordResetLinkStatus;
+}
+
 export interface MockAuthMessage {
   recipient: string;
   link: string;
@@ -40,6 +50,9 @@ export interface MockAuthAccount {
   /** Data e hora (ISO) até quando a conta está bloqueada (RN18). */
   // TODO #14: preenchido à mão nos dados de demonstração; na US12 o bloqueio passa a ser aplicado pelo sistema.
   blockedUntil?: string | null;
+  // TODO #22: links de recuperação da senha (US03). Opcional porque contas criadas
+  // antes da US03 não o têm.
+  passwordResetLinks?: PasswordResetLink[];
 }
 
 export type ConfirmationStatus = 'confirmed' | 'already-confirmed' | 'invalid';
@@ -69,6 +82,17 @@ export interface AuthError {
   message: string;
   fieldErrors?: Record<string, string>;
 }
+
+/** Resultado do pedido de recuperação: a mensagem só existe quando a conta existe (US03 CA5). */
+export interface PasswordResetRequestResult {
+  demoMessage: MockAuthMessage | null;
+}
+
+/** Situação do link de recuperação ao abrir a tela de nova senha (US03 CA4). */
+export type PasswordResetTokenStatus = 'valid' | 'invalid';
+
+/** Resultado da troca de senha: trocada, ou link que não vale mais (US03 CA2, CA4). */
+export type PasswordResetStatus = 'reset' | 'invalid';
 
 export interface SignInPayload {
   email: string;

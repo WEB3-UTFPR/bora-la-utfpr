@@ -1,6 +1,6 @@
 import { ErrorHandler, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter, Router, UrlTree } from '@angular/router';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth';
 import { AuthError, SignInPayload, User } from '../../../core/auth/auth.model';
@@ -109,7 +109,39 @@ describe('SignIn (US02, Tarefa 4 — Tela de entrada)', () => {
 
       const signUpLink = element.querySelector<HTMLAnchorElement>('a[href="/auth/sign-up"]');
       expect(signUpLink?.textContent?.trim()).toBe('Criar conta');
-      expect(element.textContent).not.toContain('Esqueci minha senha');
+    });
+  });
+
+  describe('US03 CA7 — "Esqueci minha senha?"', () => {
+    function forgotPasswordLink(): HTMLAnchorElement | undefined {
+      return [...element.querySelectorAll<HTMLAnchorElement>('a')].find(
+        (link) => link.textContent?.trim() === 'Esqueci minha senha?',
+      );
+    }
+
+    it('shows the link to /auth/forgot-password below the password field', () => {
+      const link = forgotPasswordLink();
+
+      expect(link?.getAttribute('href')).toBe('/auth/forgot-password');
+      const passwordField = input('sign-in-password');
+      expect(
+        passwordField.compareDocumentPosition(link!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        link!.compareDocumentPosition(input('sign-in-remember-me')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it('goes to /auth/forgot-password when tapped', async () => {
+      forgotPasswordLink()?.click();
+      await fixture.whenStable();
+
+      expect(router.navigateByUrl).toHaveBeenCalledTimes(1);
+      const [target] = vi.mocked(router.navigateByUrl).mock.calls[0];
+      expect(target instanceof UrlTree ? router.serializeUrl(target) : target).toBe(
+        '/auth/forgot-password',
+      );
     });
   });
 
