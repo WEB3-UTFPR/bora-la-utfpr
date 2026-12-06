@@ -42,7 +42,6 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 | Nenhum dia marcado | `"Escolha pelo menos um dia da semana."` |
 | Horário vazio (único ou de um dia) | `"Informe o horário de saída."` / `"Informe o horário de <dia>."` |
 | "Começa em" no passado | `"A programação precisa começar hoje ou depois."` |
-| Nenhuma ocorrência no futuro (ex.: só hoje, com horário que já passou) | `"Nenhuma viagem cai depois de agora. Confira os dias e os horários."` |
 | Publicação da programação falhou | `"Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em \"Publicar\" de novo."` |
 | Publicação com defeito interno | `"Algo deu errado ao publicar a programação. Confira os dados e toque em \"Publicar\" de novo."` |
 | Programação publicada | `"Programação publicada: <N> viagens até <DD/MM/AAAA>."` (na busca) |
@@ -54,7 +53,7 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 - [ ] **CA3 — Dado** que uso um horário único, **quando** eu publicar, **então** todas as ocorrências dos dias marcados saem nesse horário.
 - [ ] **CA4 — Dado** que a programação foi publicada, **quando** qualquer pessoa, inclusive visitante, buscar na US07 pelo ponto, sentido e data de uma ocorrência, **então** encontra a viagem nessa data e horário; e logo após publicar eu vejo a mensagem de sucesso na busca já mostrando a primeira ocorrência.
 - [ ] **CA5 — Dado** que a programação gerou várias ocorrências, **quando** eu olhar as viagens criadas, **então** cada ocorrência é uma viagem separada, com as suas próprias vagas, e mudar as vagas de uma não muda as outras. (A prova com passageiro aceito fica para a US08.)
-- [ ] **CA6 — Dado** que falta dia, horário, "Começa em" ou outra informação obrigatória, ou "Começa em" está no passado, ou nenhuma ocorrência cai no futuro, **quando** eu tentar publicar, **então** cada problema mostra sua mensagem e "Publicar" fica desabilitado.
+- [ ] **CA6 — Dado** que falta dia, horário, "Começa em" ou outra informação obrigatória, ou "Começa em" está no passado, **quando** eu tentar publicar, **então** cada problema mostra sua mensagem e "Publicar" fica desabilitado.
 - [ ] **CA7 — Dado** uma programação válida, **quando** uma falha impedir salvar todas as ocorrências, **então** nenhuma viagem dessa programação fica publicada, vejo a mensagem de publicação, os campos continuam preenchidos, posso tentar de novo e o botão fica desabilitado enquanto envia.
 - [ ] **CA8 — Dado** que estou repetindo a publicação da mesma programação depois de uma falha, **quando** ela for concluída, **então** cada ocorrência existe uma única vez, sem viagens duplicadas.
 - [ ] **CA9 — Dado** que comecei a preencher a programação e saí da tela antes de publicar, **quando** a navegação ocorrer, **então** nenhuma viagem é criada.
@@ -66,6 +65,10 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 > Ajuste depois da aprovação, escolhido por Gabriel em 2026-12-06 para seguir o
 > protótipo do Stitch: nomes "Viagem Avulsa" / "Recorrente (Semestre)", dias de
 > segunda a sábado e o aviso "Válido até <DD/MM/AAAA>".
+>
+> Segundo ajuste, escolhido por Gabriel em 2026-12-06: sai a regra "Nenhuma viagem
+> cai depois de agora", porque com seis meses de viagens sempre há uma no futuro. Se o
+> horário de hoje já passou, a programação começa na semana seguinte, sem erro.
 
 ## Fora de escopo
 
