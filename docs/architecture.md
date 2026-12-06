@@ -423,9 +423,14 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US05 (#6) | `/trips/:tripId` | `TripDetailPage` mostra "Viagem publicada!" quando chega pelo `state` da navegação | — | — |
 | US06 (#8) | `/trips/new` | `TripFormPage` com a escolha "Viagem Avulsa" / "Recorrente (Semestre)", dias de segunda a sábado e horário único ou por dia | `TripService.publishSchedule` (`POST /recurringSchedules` e um `POST /trips` por ocorrência; na nova tentativa, `GET`, `PUT` e acerto das viagens); `buildOccurrences` (`core/trips/recurrence.ts`) | `db.json`: coleção `recurringSchedules`; `trips` com `recurringScheduleId` |
 | US06 (#8) | `/trips` | `TripsPage` mostra "Programação publicada: N viagens até DD/MM/AAAA." quando chega pelo `state` da navegação, com a busca da primeira ocorrência | `TripSearchStore` | — |
+| US02 (#11) | `/auth/sign-in` | `SignInPage` (`features/auth/sign-in/`): e-mail, senha e "Lembrar de mim neste aparelho"; volta ao `returnUrl` interno ou vai para `/trips` | `AuthService.signIn` (`GET /mockAuthAccounts?email=`, compara o resumo da senha com `hashPassword`, `core/auth/password-hash.ts`; depois `GET /users?authUserId=`) | `db.json`: `mockAuthAccounts` com `passwordSalt`, `passwordHash` e `blockedUntil` (opcional) |
+| US02 (#11) | todas | `Navigation` (`shared/layout/navigation/`): desconectado, "Entrar" e "Criar conta"; conectado, primeiro nome e "Sair" | `AuthService.signOut`, `restoreSession` (no `provideAppInitializer`); `SessionStore` (`core/auth/session-store.ts`) | navegador: chave `bora-la.session` com `{ accountId, userId }` no `localStorage` (lembrar) ou no `sessionStorage` |
+| US02 (#11) | `/vehicles`, `/trips/new` | `signedInGuard` e `driverGuard` (`core/auth/auth.guards.ts`) | sem sessão → `/auth/sign-in?returnUrl=`; pendente ou bloqueado → `/trips` | — |
+| US02 (#11) | `/trips` | `TripsPage` mostra "Você saiu da sua conta." (pelo `state` da navegação) e o aviso de e-mail pendente (com reenvio) ou de conta suspensa | `AuthService.accountNotice`, `AuthService.resendConfirmation` | — |
 
-Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. O usuário ativo é um
-substituto fixo (`user-demo-1`, `// TODO #22`) até o Supabase Auth da E3.
+Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. Desde a US02, veículos e
+viagens usam o perfil de quem entrou (`AuthService.currentUser`); sem sessão, nada é
+buscado nem gravado.
 
 Apoio da US07: a URL base do json-server fica num único `InjectionToken`
 (`API_BASE_URL`, `core/api/`), usado por todos os Services (`// TODO #22`).
@@ -450,6 +455,15 @@ programação salva, e a nova tentativa acerta essa programação e as viagens d
 duplicar (identidade: programação + `departureAt`). A troca por uma chamada atômica
 no Supabase fica com o `// TODO #22`.
 
+Apoio da US02: a conta, o resumo da senha e a sessão são simulados no json-server e no
+navegador (`// TODO #22`, Supabase Auth na E3). O cadastro da US01 grava em
+`mockAuthAccounts` um resumo SHA-256 com sal (Web Crypto), nunca a senha, e nunca no
+perfil (`users`). A sessão guarda só `{ accountId, userId }`. Uma conta está bloqueada
+enquanto `blockedUntil` estiver no futuro (RN18). Contas de demonstração, todas com a
+senha `demo1234`: `motorista@demo.boralautfpr.com.br` (confirmada, perfil
+`user-demo-1`), `pendente@demo.boralautfpr.com.br` (e-mail pendente) e
+`bloqueada@demo.boralautfpr.com.br` (bloqueada).
+
 ---
 
 ## 📅 7. Histórico
@@ -462,6 +476,7 @@ no Supabase fica com o `// TODO #22`.
 | 2026-12-05 | 1.3.0 | US07 implementada: pasta `layout/` (§3), `/trips` e `/trips/:tripId` no §6, token `API_BASE_URL` e mapa Leaflet adiado. |
 | 2026-12-06 | 1.4.0 | US05 implementada: `/trips/new` no §6, `AddressService` (ViaCEP, ID20 na E2), `RouteService` de exemplo e `TripService.publishTrip`. |
 | 2026-12-06 | 1.5.0 | US06 implementada: programação recorrente em `/trips/new`, coleção `recurringSchedules`, `TripService.publishSchedule` e `direction`/`meetingAddress` no glossário de `RecurringSchedule`. |
+| 2026-12-06 | 1.6.0 | US02 implementada: `/auth/sign-in`, sessão em `bora-la.session` (`SessionStore`), guards de `/vehicles` e `/trips/new`, menu conectado e contas de demonstração; fim da pessoa fixa `user-demo-1`. |
 
 ## Conferência das declarações exigidas pela disciplina
 
