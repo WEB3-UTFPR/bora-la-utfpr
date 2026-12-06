@@ -136,7 +136,7 @@ possa escolher com qual deles oferecerei caronas.
 
 **Regras relacionadas:** RN04, RN05.
 
-### US05 — Publicar uma viagem avulsa · `Must Have` · `M` · Status: `Ready`
+### US05 — Publicar uma viagem avulsa · `Must Have` · `M` · Status: `Live`
 
 **Como** motorista, **eu quero** anunciar uma viagem com trajeto, horário e vagas
 **para que** eu possa receber solicitações de carona.
@@ -397,3 +397,4 @@ conclusão da viagem **para que** o histórico de viagens realizadas permaneça 
 | :--- | :----- | :---------- |
 | 2026-09-15 | 1.0.0 | Versão inicial produzida pela entrevista `/utf-prd`. |
 | 2026-12-05 | 1.0.1 | US07 passa a `Live` (#9). |
+| 2026-12-06 | 1.0.2 | US05 passa a `Live` (#6). |

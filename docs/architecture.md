@@ -418,6 +418,8 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US07 (#9) | `/` → `/trips` | `AppShell` (`layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
 | US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
 | US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
+| US05 (#6) | `/trips/new` | `TripFormPage` (`features/trips/trip-form/`), link "Oferecer carona" no `AppShell` | `TripService.publishTrip` (`POST /trips`, `status: 'scheduled'`); `RouteService.calculateRoute` (rota de exemplo, `core/trips/`); `AddressService.lookupCep` (ViaCEP, `core/address/`); `VehicleService` | `db.json`: `vehicles`, `places` e `trips` (com `driverId`, `vehicleId`, `meetingAddress`) |
+| US05 (#6) | `/trips/:tripId` | `TripDetailPage` mostra "Viagem publicada!" quando chega pelo `state` da navegação | — | — |
 
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. O usuário ativo é um
 substituto fixo (`user-demo-1`, `// TODO #22`) até o Supabase Auth da E3.
@@ -430,6 +432,13 @@ inicial (≈ 510 kB para 500 kB de aviso) foi aceito pela equipe. Nos testes,
 o builder roda o Vitest com `isolate: false`: módulos simulados (como o
 `leaflet`) precisam ter a mesma forma em todos os arquivos de teste.
 
+Apoio da US05: a consulta de CEP usa a API pública da ViaCEP por GET
+(`AddressService`, URL no token `VIACEP_BASE_URL`), o que cumpre o ID20 já na E2.
+A rota da US05 é de exemplo (`RouteService`, linha entre o ponto e o campus,
+`// TODO #22`); o cálculo real pelo OpenRouteService via Edge Function continua
+planejado para a E3. Erros que não vêm do HTTP vão para o `ErrorHandler` e a tela
+mostra uma mensagem genérica com uma ação pequena, sem interromper o formulário.
+
 ---
 
 ## 📅 7. Histórico
@@ -440,6 +449,7 @@ o builder roda o Vitest com `isolate: false`: módulos simulados (como o
 | 2026-10-24 | 1.1.0 | Ratificação dos ajustes da Atividade 07: npm, dependências hoisted, opções do gerador e demonstração do tema. |
 | 2026-11-30 | 1.2.0 | US04 implementada: mapa de domínios e rotas (§6) com `/vehicles`, `VehicleService` e `LicensePlatePipe`. |
 | 2026-12-05 | 1.3.0 | US07 implementada: pasta `layout/` (§3), `/trips` e `/trips/:tripId` no §6, token `API_BASE_URL` e mapa Leaflet adiado. |
+| 2026-12-06 | 1.4.0 | US05 implementada: `/trips/new` no §6, `AddressService` (ViaCEP, ID20 na E2), `RouteService` de exemplo e `TripService.publishTrip`. |
 
 ## Conferência das declarações exigidas pela disciplina
 
@@ -451,7 +461,7 @@ Esta tabela indica onde o padrão foi declarado; não marca os IDs como implemen
 | ID4–ID9 | Standalone, PrimeNG, controle de fluxo moderno, `track`, Pipes e `@defer` na stack. |
 | ID10–ID15 | Signals writable/computed, property/event binding, `model()`, `effect()`, `input()`/`output()` e Services via `inject()`. |
 | ID16–ID19 | Router funcional, input binding, rotas filhas, guards e resolvers na seção 4. |
-| ID20 | Consulta GET ao OpenRouteService por meio da Edge Function. |
+| ID20 | E2: consulta GET à ViaCEP no `AddressService` (US05). E3: consulta GET ao OpenRouteService por meio da Edge Function. |
 | ID21–ID25 | Auth/JWT, CRUD por Services, RLS, REST/RPC, interceptors, Reactive Forms e interop RxJS/Signals na seção 2.1. |
 | ID26–ID27 | Gitflow da constituição: branches de trabalho a partir da `develop`, integração por PR e revisão por colega; `main` recebe releases. |
 | ID28 | Build por `npm run build`; deploy automatizado integrado ao Git na Vercel, produção na `main` e prévias com dados de desenvolvimento. Esteira adicional de testes é manutenção separada do scaffold. |
