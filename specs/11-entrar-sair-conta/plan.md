@@ -63,7 +63,7 @@
   - Teste primeiro: `auth.guards.spec.ts` prova o desvio para `/auth/sign-in?returnUrl=...` sem sessão e para `/trips` com aviso quando pendente ou bloqueado; `app.spec.ts` prova, pela URL, que `/vehicles` e `/trips/new` pedem login e voltam ao destino depois de entrar; `trips-page.spec.ts` prova os avisos de pendente (com "Reenviar link de confirmação") e de bloqueado.
   - Arquivos previstos: `core/auth/auth.guards.ts`, `.spec.ts`, `app.routes.ts`, `features/trips/trips.routes.ts`, `features/trips/trips-page.ts`, `.html`, `.spec.ts`, `app.spec.ts`.
 
-- [ ] **Tarefa 7 — Veículos e viagens da pessoa que entrou**
+- [x] **Tarefa 7 — Veículos e viagens da pessoa que entrou**
   - Cobre: CA1 (permissões correspondentes ao meu perfil).
   - Teste primeiro: `vehicle.service.spec.ts` e `trip.service.spec.ts` provam que a lista de veículos, o cadastro de veículo e a publicação de viagem e de programação usam o perfil da sessão (um perfil diferente de `user-demo-1` no teste); some o `ACTIVE_DEMO_USER_ID` e o `// TODO #11`.
   - Arquivos previstos: `core/vehicles/vehicle.service.ts`, `.spec.ts`, `core/trips/trip.service.ts`, `.spec.ts`, e os testes de tela que dependiam da pessoa fixa.

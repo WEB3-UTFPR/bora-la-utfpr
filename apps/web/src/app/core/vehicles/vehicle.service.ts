@@ -13,9 +13,9 @@ import {
   throwError,
 } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
+import { AuthService } from '../auth/auth';
 import { CreateVehicleInput, TripSummary, Vehicle, VehicleServiceError } from './vehicle.model';
 
-export const ACTIVE_DEMO_USER_ID = 'user-demo-1';
 export const MAX_VEHICLES_PER_USER = 3;
 export const VEHICLE_LIMIT_REACHED_MESSAGE =
   'Você já atingiu o limite máximo de 3 veículos cadastrados.';
@@ -35,10 +35,15 @@ export function normalizeLicensePlate(plate: string): string {
 export class VehicleService {
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(API_BASE_URL);
+  private readonly authService = inject(AuthService);
 
-  // TODO #22: Substituir o userId de demonstração e chamadas ao json-server por sessão JWT do AuthService e tabelas do Supabase com RLS na Entrega 3.
-  private readonly activeUserId = signal<string>(ACTIVE_DEMO_USER_ID);
+  // Perfil de quem entrou (US02 CA1); sem sessão, ninguém: nada é carregado nem cadastrado.
+  // TODO #22: Substituir as chamadas ao json-server pelas tabelas do Supabase com RLS na Entrega 3.
+  private readonly activeUserId = computed<string | null>(() =>
+    this.authService.isSignedIn() ? (this.authService.currentUser()?.id ?? null) : null,
+  );
   private readonly reloadTrigger = signal<number>(0);
+  private listedUserId: string | null = null;
 
   private readonly loadedVehiclesState = signal<Vehicle[]>([]);
   private readonly isLoadingState = signal<boolean>(true);
@@ -60,28 +65,35 @@ export class VehicleService {
       distinctUntilChanged(
         (prev, curr) => prev.userId === curr.userId && prev.reload === curr.reload,
       ),
-      tap(() => {
-        this.isLoadingState.set(true);
+      tap(({ userId }) => {
+        // A lista de outra pessoa não fica à vista enquanto a nova carrega.
+        if (userId !== this.listedUserId) {
+          this.listedUserId = userId;
+          this.loadedVehiclesState.set([]);
+        }
+        this.isLoadingState.set(userId !== null);
         this.errorState.set(null);
       }),
       switchMap(({ userId }) =>
-        this.http
-          .get<Vehicle[]>(`${this.apiBaseUrl}/vehicles?userId=${encodeURIComponent(userId)}`)
-          .pipe(
-            map((items) => items.filter((vehicle) => vehicle.userId === userId)),
-            tap((items) => {
-              this.loadedVehiclesState.set(items);
-              this.isLoadingState.set(false);
-            }),
-            catchError(() => {
-              this.isLoadingState.set(false);
-              this.errorState.set({
-                code: 'NETWORK_ERROR',
-                message: SERVER_UNAVAILABLE_MESSAGE,
-              });
-              return of([] as Vehicle[]);
-            }),
-          ),
+        userId === null
+          ? of([] as Vehicle[])
+          : this.http
+              .get<Vehicle[]>(`${this.apiBaseUrl}/vehicles?userId=${encodeURIComponent(userId)}`)
+              .pipe(
+                map((items) => items.filter((vehicle) => vehicle.userId === userId)),
+                tap((items) => {
+                  this.loadedVehiclesState.set(items);
+                  this.isLoadingState.set(false);
+                }),
+                catchError(() => {
+                  this.isLoadingState.set(false);
+                  this.errorState.set({
+                    code: 'NETWORK_ERROR',
+                    message: SERVER_UNAVAILABLE_MESSAGE,
+                  });
+                  return of([] as Vehicle[]);
+                }),
+              ),
       ),
     ),
     { initialValue: [] as Vehicle[] },
@@ -104,6 +116,12 @@ export class VehicleService {
   }
 
   createVehicle(input: CreateVehicleInput): Observable<Vehicle> {
+    const userId = this.activeUserId();
+    if (userId === null) {
+      // As telas de veículos exigem sessão (signedInGuard): chegar aqui sem ela é defeito.
+      return throwError(() => new Error('Cadastro de veículo sem pessoa conectada.'));
+    }
+
     const currentVehicles = this.vehicles();
     if (currentVehicles.length >= MAX_VEHICLES_PER_USER) {
       const limitError: VehicleServiceError = {
@@ -126,7 +144,7 @@ export class VehicleService {
     }
 
     const payload: Omit<Vehicle, 'id'> = {
-      userId: this.activeUserId(),
+      userId,
       licensePlate: normalizedPlate,
       color: input.color.trim(),
       passengerCapacity: Number(input.passengerCapacity),

@@ -27,6 +27,9 @@ import {
   TripServiceError,
 } from './trip.model';
 import { API_BASE_URL } from '../api/api-base-url';
+import { signal } from '@angular/core';
+import { AuthService } from '../auth/auth';
+import { User } from '../auth/auth.model';
 import { buildOccurrences, Occurrence } from './recurrence';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
@@ -63,16 +66,41 @@ const baseRecord = {
   status: 'scheduled',
 };
 
+/** Perfil da sessão nos testes: de propósito, não é a antiga pessoa fixa `user-demo-1` (US02 CA1). */
+const SESSION_USER: User = {
+  id: 'user-session-7',
+  firstName: 'Bia',
+  lastName: 'Lima',
+  authUserId: 'auth-session-7',
+  recoveryStreak: 0,
+  infractionCount: 0,
+  blockCount: 0,
+};
+
 describe('TripService', () => {
   let service: TripService;
   let httpMock: HttpTestingController;
+  // Sessão simulada: só o que o serviço lê do AuthService.
+  const currentUser = signal<User | null>(null);
+  const isSignedIn = signal(false);
+
+  function signOut(): void {
+    currentUser.set(null);
+    isSignedIn.set(false);
+  }
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2099, 0, 15, 6, 0));
+    currentUser.set(SESSION_USER);
+    isSignedIn.set(true);
 
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { currentUser, isSignedIn } },
+      ],
     });
 
     service = TestBed.inject(TripService);
@@ -434,13 +462,13 @@ describe('TripService', () => {
       return outcome;
     }
 
-    it('should POST /trips a scheduled trip of the demo person with the campus as destination going to UTFPR (CA4, RN06)', () => {
+    it('should POST /trips a scheduled trip of the signed-in person with the campus as destination going to UTFPR (CA4, RN06; US02 CA1)', () => {
       const outcome = publish(INPUT);
 
       const req = httpMock.expectOne('http://localhost:3000/trips');
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({
-        driverId: 'user-demo-1',
+        driverId: 'user-session-7',
         vehicleId: 'vehicle-1',
         direction: 'to-campus',
         origin: 'Centro, Guarapuava',
@@ -455,6 +483,16 @@ describe('TripService', () => {
 
       expect(outcome.error).toBeUndefined();
       expect(outcome.trip?.id).toBe('trip-new');
+    });
+
+    it('should not publish without a session, with no fixed person as fallback (US02 CA1)', () => {
+      signOut();
+
+      const outcome = publish(INPUT);
+
+      httpMock.expectNone('http://localhost:3000/trips');
+      expect(outcome.trip).toBeUndefined();
+      expect(outcome.error).toBeInstanceOf(Error);
     });
 
     it('should put the campus as origin coming back from UTFPR (RN06)', () => {
@@ -531,8 +569,9 @@ describe('TripService', () => {
       );
     }
 
+    // driverId: o perfil da sessão, não uma pessoa fixa (US02 CA1).
     const TRIP_FIELDS = {
-      driverId: 'user-demo-1',
+      driverId: 'user-session-7',
       vehicleId: 'vehicle-1',
       direction: 'to-campus',
       origin: 'Centro, Guarapuava',
@@ -626,6 +665,17 @@ describe('TripService', () => {
       expect(req.request.body).not.toHaveProperty('id');
 
       answerTrips(occurrences.length);
+    });
+
+    it('should not publish the schedule without a session, with no fixed person as fallback (US02 CA1)', () => {
+      signOut();
+
+      const outcome = publish(INPUT);
+
+      httpMock.expectNone(SCHEDULES_URL);
+      httpMock.expectNone(TRIPS_URL);
+      expect(outcome.result).toBeUndefined();
+      expect(outcome.error).toBeInstanceOf(Error);
     });
 
     it('should POST /trips once per occurrence, each scheduled, with its own seats and the id returned by the server (CA1, CA5)', () => {

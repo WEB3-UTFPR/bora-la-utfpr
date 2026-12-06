@@ -4,6 +4,38 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { VehicleService } from './vehicle.service';
 import { Vehicle } from './vehicle.model';
 import { API_BASE_URL } from '../api/api-base-url';
+import { signal } from '@angular/core';
+import { AuthService } from '../auth/auth';
+import { User } from '../auth/auth.model';
+
+function profile(id: string): User {
+  return {
+    id,
+    firstName: 'Pessoa',
+    lastName: 'Teste',
+    authUserId: `auth-${id}`,
+    recoveryStreak: 0,
+    infractionCount: 0,
+    blockCount: 0,
+  };
+}
+
+/** Sessão simulada: só o que o serviço lê do AuthService. */
+function fakeSession(userId: string | null) {
+  const currentUser = signal<User | null>(userId ? profile(userId) : null);
+  const isSignedIn = signal(userId !== null);
+  return {
+    provider: { provide: AuthService, useValue: { currentUser, isSignedIn } },
+    signInAs(id: string): void {
+      currentUser.set(profile(id));
+      isSignedIn.set(true);
+    },
+    signOut(): void {
+      currentUser.set(null);
+      isSignedIn.set(false);
+    },
+  };
+}
 
 describe('VehicleService', () => {
   let service: VehicleService;
@@ -11,7 +43,11 @@ describe('VehicleService', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        fakeSession('user-demo-1').provider,
+      ],
     });
 
     service = TestBed.inject(VehicleService);
@@ -241,7 +277,11 @@ describe('VehicleService removal', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        fakeSession('user-demo-1').provider,
+      ],
     });
     service = TestBed.inject(VehicleService);
     httpMock = TestBed.inject(HttpTestingController);
@@ -325,6 +365,7 @@ describe('VehicleService API address', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: API_BASE_URL, useValue: 'https://api.example.test' },
+        fakeSession('user-demo-1').provider,
       ],
     });
     const service = TestBed.inject(VehicleService);
@@ -335,5 +376,101 @@ describe('VehicleService API address', () => {
 
     httpMock.expectOne('https://api.example.test/vehicles?userId=user-demo-1').flush([]);
     httpMock.verify();
+  });
+});
+
+describe('VehicleService with the person of the session (US02 CA1)', () => {
+  let httpMock: HttpTestingController;
+  let session: ReturnType<typeof fakeSession>;
+
+  function setup(userId: string | null): VehicleService {
+    session = fakeSession(userId);
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), session.provider],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    return TestBed.inject(VehicleService);
+  }
+
+  function vehicleOf(userId: string, id: string): Vehicle {
+    return { id, userId, licensePlate: 'SES1A23', color: 'Azul', passengerCapacity: 3 };
+  }
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it('should list the vehicles of the signed-in profile, not of a fixed person', () => {
+    const service = setup('user-session-7');
+    service.vehicles();
+    TestBed.tick();
+
+    httpMock
+      .expectOne('http://localhost:3000/vehicles?userId=user-session-7')
+      .flush([vehicleOf('user-session-7', 'vehicle-7'), vehicleOf('user-demo-1', 'vehicle-1')]);
+
+    expect(service.vehicles()).toEqual([vehicleOf('user-session-7', 'vehicle-7')]);
+  });
+
+  it('should register the vehicle for the signed-in profile', () => {
+    const service = setup('user-session-7');
+    service.vehicles();
+    TestBed.tick();
+    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-session-7').flush([]);
+
+    service
+      .createVehicle({ licensePlate: 'SES1A23', color: 'Azul', passengerCapacity: 3 })
+      .subscribe();
+
+    const req = httpMock.expectOne('http://localhost:3000/vehicles');
+    expect(req.request.body).toEqual({
+      userId: 'user-session-7',
+      licensePlate: 'SES1A23',
+      color: 'Azul',
+      passengerCapacity: 3,
+    });
+    req.flush({ ...req.request.body, id: 'vehicle-7' });
+  });
+
+  it('should follow the session: signing out empties the list and another person sees only their vehicles', () => {
+    const service = setup('user-session-7');
+    service.vehicles();
+    TestBed.tick();
+    httpMock
+      .expectOne('http://localhost:3000/vehicles?userId=user-session-7')
+      .flush([vehicleOf('user-session-7', 'vehicle-7')]);
+
+    session.signOut();
+    TestBed.tick();
+    httpMock.expectNone((req) => req.url.startsWith('http://localhost:3000/vehicles'));
+    expect(service.vehicles()).toEqual([]);
+    expect(service.isLoading()).toBe(false);
+
+    session.signInAs('user-session-8');
+    TestBed.tick();
+    expect(service.vehicles()).toEqual([]);
+    httpMock
+      .expectOne('http://localhost:3000/vehicles?userId=user-session-8')
+      .flush([vehicleOf('user-session-8', 'vehicle-8')]);
+    expect(service.vehicles()).toEqual([vehicleOf('user-session-8', 'vehicle-8')]);
+  });
+
+  it('should not load anything and refuse to register a vehicle without a session, with no fixed person as fallback', () => {
+    const service = setup(null);
+    service.vehicles();
+    TestBed.tick();
+
+    httpMock.expectNone((req) => req.url.startsWith('http://localhost:3000/vehicles'));
+    expect(service.vehicles()).toEqual([]);
+    expect(service.isLoading()).toBe(false);
+    expect(service.error()).toBeNull();
+
+    let error: unknown;
+    service
+      .createVehicle({ licensePlate: 'SES1A23', color: 'Azul', passengerCapacity: 3 })
+      .subscribe({ error: (err: unknown) => (error = err) });
+
+    httpMock.expectNone('http://localhost:3000/vehicles');
+    expect(error).toBeInstanceOf(Error);
   });
 });
