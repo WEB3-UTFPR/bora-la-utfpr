@@ -2,6 +2,12 @@
   <a routerLink="/trips" class="trip-detail-back">{{ backLabel() }}</a>
   <h1 id="trip-detail-heading">Detalhes da carona</h1>
 
+  @if (published) {
+    <div class="trip-detail-published" role="status">
+      <p-message severity="success" [text]="publishedMessage" />
+    </div>
+  }
+
   @if (trip(); as trip) {
     <dl class="trip-detail-info">
       <div class="trip-detail-item">

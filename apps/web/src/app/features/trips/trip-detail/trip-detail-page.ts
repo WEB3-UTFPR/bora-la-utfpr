@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { DatePipe, I18nPluralPipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { Button } from 'primeng/button';
@@ -9,6 +9,8 @@ import { PublicTrip, TripServiceError } from '../../../core/trips/trip.model';
 import { TripService } from '../../../core/trips/trip.service';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { TripRouteMap } from '../trip-route-map/trip-route-map';
+
+export const PUBLISHED_MESSAGE = 'Viagem publicada!';
 
 type TripDetailState =
   | { status: 'loading' }
@@ -25,6 +27,14 @@ export class TripDetailPage {
   private readonly tripService = inject(TripService);
   /** Mesmo store da busca: as duas telas, sem relação pai/filho, conversam por ele (ID15). */
   private readonly tripSearchStore = inject(TripSearchStore);
+
+  /**
+   * Quem acabou de publicar a viagem (US05) chega com `state.published` na navegação e vê
+   * "Viagem publicada!". Quem abre pela busca não vê.
+   */
+  protected readonly published =
+    inject(Router).currentNavigation()?.extras.state?.['published'] === true;
+  protected readonly publishedMessage = PUBLISHED_MESSAGE;
 
   /** Vem do parâmetro `:tripId` da URL (withComponentInputBinding). */
   readonly tripId = input.required<string>();

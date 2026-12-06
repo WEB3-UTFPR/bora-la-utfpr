@@ -131,8 +131,16 @@
         @if (fieldErrors().placeId; as message) {
           <small class="trip-form-field-error" role="alert">{{ message }}</small>
         }
-        @if (placesErrorMessage(); as message) {
-          <p-message severity="error" [text]="message" />
+        @if (placesError(); as message) {
+          <div class="trip-form-places-alert" role="alert">
+            <p-message severity="error" [text]="message" />
+            <p-button
+              type="button"
+              [label]="reloadPlacesLabel"
+              severity="secondary"
+              (onClick)="reloadPlaces()"
+            />
+          </div>
         }
       </div>
 

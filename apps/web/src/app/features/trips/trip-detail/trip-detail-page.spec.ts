@@ -3,7 +3,7 @@ import { provideRouter, Router, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TripDetailPage } from './trip-detail-page';
+import { PUBLISHED_MESSAGE, TripDetailPage } from './trip-detail-page';
 import { tripsRoutes } from '../trips.routes';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
 
@@ -123,6 +123,31 @@ describe('TripDetailPage', () => {
       button.textContent?.includes(text),
     );
   }
+
+  describe('success message after publishing (US05)', () => {
+    it('should show "Viagem publicada!" when the person arrives from publishing the trip', async () => {
+      await TestBed.inject(Router).navigateByUrl('/trips/trip-1', { state: { published: true } });
+      harness.detectChanges();
+      httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      const root = await settle();
+
+      const status = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
+        element.textContent?.includes(PUBLISHED_MESSAGE),
+      );
+      expect(status).toBeTruthy();
+      expect(root.textContent).toContain('Centro, Guarapuava');
+      expect(PUBLISHED_MESSAGE).toBe('Viagem publicada!');
+    });
+
+    it('should not show the success message when the detail is opened from the search', async () => {
+      await openTrip();
+      httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      const root = await settle();
+
+      expect(root.textContent).toContain('Centro, Guarapuava');
+      expect(root.textContent).not.toContain(PUBLISHED_MESSAGE);
+    });
+  });
 
   it('should receive the tripId from the URL through the input() (ID16, ID17)', async () => {
     const page = await openTrip();

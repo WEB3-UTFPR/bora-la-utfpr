@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient } from '@angular/common/http';
+import { throwError } from 'rxjs';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -482,11 +483,14 @@ describe('TripService', () => {
     });
 
     it('should let an error that is not HTTP pass through untouched, not disguised as PUBLISH_FAILED', () => {
-      const outcome = publish(INPUT);
-      // Resposta sem corpo: ler o id do registro criado lança TypeError (defeito, não rede).
-      httpMock.expectOne('http://localhost:3000/trips').flush(null);
+      // Defeito interno que não vem da resposta: o envio falha antes de chegar à rede.
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(HttpClient), 'post').mockReturnValue(throwError(() => defect));
 
-      expect(outcome.error).toBeInstanceOf(TypeError);
+      const outcome = publish(INPUT);
+
+      expect(outcome.error).toBe(defect);
+      expect(outcome.error).not.toEqual(expect.objectContaining({ code: 'PUBLISH_FAILED' }));
     });
   });
 

@@ -229,7 +229,8 @@ main,
   color: var(--color-text);
 }
 
-.trip-detail-alert {
+.trip-detail-alert,
+.trip-form-places-alert {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

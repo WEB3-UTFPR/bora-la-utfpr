@@ -13,24 +13,22 @@ import { Router, RouterLink } from '@angular/router';
 import {
   catchError,
   distinctUntilChanged,
+  EMPTY,
   filter,
   map,
   merge,
-  Observable,
   of,
   startWith,
   Subscription,
   switchMap,
   take,
   tap,
-  throwError,
 } from 'rxjs';
 import { Button } from 'primeng/button';
 import { InputText } from 'primeng/inputtext';
 import { Message } from 'primeng/message';
 import { Select } from 'primeng/select';
 import { SelectButton } from 'primeng/selectbutton';
-import { Address, AddressServiceError } from '../../../core/address/address.model';
 import {
   AddressService,
   isAddressServiceError,
@@ -53,16 +51,31 @@ export const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
 export const CEP_FORMAT_MESSAGE = 'Informe um CEP com 8 números.';
 
 export const UNEXPECTED_ROUTE_ERROR_MESSAGE =
-  'Algo deu errado ao calcular a rota. Tente novamente.';
+  'Algo deu errado ao calcular a rota. Escolha o ponto de novo e toque em "Calcular rota".';
 
 export const UNEXPECTED_PUBLISH_ERROR_MESSAGE =
-  'Algo deu errado ao publicar a viagem. Tente novamente.';
+  'Algo deu errado ao publicar a viagem. Confira os dados e toque em "Publicar" de novo.';
+
+export const UNEXPECTED_PLACES_ERROR_MESSAGE =
+  'Algo deu errado ao carregar os pontos de encontro. Toque em "Carregar pontos de novo" ou recarregue a página.';
+
+export const RELOAD_PLACES_LABEL = 'Carregar pontos de novo';
+
+export const UNEXPECTED_CEP_ERROR_MESSAGE =
+  'Algo deu errado ao consultar o CEP. Preencha o endereço manualmente.';
 
 /** `sending`: o `POST` está em andamento; `published`: a viagem já existe e a tela vai para o detalhe. */
 type PublishStatus = 'idle' | 'sending' | 'published';
 
-/** Resultado de uma consulta de CEP: o endereço achado ou o erro normalizado do service. */
-type CepLookup = { address: Address; error: null } | { address: null; error: AddressServiceError };
+/** Erro normalizado do `TripService` (architecture §2.1): tem `code` e `message`. */
+function isTripServiceError(error: unknown): error is TripServiceError {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+  );
+}
 
 /** Mensagem de campo obrigatório vazio: "Informe <o campo>." (spec, Mensagens exibidas). */
 export const REQUIRED_MESSAGES = {
@@ -196,23 +209,29 @@ export class TripFormPage {
   /**
    * Pontos de referência (lista `places` da US07), sem o campus: ele é a outra ponta (RN06).
    * Só são buscados quando o formulário aparece, isto é, quando a pessoa tem veículo.
+   * Na falha, "Carregar pontos de novo" refaz a busca: sem pontos o formulário nunca fica válido.
    */
-  private readonly placesError = signal<TripServiceError | null>(null);
+  private readonly placesReload = signal<number>(0);
+  private readonly placesReload$ = toObservable(this.placesReload);
+  protected readonly placesError = signal<string | null>(null);
+  protected readonly reloadPlacesLabel = RELOAD_PLACES_LABEL;
   protected readonly places = toSignal(
     toObservable(this.hasVehicles).pipe(
       filter(Boolean),
       take(1),
-      switchMap(() => this.tripService.getPlaces()),
-      map((places) => places.filter((place) => place.name !== CAMPUS_NAME)),
-      catchError((error: TripServiceError) => {
-        this.placesError.set(error);
-        return of([] as Place[]);
-      }),
+      switchMap(() => this.placesReload$),
+      switchMap(() =>
+        this.tripService.getPlaces().pipe(
+          map((places) => places.filter((place) => place.name !== CAMPUS_NAME)),
+          tap(() => this.placesError.set(null)),
+          catchError((error: unknown) => {
+            this.placesError.set(this.toPlacesMessage(error));
+            return of([] as Place[]);
+          }),
+        ),
+      ),
     ),
     { initialValue: [] as Place[] },
-  );
-  protected readonly placesErrorMessage = computed<string | null>(
-    () => this.placesError()?.message ?? null,
   );
 
   /** Qualquer mudança de valor, status ou "tocado" do formulário notifica a tela (zoneless). */
@@ -308,18 +327,27 @@ export class TripFormPage {
         distinctUntilChanged(),
         tap(() => this.cepLookupError.set(null)),
         filter((cep) => cep.length === 8),
-        switchMap((cep) => this.lookupCep(cep)),
+        // A falha fica dentro do switchMap: a consulta do próximo CEP continua funcionando.
+        switchMap((cep) =>
+          this.addressService.lookupCep(cep).pipe(
+            catchError((error: unknown) => {
+              this.cepLookupError.set(this.toCepMessage(error));
+              return EMPTY;
+            }),
+          ),
+        ),
         takeUntilDestroyed(),
       )
-      .subscribe((lookup) => {
-        if (lookup.error) {
-          this.cepLookupError.set(lookup.error.message);
-          return;
-        }
+      .subscribe(({ street, neighborhood, city }) => {
         // Os campos continuam editáveis: a pessoa corrige ou completa à mão.
-        const { street, neighborhood, city } = lookup.address;
         this.tripForm.patchValue({ street, neighborhood, city });
       });
+  }
+
+  /** "Carregar pontos de novo": refaz a busca dos pontos de referência. */
+  protected reloadPlaces(): void {
+    this.placesError.set(null);
+    this.placesReload.update((count) => count + 1);
   }
 
   /** "Calcular rota": rota de exemplo do ponto escolhido no sentido atual (CA1, CA6). */
@@ -363,7 +391,10 @@ export class TripFormPage {
         next: (trip) => {
           // O formulário não é limpo: nenhuma mudança de valor descarta a rota durante a navegação.
           this.publishStatus.set('published');
-          void this.router.navigateByUrl(`/trips/${encodeURIComponent(trip.id)}`);
+          // O detalhe mostra "Viagem publicada!" só para quem chega por aqui.
+          void this.router.navigateByUrl(`/trips/${encodeURIComponent(trip.id)}`, {
+            state: { published: true },
+          });
         },
         error: (error: unknown) => {
           this.publishStatus.set('idle');
@@ -400,16 +431,22 @@ export class TripFormPage {
     return UNEXPECTED_ROUTE_ERROR_MESSAGE;
   }
 
-  /** Só o erro normalizado do service vira mensagem; defeito interno segue adiante sem disfarce. */
-  private lookupCep(cep: string): Observable<CepLookup> {
-    return this.addressService.lookupCep(cep).pipe(
-      map((address): CepLookup => ({ address, error: null })),
-      catchError((error: unknown) =>
-        isAddressServiceError(error)
-          ? of<CepLookup>({ address: null, error })
-          : throwError(() => error),
-      ),
-    );
+  /** Mesmo critério de `toRouteMessage`, para a consulta do CEP. */
+  private toCepMessage(error: unknown): string {
+    if (isAddressServiceError(error)) {
+      return error.message;
+    }
+    this.errorHandler.handleError(error);
+    return UNEXPECTED_CEP_ERROR_MESSAGE;
+  }
+
+  /** Mesmo critério de `toRouteMessage`, para a lista de pontos de referência. */
+  private toPlacesMessage(error: unknown): string {
+    if (isTripServiceError(error)) {
+      return error.message;
+    }
+    this.errorHandler.handleError(error);
+    return UNEXPECTED_PLACES_ERROR_MESSAGE;
   }
 
   private capacityOf(vehicleId: string): number | null {

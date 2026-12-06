@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient } from '@angular/common/http';
+import { throwError } from 'rxjs';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Place } from './trip.model';
 import { RouteService, RouteServiceError } from './route.service';
@@ -109,16 +110,16 @@ describe('RouteService', () => {
   });
 
   it('should not disguise an internal defect as ROUTE_FAILED', () => {
+    // Defeito interno que não vem da resposta: a consulta falha antes de chegar à rede.
+    const defect = new Error('defeito interno');
+    vi.spyOn(TestBed.inject(HttpClient), 'get').mockReturnValue(throwError(() => defect));
     let error: unknown;
 
     service
       .calculateRoute('place-centro', 'to-campus')
       .subscribe({ error: (err: unknown) => (error = err) });
-    // Resposta que não é objeto: a conversão quebra, e o defeito segue sem tradução.
-    httpMock.expectOne(PLACE_URL).flush(null);
-    httpMock.expectOne(CAMPUS_URL).flush(CAMPUS);
 
-    expect(error).toBeDefined();
+    expect(error).toBe(defect);
     expect(error).not.toEqual(expect.objectContaining({ code: 'ROUTE_FAILED' }));
   });
 });

@@ -2,12 +2,29 @@ import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TripFormPage } from './trip-form-page';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
+import {
+  RELOAD_PLACES_LABEL,
+  TripFormPage,
+  UNEXPECTED_CEP_ERROR_MESSAGE,
+  UNEXPECTED_PLACES_ERROR_MESSAGE,
+  UNEXPECTED_PUBLISH_ERROR_MESSAGE,
+  UNEXPECTED_ROUTE_ERROR_MESSAGE,
+} from './trip-form-page';
 import { Vehicle } from '../../../core/vehicles/vehicle.model';
 import { throwError } from 'rxjs';
 import { Place, TripSearchResult } from '../../../core/trips/trip.model';
-import { toLocalDateKey, TripService } from '../../../core/trips/trip.service';
+import {
+  PLACES_FAILED_MESSAGE,
+  toLocalDateKey,
+  TripService,
+} from '../../../core/trips/trip.service';
+import { RouteService } from '../../../core/trips/route.service';
+import { AddressService } from '../../../core/address/address.service';
 
 const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
 const PLACES_URL = 'http://localhost:3000/places';
@@ -62,17 +79,21 @@ describe('TripFormPage', () => {
     vi.unstubAllGlobals();
   });
 
-  async function setup(vehicles: Vehicle[]): Promise<ComponentFixture<TripFormPage>> {
+  /** `answerPlaces: null` quando a busca dos pontos não chega ao HTTP (service substituído). */
+  async function setup(
+    vehicles: Vehicle[],
+    answerPlaces: ((request: TestRequest) => void) | null = (request) => request.flush(PLACES),
+  ): Promise<ComponentFixture<TripFormPage>> {
     const fixture = TestBed.createComponent(TripFormPage);
     fixture.detectChanges();
     httpMock.expectOne(VEHICLES_URL).flush(vehicles);
     fixture.detectChanges();
     await fixture.whenStable();
-    if (vehicles.length > 0) {
-      httpMock.expectOne(PLACES_URL).flush(PLACES);
-      fixture.detectChanges();
-      await fixture.whenStable();
+    if (vehicles.length > 0 && answerPlaces) {
+      answerPlaces(httpMock.expectOne(PLACES_URL));
     }
+    fixture.detectChanges();
+    await fixture.whenStable();
     return fixture;
   }
 
@@ -341,13 +362,22 @@ describe('TripFormPage', () => {
       const fixture = await setup(VEHICLES);
       const page = fixture.componentInstance;
 
+      // Rota calculada com o formulário válido: "Publicar" liberado; só o erro pode bloqueá-lo.
+      page.tripForm.patchValue(VALID_VALUES);
       let compiled = await render(fixture);
-      expect(publishButton(compiled)?.disabled).toBe(true);
+      formButton(compiled, 'Calcular rota')?.click();
+      await render(fixture);
+      httpMock.expectOne(`${PLACES_URL}/place-centro`).flush(PLACES[1]);
+      httpMock.expectOne(`${PLACES_URL}/place-utfpr`).flush(PLACES[0]);
+      compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(false);
 
-      page.tripForm.patchValue({ ...VALID_VALUES, vehicleId: 'vehicle-2', offeredSeats: 3 });
+      // 3 vagas não cabem no veículo de 2 lugares; trocar o veículo não descarta a rota.
+      page.tripForm.controls.vehicleId.setValue('vehicle-2');
       compiled = await render(fixture);
 
       expect(page.tripForm.valid).toBe(false);
+      expect(compiled.textContent).toContain('Rota calculada');
       expect(publishButton(compiled)?.disabled).toBe(true);
     });
 
@@ -360,6 +390,73 @@ describe('TripFormPage', () => {
       fixture.destroy();
 
       httpMock.expectNone((request) => request.method === 'POST');
+    });
+  });
+
+  describe('reference places loading (architecture §2.1)', () => {
+    function placeSelectText(compiled: HTMLElement): string {
+      return (
+        compiled.querySelector('#trip-form-place')?.closest('p-select')?.textContent?.trim() ?? ''
+      );
+    }
+
+    async function reloadPlaces(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      formButton(fixture.nativeElement as HTMLElement, RELOAD_PLACES_LABEL)?.click();
+      await render(fixture);
+      httpMock.expectOne(PLACES_URL).flush(PLACES);
+      const compiled = await render(fixture);
+      fixture.componentInstance.tripForm.controls.placeId.setValue('place-centro');
+      return compiled;
+    }
+
+    it('should show the places message with "Carregar pontos de novo" that loads them again when the request fails', async () => {
+      const fixture = await setup(VEHICLES, (request) => request.error(new ProgressEvent('error')));
+      let compiled = await render(fixture);
+
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        PLACES_FAILED_MESSAGE,
+      );
+      expect(formButton(compiled, RELOAD_PLACES_LABEL)).toBeTruthy();
+
+      await reloadPlaces(fixture);
+      compiled = await render(fixture);
+
+      expect(compiled.textContent).not.toContain(PLACES_FAILED_MESSAGE);
+      expect(formButton(compiled, RELOAD_PLACES_LABEL)).toBeNull();
+      expect(placeSelectText(compiled)).toContain('Praça Cleve');
+    });
+
+    it('should report a defect loading the places to the ErrorHandler, with a clear message and "Carregar pontos de novo"', async () => {
+      const handleError = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(TripService), 'getPlaces').mockReturnValueOnce(
+        throwError(() => defect),
+      );
+      const fixture = await setup(VEHICLES, null);
+      let compiled = await render(fixture);
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        UNEXPECTED_PLACES_ERROR_MESSAGE,
+      );
+      expect(compiled.textContent).not.toContain(defect.message);
+      expect(formButton(compiled, RELOAD_PLACES_LABEL)).toBeTruthy();
+
+      await reloadPlaces(fixture);
+      compiled = await render(fixture);
+
+      expect(compiled.textContent).not.toContain(UNEXPECTED_PLACES_ERROR_MESSAGE);
+      expect(formButton(compiled, RELOAD_PLACES_LABEL)).toBeNull();
+      expect(placeSelectText(compiled)).toContain('Praça Cleve');
+    });
+
+    it('should use the texts of the spec for the places defect', () => {
+      expect(UNEXPECTED_PLACES_ERROR_MESSAGE).toBe(
+        'Algo deu errado ao carregar os pontos de encontro. Toque em "Carregar pontos de novo" ou recarregue a página.',
+      );
+      expect(RELOAD_PLACES_LABEL).toBe('Carregar pontos de novo');
     });
   });
 
@@ -499,6 +596,40 @@ describe('TripFormPage', () => {
 
       expect(input(compiled, 'trip-form-street').value).toBe('Rua Corrigida');
       expect(page.tripForm.controls.street.value).toBe('Rua Corrigida');
+    });
+
+    it('should report a CEP lookup defect, ask to fill the address by hand and keep looking up the next CEP', async () => {
+      const handleError = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(AddressService), 'lookupCep').mockReturnValueOnce(
+        throwError(() => defect),
+      );
+      const fixture = await setup(VEHICLES);
+
+      let compiled = await type(fixture, 'trip-form-cep', '85053525');
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expect(compiled.textContent).toContain(UNEXPECTED_CEP_ERROR_MESSAGE);
+      expect(compiled.textContent).not.toContain(defect.message);
+      expect(input(compiled, 'trip-form-street').disabled).toBe(false);
+
+      // A consulta continua viva: o próximo CEP vai à ViaCEP e preenche o endereço.
+      await type(fixture, 'trip-form-cep', '85053-526');
+      httpMock.expectOne('https://viacep.com.br/ws/85053526/json/').flush(VIACEP_FOUND);
+      compiled = await render(fixture);
+
+      expect(compiled.textContent).not.toContain(UNEXPECTED_CEP_ERROR_MESSAGE);
+      expect(input(compiled, 'trip-form-street').value).toBe(
+        'Avenida Professora Laura Pacheco Bastos',
+      );
+    });
+
+    it('should use the text of the spec for the CEP lookup defect', () => {
+      expect(UNEXPECTED_CEP_ERROR_MESSAGE).toBe(
+        'Algo deu errado ao consultar o CEP. Preencha o endereço manualmente.',
+      );
     });
 
     it('should clear the lookup message when the person changes the CEP', async () => {
@@ -657,21 +788,30 @@ describe('TripFormPage', () => {
       const handleError = vi
         .spyOn(TestBed.inject(ErrorHandler), 'handleError')
         .mockImplementation(() => undefined);
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(RouteService), 'calculateRoute').mockReturnValue(
+        throwError(() => defect),
+      );
       fixture.componentInstance.tripForm.patchValue(VALID_VALUES);
       await render(fixture);
 
       await clickCalculate(fixture);
-      // Resposta que não é objeto: defeito interno, não falha de rota.
-      httpMock.expectOne(PLACE_URL).flush(null);
-      httpMock.expectOne(CAMPUS_URL).flush(PLACES[0]);
       const compiled = await render(fixture);
 
-      expect(handleError).toHaveBeenCalledTimes(1);
+      expect(handleError).toHaveBeenCalledWith(defect);
       expect(compiled.textContent).not.toContain(ROUTE_FAILED_MESSAGE);
-      expect(compiled.querySelector('form [role="alert"]')).toBeTruthy();
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        UNEXPECTED_ROUTE_ERROR_MESSAGE,
+      );
       expect(compiled.querySelector('form')).toBeTruthy();
       expect(publishButton(compiled)?.disabled).toBe(true);
       expect(routeButton(compiled).disabled).toBe(false);
+    });
+
+    it('should use the text of the spec for the route defect, with a small action to take', () => {
+      expect(UNEXPECTED_ROUTE_ERROR_MESSAGE).toBe(
+        'Algo deu errado ao calcular a rota. Escolha o ponto de novo e toque em "Calcular rota".',
+      );
     });
   });
 
@@ -725,7 +865,8 @@ describe('TripFormPage', () => {
       req.flush({ ...req.request.body, id: 'trip-new' });
       await render(fixture);
 
-      expect(navigate).toHaveBeenCalledWith('/trips/trip-new');
+      // O detalhe recebe o sinal de que chegou por publicação ("Viagem publicada!").
+      expect(navigate).toHaveBeenCalledWith('/trips/trip-new', { state: { published: true } });
     });
 
     it('should keep the route while navigating to the detail after publishing', async () => {
@@ -807,7 +948,7 @@ describe('TripFormPage', () => {
       retry.flush({ ...retry.request.body, id: 'trip-new' });
       await render(fixture);
 
-      expect(navigate).toHaveBeenCalledWith('/trips/trip-new');
+      expect(navigate).toHaveBeenCalledWith('/trips/trip-new', { state: { published: true } });
     });
 
     it('should not send and show the field message when the departure is no longer in the future (CA5)', async () => {
@@ -842,10 +983,18 @@ describe('TripFormPage', () => {
 
       expect(handleError).toHaveBeenCalledWith(defect);
       expect(compiled.textContent).not.toContain(PUBLISH_FAILED_MESSAGE);
-      expect(compiled.querySelector('form [role="alert"]')).toBeTruthy();
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        UNEXPECTED_PUBLISH_ERROR_MESSAGE,
+      );
       expect(compiled.querySelector('form')).toBeTruthy();
       expect(publishButton(compiled)?.disabled).toBe(false);
       expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should use the text of the spec for the publish defect, with a small action to take', () => {
+      expect(UNEXPECTED_PUBLISH_ERROR_MESSAGE).toBe(
+        'Algo deu errado ao publicar a viagem. Confira os dados e toque em "Publicar" de novo.',
+      );
     });
   });
 });

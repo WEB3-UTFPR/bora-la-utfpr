@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient } from '@angular/common/http';
+import { throwError } from 'rxjs';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Address, AddressServiceError } from './address.model';
 import { AddressService, normalizeCep, VIACEP_BASE_URL } from './address.service';
@@ -111,14 +112,15 @@ describe('AddressService', () => {
   });
 
   it('should not disguise an internal defect as a ViaCEP failure', () => {
+    // Defeito interno que não vem da resposta: a consulta falha antes de chegar à rede.
+    const defect = new Error('defeito interno');
+    vi.spyOn(TestBed.inject(HttpClient), 'get').mockReturnValue(throwError(() => defect));
     let error: unknown;
 
     service.lookupCep('85053525').subscribe({ error: (err: unknown) => (error = err) });
 
-    // Resposta que não é objeto: a conversão quebra, e o defeito segue sem tradução.
-    httpMock.expectOne(VIACEP_URL).flush(null);
-
-    expect(error).toBeInstanceOf(TypeError);
+    expect(error).toBe(defect);
+    expect(error).not.toEqual(expect.objectContaining({ code: 'CEP_SERVICE_UNAVAILABLE' }));
   });
 
   it('should normalize a CEP to its digits only', () => {
