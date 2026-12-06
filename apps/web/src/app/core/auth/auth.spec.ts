@@ -1,7 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { NEVER, of, throwError } from 'rxjs';
 import { AccountPermissions, AuthService, ResendResult } from './auth';
-import { MockAuthData } from './mock-auth-data';
+import { AUTH_API_URL, MockAuthData } from './mock-auth-data';
+import { hashPassword } from './password-hash';
 import {
   AuthError,
   ConfirmationLink,
@@ -105,6 +108,7 @@ describe('AuthService', () => {
         firstName: 'Ana',
         lastName: 'Paula',
         email: 'ana.paula@provedor-publico.com',
+        password: 'senhaSegura123',
         registrationId: expect.any(String),
       });
       expect(mockAuthData.sendConfirmationMessage).toHaveBeenCalledWith(mockAccount);
@@ -117,6 +121,72 @@ describe('AuthService', () => {
       expect(service.currentAccount()).toEqual(updatedAccount);
       expect(service.lastDeliveryStatus()).toBe('delivered');
       expect(service.isEmailConfirmed()).toBe(false);
+    });
+  });
+
+  describe('CA10 — Resumo da senha gravado pelo cadastro', () => {
+    const baseUrl = 'http://localhost:3000';
+    let httpMock: HttpTestingController;
+
+    beforeEach(() => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: AUTH_API_URL, useValue: baseUrl },
+        ],
+      });
+
+      service = TestBed.inject(AuthService);
+      httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    afterEach(() => {
+      httpMock.verify();
+    });
+
+    it('should store salt and digest in mockAuthAccounts and keep the password out of both POSTs', async () => {
+      let result: SignUpResult | undefined;
+      service
+        .signUp({
+          firstName: 'Ana',
+          lastName: 'Paula',
+          email: 'ana.paula@provedor-publico.com',
+          password: 'senhaSegura123',
+        })
+        .subscribe((res) => {
+          result = res;
+        });
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
+
+      const postAccount = await vi.waitFor(() =>
+        httpMock.expectOne({ method: 'POST', url: `${baseUrl}/mockAuthAccounts` }),
+      );
+      const accountBody = postAccount.request.body as MockAuthAccount & { password?: unknown };
+      expect(accountBody.passwordSalt).toEqual(expect.any(String));
+      expect(accountBody.passwordHash).toBe(
+        await hashPassword('senhaSegura123', accountBody.passwordSalt!),
+      );
+      expect(accountBody.password).toBeUndefined();
+      expect(JSON.stringify(accountBody)).not.toContain('senhaSegura123');
+      postAccount.flush(accountBody);
+
+      const postUser = httpMock.expectOne({ method: 'POST', url: `${baseUrl}/users` });
+      const userBody = postUser.request.body as Record<string, unknown>;
+      expect(userBody['password']).toBeUndefined();
+      expect(userBody['passwordHash']).toBeUndefined();
+      expect(userBody['passwordSalt']).toBeUndefined();
+      expect(JSON.stringify(userBody)).not.toContain('senhaSegura123');
+      postUser.flush(userBody);
+
+      const sendMessage = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/${accountBody.id}`);
+      expect(sendMessage.request.method).toBe('PATCH');
+      sendMessage.flush({ ...accountBody, ...sendMessage.request.body });
+
+      expect(result?.deliveryStatus).toBe('delivered');
+      expect(result?.authAccount.passwordHash).toBe(accountBody.passwordHash);
     });
   });
 

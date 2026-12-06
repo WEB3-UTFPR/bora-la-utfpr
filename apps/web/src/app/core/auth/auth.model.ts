@@ -33,6 +33,12 @@ export interface MockAuthAccount {
   confirmationLinks: ConfirmationLink[];
   lastMessage: MockAuthMessage | null;
   registrationId: string;
+  // TODO #22: resumo da senha (SHA-256 com sal) da conta simulada. Opcionais porque
+  // contas criadas pela US01 antes da US02 não os têm.
+  passwordSalt?: string;
+  passwordHash?: string;
+  /** Data e hora (ISO) até quando a conta está bloqueada (RN18). */
+  blockedUntil?: string | null;
 }
 
 export type ConfirmationStatus = 'confirmed' | 'already-confirmed' | 'invalid';

@@ -197,14 +197,14 @@ export class AuthService {
   }
 
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
-    const { firstName, lastName, email } = payload;
+    const { firstName, lastName, email, password } = payload;
     const normalizedEmail = email.trim().toLowerCase();
     const registrationId = this.registrationIdFor(normalizedEmail);
 
     this.pendingRegistration = { email: normalizedEmail, registrationId };
 
     return this.mockAuthData
-      .registerOrReconcileAccount({ firstName, lastName, email, registrationId })
+      .registerOrReconcileAccount({ firstName, lastName, email, password, registrationId })
       .pipe(
         switchMap((registration) => {
           if (registration.status === 'existing-confirmed') {

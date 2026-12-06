@@ -30,7 +30,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Guardar o resumo da senha no cadastro e preparar as contas de demonstração**
+- [x] **Tarefa 1 — Guardar o resumo da senha no cadastro e preparar as contas de demonstração**
   - Cobre: CA10 (parte do cadastro). É o passo que destrava a entrada.
   - Teste primeiro: `password-hash.spec.ts` prova que o mesmo sal e a mesma senha dão o mesmo resumo, e que senha ou sal diferentes dão outro; `mock-auth-data.spec.ts` e `auth.spec.ts` provam que o `POST /mockAuthAccounts` do cadastro leva `passwordSalt` e `passwordHash` e nunca a senha, e que o `POST /users` continua sem senha.
   - Arquivos previstos: `core/auth/password-hash.ts`, `.spec.ts`, `core/auth/auth.model.ts`, `mock-auth-data.ts`, `.spec.ts`, `auth.ts`, `auth.spec.ts`, `db.json`.
