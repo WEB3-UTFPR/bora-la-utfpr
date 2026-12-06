@@ -1678,4 +1678,192 @@ describe('AuthService', () => {
       });
     });
   });
+
+  describe('US02 — Do cadastro à entrada, ponta a ponta (CA10, CA2, CA3)', () => {
+    const baseUrl = 'http://localhost:3000';
+    const email = 'ana.paula@provedor-publico.com';
+    const password = 'senhaDoCadastro123';
+    let httpMock: HttpTestingController;
+    // O que o json-server guardou: os corpos capturados dos POSTs/PATCH do cadastro.
+    let storedAccount: MockAuthAccount;
+    let storedUser: User;
+
+    // Um app novo: novo injector, sem nada na memória; só o navegador (as gavetas) sobra.
+    function openApp(): void {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: AUTH_API_URL, useValue: baseUrl },
+        ],
+      });
+
+      service = TestBed.inject(AuthService);
+      httpMock = TestBed.inject(HttpTestingController);
+    }
+
+    // Fechar o navegador: a gaveta da aba some; a de "Lembrar de mim" fica.
+    function closeBrowser(): void {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+
+    async function signUpThroughUs01(): Promise<void> {
+      openApp();
+      const done = firstValueFrom(
+        service.signUp({ firstName: 'Ana', lastName: 'Paula', email, password }),
+      );
+
+      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
+      const postAccount = await vi.waitFor(() =>
+        httpMock.expectOne({ method: 'POST', url: `${baseUrl}/mockAuthAccounts` }),
+      );
+      const accountBody = postAccount.request.body as MockAuthAccount;
+      postAccount.flush(accountBody);
+
+      const postUser = httpMock.expectOne({ method: 'POST', url: `${baseUrl}/users` });
+      storedUser = postUser.request.body as User;
+      postUser.flush(storedUser);
+
+      const sendMessage = httpMock.expectOne({
+        method: 'PATCH',
+        url: `${baseUrl}/mockAuthAccounts/${accountBody.id}`,
+      });
+      storedAccount = { ...accountBody, ...(sendMessage.request.body as object) };
+      sendMessage.flush(storedAccount);
+
+      await done;
+      httpMock.verify();
+    }
+
+    // A pessoa abre o app de novo, na tela de entrada, e digita e-mail e senha.
+    function signInOnFreshApp(typedPassword: string, rememberMe: boolean): Promise<User> {
+      openApp();
+      return firstValueFrom(service.signIn({ email, password: typedPassword, rememberMe }));
+    }
+
+    function answerFindAccountByEmail(): void {
+      const findAccount = httpMock.expectOne(
+        (req) => req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts`,
+      );
+      expect(findAccount.request.params.get('email')).toBe(email);
+      findAccount.flush([storedAccount]);
+    }
+
+    async function answerFindUser(): Promise<void> {
+      const findUser = await vi.waitFor(() =>
+        httpMock.expectOne((req) => req.method === 'GET' && req.url === `${baseUrl}/users`),
+      );
+      expect(findUser.request.params.get('authUserId')).toBe(storedAccount.id);
+      findUser.flush([storedUser]);
+    }
+
+    async function signIn(rememberMe: boolean): Promise<User> {
+      const result = signInOnFreshApp(password, rememberMe);
+      answerFindAccountByEmail();
+      await answerFindUser();
+      const user = await result;
+      httpMock.verify();
+      return user;
+    }
+
+    // Reabrir o app: novo injector e o restoreSession() do provideAppInitializer.
+    async function reopenApp(): Promise<void> {
+      openApp();
+      const done = firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+      const pending = httpMock.match(
+        (req) =>
+          req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts/${storedAccount.id}`,
+      );
+      if (pending.length === 1) {
+        pending[0].flush(storedAccount);
+        await answerFindUser();
+      }
+
+      await done;
+      httpMock.verify();
+    }
+
+    function expectSignedInAsAna(): void {
+      expect(service.isSignedIn()).toBe(true);
+      expect(service.currentUser()).toEqual(storedUser);
+      expect(service.currentAccount()?.id).toBe(storedAccount.id);
+    }
+
+    function expectSignedOut(): void {
+      expect(service.isSignedIn()).toBe(false);
+      expect(service.currentUser()).toBeNull();
+      expect(service.currentAccount()).toBeNull();
+    }
+
+    beforeEach(async () => {
+      await signUpThroughUs01();
+    });
+
+    it('should let the account created by sign-up enter with the same password (CA10)', async () => {
+      const user = await signIn(false);
+
+      expect(user).toEqual(storedUser);
+      expectSignedInAsAna();
+    });
+
+    it('should refuse another password for the account created by sign-up (CA10)', async () => {
+      const result = signInOnFreshApp('outraSenha456', true);
+      answerFindAccountByEmail();
+
+      await expect(result).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+      httpMock.verify();
+      expectSignedOut();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+
+    it('should keep the password out of the profile and in clear text nowhere on the server (CA10)', () => {
+      const profile = JSON.stringify(storedUser);
+      expect(profile).not.toContain(password);
+      expect(profile).not.toContain('password');
+
+      expect(JSON.stringify(storedAccount)).not.toContain(password);
+      expect(storedAccount.passwordHash).toEqual(expect.any(String));
+      expect(storedAccount.passwordHash).not.toBe(password);
+    });
+
+    it('should store neither the password nor its digest or salt in the browser session (CA10)', async () => {
+      await signIn(true);
+
+      const raw = localStorage.getItem(SESSION_KEY) ?? '';
+      expect(JSON.parse(raw)).toEqual({ accountId: storedAccount.id, userId: storedUser.id });
+      expect(raw).not.toContain(password);
+      expect(raw).not.toContain(storedAccount.passwordHash!);
+      expect(raw).not.toContain(storedAccount.passwordSalt!);
+    });
+
+    it('should keep the person connected after closing and reopening the app with "remember me" (CA2)', async () => {
+      await signIn(true);
+
+      closeBrowser();
+      await reopenApp();
+
+      expectSignedInAsAna();
+    });
+
+    it('should ask the person to enter again after closing and reopening the app without "remember me" (CA3)', async () => {
+      await signIn(false);
+
+      closeBrowser();
+      await reopenApp();
+
+      expectSignedOut();
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+
+    it('should keep the person connected when the tab reloads without "remember me" (CA3)', async () => {
+      await signIn(false);
+
+      await reopenApp();
+
+      expectSignedInAsAna();
+    });
+  });
 });

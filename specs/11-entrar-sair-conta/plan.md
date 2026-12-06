@@ -68,7 +68,7 @@
   - Teste primeiro: `vehicle.service.spec.ts` e `trip.service.spec.ts` provam que a lista de veículos, o cadastro de veículo e a publicação de viagem e de programação usam o perfil da sessão (um perfil diferente de `user-demo-1` no teste); some o `ACTIVE_DEMO_USER_ID` e o `// TODO #11`.
   - Arquivos previstos: `core/vehicles/vehicle.service.ts`, `.spec.ts`, `core/trips/trip.service.ts`, `.spec.ts`, e os testes de tela que dependiam da pessoa fixa.
 
-- [ ] **Tarefa 8 — Do cadastro à entrada, ponta a ponta**
+- [x] **Tarefa 8 — Do cadastro à entrada, ponta a ponta**
   - Cobre: CA10 (inteiro) e CA2/CA3 (reabrir o app).
   - Teste primeiro: `app.spec.ts` (ou `auth.spec.ts` com o `HttpTestingController`) prova que uma conta criada pelo cadastro da US01 consegue entrar com a mesma senha; e que, ao "reabrir" o app (novo `restoreSession()` com a gaveta certa), a pessoa continua conectada só se marcou "lembrar".
   - Arquivos previstos: `app.spec.ts`, `core/auth/auth.spec.ts`.
