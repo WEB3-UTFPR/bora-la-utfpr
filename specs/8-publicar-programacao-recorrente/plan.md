@@ -32,7 +32,7 @@
   - Teste primeiro: `recurrence.spec.ts` prova os dias certos por seis meses a partir da primeira ocorrência, o horário por dia e o horário único, que ocorrências já passadas ficam de fora, e os ids fixos (o mesmo dado gera os mesmos ids).
   - Arquivos previstos: `core/trips/recurrence.ts`, `recurrence.spec.ts`.
 
-- [ ] **Tarefa 4 — Publicar tudo ou nada, sem duplicar**
+- [x] **Tarefa 4 — Publicar tudo ou nada, sem duplicar**
   - Cobre: CA1, CA5, CA7, CA8.
   - Teste primeiro: `trip.service.spec.ts` prova os `POST` da programação e de cada ocorrência (cada uma com as próprias vagas e `recurringScheduleId`); que uma falha no meio apaga o que foi criado e devolve `SCHEDULE_PUBLISH_FAILED`; que uma nova tentativa não recria o que já existe; `trip-form-page.spec.ts` prova a mensagem de falha com os campos mantidos, o botão desabilitado enquanto envia e a nova tentativa com o mesmo id.
   - Arquivos previstos: `core/trips/trip.model.ts`, `trip.service.ts`, `trip.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`, `db.json`.
