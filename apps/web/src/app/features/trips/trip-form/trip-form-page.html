@@ -164,6 +164,9 @@
         @if (fieldErrors().date; as message) {
           <small class="trip-form-field-error" role="alert">{{ message }}</small>
         }
+        @if (startDateError(); as message) {
+          <small class="trip-form-field-error" role="alert">{{ message }}</small>
+        }
       </div>
 
       @if (isRecurring()) {
@@ -178,6 +181,9 @@
             [multiple]="true"
             ariaLabelledBy="trip-form-weekdays-label"
           />
+          @if (weekdaysError(); as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
           @if (validUntil(); as until) {
             <p class="trip-form-valid-until" role="status">
               Válido até {{ until | date: 'dd/MM/yyyy' }}
@@ -218,6 +224,9 @@
                 type="time"
                 [formControl]="day.time"
               />
+              @if (day.error; as message) {
+                <small class="trip-form-field-error" role="alert">{{ message }}</small>
+              }
             </div>
           }
         </fieldset>

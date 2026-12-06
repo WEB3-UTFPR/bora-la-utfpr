@@ -409,6 +409,185 @@ describe('TripFormPage', () => {
       expect(page.tripForm.valid).toBe(true);
       expect(page.scheduleForm.valid).toBe(true);
     });
+
+    describe('recurring validation (CA6)', () => {
+      // "Agora" é uma quarta, 06/03/2030, às 10:00; 11/03/2030 é a segunda seguinte.
+      const TODAY = '2030-03-06';
+      const NEXT_MONDAY = '2030-03-11';
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2030, 2, 6, 10, 0));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      function fieldErrors(compiled: HTMLElement): string[] {
+        return Array.from(compiled.querySelectorAll('.trip-form-field-error')).map(
+          (element) => element.textContent?.trim() ?? '',
+        );
+      }
+
+      function field(compiled: HTMLElement, id: string): HTMLInputElement {
+        const input = compiled.querySelector<HTMLInputElement>(`#${id}`);
+        expect(input).toBeTruthy();
+        return input as HTMLInputElement;
+      }
+
+      /** Digita no campo e sai dele, como a pessoa faz. */
+      async function fill(
+        fixture: ComponentFixture<TripFormPage>,
+        id: string,
+        value: string,
+      ): Promise<HTMLElement> {
+        const input = field(fixture.nativeElement as HTMLElement, id);
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event('blur'));
+        return render(fixture);
+      }
+
+      /**
+       * Programação recorrente que começa na segunda seguinte, com o trajeto, o veículo, as vagas
+       * e o horário único preenchidos e a rota calculada; nenhum dia marcado ainda.
+       */
+      async function recurringWithRoute(): Promise<ComponentFixture<TripFormPage>> {
+        const fixture = await setup(VEHICLES);
+        fixture.componentInstance.tripForm.patchValue({ ...VALID_VALUES, date: NEXT_MONDAY });
+        await chooseRecurring(fixture);
+        formButton(fixture.nativeElement as HTMLElement, 'Calcular rota')?.click();
+        await render(fixture);
+        httpMock.expectOne(`${PLACES_URL}/place-centro`).flush(PLACES[1]);
+        httpMock.expectOne(`${PLACES_URL}/place-utfpr`).flush(PLACES[0]);
+        const compiled = await render(fixture);
+        expect(compiled.textContent).toContain('Rota calculada');
+        return fixture;
+      }
+
+      async function markDays(
+        fixture: ComponentFixture<TripFormPage>,
+        ...labels: string[]
+      ): Promise<HTMLElement> {
+        let compiled = fixture.nativeElement as HTMLElement;
+        for (const label of labels) {
+          compiled = await click(fixture, toggle(compiled, 'Dias da semana', label));
+        }
+        return compiled;
+      }
+
+      async function chooseTimePerDay(
+        fixture: ComponentFixture<TripFormPage>,
+      ): Promise<HTMLElement> {
+        return click(fixture, field(fixture.nativeElement as HTMLElement, 'trip-form-same-time'));
+      }
+
+      it('should show "Escolha pelo menos um dia da semana." and disable "Publicar" with no day marked (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        let compiled = await render(fixture);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await markDays(fixture, 'Seg');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(false);
+
+        compiled = await markDays(fixture, 'Seg');
+
+        expect(fieldErrors(compiled)).toEqual(['Escolha pelo menos um dia da semana.']);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(true);
+      });
+
+      it('should show "Informe o horário de saída." and disable "Publicar" when the single time is empty (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        let compiled = await markDays(fixture, 'Seg');
+        expect(publishButton(compiled)?.disabled).toBe(false);
+
+        compiled = await fill(fixture, 'trip-form-time', '');
+
+        expect(fieldErrors(compiled)).toEqual(['Informe o horário de saída.']);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(true);
+      });
+
+      it('should show "Informe o horário de <dia>." for each marked day without time and ignore the hidden single time (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        await markDays(fixture, 'Seg', 'Qua');
+        // O horário único vazio fica escondido no modo por dia: não mostra mensagem nem bloqueia.
+        let compiled = await fill(fixture, 'trip-form-time', '');
+        expect(fieldErrors(compiled)).toEqual(['Informe o horário de saída.']);
+
+        compiled = await chooseTimePerDay(fixture);
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        await fill(fixture, 'trip-form-time-1', '');
+        compiled = await fill(fixture, 'trip-form-time-3', '');
+        expect(fieldErrors(compiled)).toEqual([
+          'Informe o horário de segunda.',
+          'Informe o horário de quarta.',
+        ]);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await fill(fixture, 'trip-form-time-1', '07:30');
+        expect(fieldErrors(compiled)).toEqual(['Informe o horário de quarta.']);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await fill(fixture, 'trip-form-time-3', '18:00');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(false);
+      });
+
+      it('should show "A programação precisa começar hoje ou depois." and disable "Publicar" when "Começa em" is in the past, but accept today (CA6)', async () => {
+        const fixture = await recurringWithRoute();
+        await markDays(fixture, 'Seg');
+
+        let compiled = await fill(fixture, 'trip-form-date', '2030-03-05');
+
+        expect(fieldErrors(compiled)).toEqual(['A programação precisa começar hoje ou depois.']);
+        expect(compiled.textContent).not.toContain(PAST_DEPARTURE_MESSAGE);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        // "Começa em" hoje vale, mesmo com o horário de hoje já passado: a regra da US05 não se aplica.
+        compiled = await fill(fixture, 'trip-form-date', TODAY);
+
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(false);
+      });
+
+      it('should show "Nenhuma viagem cai depois de agora. Confira os dias e os horários." and disable "Publicar" when no trip is in the future (CA6)', async () => {
+        const NO_FUTURE_MESSAGE =
+          'Nenhuma viagem cai depois de agora. Confira os dias e os horários.';
+        const fixture = await recurringWithRoute();
+        await markDays(fixture, 'Qua');
+        await fill(fixture, 'trip-form-date', TODAY);
+
+        // Começa hoje, só quarta (hoje) marcada, às 08:00, que já passou.
+        let compiled = await fill(fixture, 'trip-form-time', '08:00');
+
+        expect(fieldErrors(compiled)).toEqual([NO_FUTURE_MESSAGE]);
+        expect(compiled.textContent).toContain('Rota calculada');
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        compiled = await fill(fixture, 'trip-form-time', '18:00');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(false);
+
+        // O mesmo vale com um horário por dia.
+        await chooseTimePerDay(fixture);
+        compiled = await fill(fixture, 'trip-form-time-3', '09:59');
+        expect(fieldErrors(compiled)).toEqual([NO_FUTURE_MESSAGE]);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+
+        // Marcar outro dia da primeira semana com horário traz uma viagem para depois de agora.
+        await markDays(fixture, 'Qui');
+        compiled = await fill(fixture, 'trip-form-time-4', '07:00');
+        expect(fieldErrors(compiled)).toEqual([]);
+        expect(publishButton(compiled)?.disabled).toBe(false);
+      });
+    });
   });
 
   describe('validation (CA3, CA5, CA10)', () => {

@@ -38,7 +38,12 @@ import {
   normalizeCep,
 } from '../../../core/address/address.service';
 import { Place, TripDirection, TripServiceError } from '../../../core/trips/trip.model';
-import { CAMPUS_NAME, isPublishFailedError, TripService } from '../../../core/trips/trip.service';
+import {
+  CAMPUS_NAME,
+  isPublishFailedError,
+  toLocalDateKey,
+  TripService,
+} from '../../../core/trips/trip.service';
 import { isRouteServiceError, RouteService } from '../../../core/trips/route.service';
 import { VehicleService } from '../../../core/vehicles/vehicle.service';
 import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
@@ -50,6 +55,18 @@ export const NO_VEHICLE_MESSAGE = 'Cadastre um veículo antes de oferecer uma ca
 const MEETING_POINT_LABEL = 'Endereço de encontro';
 
 export const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
+
+export const NO_WEEKDAY_MESSAGE = 'Escolha pelo menos um dia da semana.';
+
+export const START_DATE_IN_PAST_MESSAGE = 'A programação precisa começar hoje ou depois.';
+
+export const NO_FUTURE_OCCURRENCE_MESSAGE =
+  'Nenhuma viagem cai depois de agora. Confira os dias e os horários.';
+
+/** Horário vazio de um dia marcado, no modo "Horário diferente por dia" (spec, Mensagens exibidas). */
+export function dayTimeRequiredMessage(dayName: string): string {
+  return `Informe o horário de ${dayName}.`;
+}
 
 export const CEP_FORMAT_MESSAGE = 'Informe um CEP com 8 números.';
 
@@ -136,6 +153,33 @@ export function approximateValidUntil(
   return first;
 }
 
+/**
+ * Alguma viagem da primeira semana, a partir de "Começa em", cai depois de `now`?
+ * `timeOf` dá o horário de cada dia marcado (vazio para dia sem horário).
+ * TODO #8: checagem provisória e isolada; a Tarefa 3 a troca por `buildOccurrences`
+ * (`core/trips/recurrence.ts`), que gera as ocorrências de verdade.
+ */
+export function hasOccurrenceAfter(
+  startDate: string,
+  timeOf: (weekday: number) => string,
+  now: Date,
+): boolean {
+  for (let offset = 0; offset < 7; offset++) {
+    const day = new Date(`${startDate}T00:00`);
+    day.setDate(day.getDate() + offset);
+    const time = timeOf(day.getDay());
+    if (!time) {
+      continue;
+    }
+    const [hours, minutes] = time.split(':').map(Number);
+    day.setHours(hours, minutes, 0, 0);
+    if (day.getTime() > now.getTime()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Habilita ou desabilita só quando muda, para não emitir eventos à toa. */
 function setEnabled(control: AbstractControl, enabled: boolean): void {
   if (enabled && control.disabled) {
@@ -208,15 +252,46 @@ function cepFormat(control: AbstractControl<string>): ValidationErrors | null {
   return cep.length === 0 || /^\d{5}-?\d{3}$/.test(cep) ? null : { cepFormat: true };
 }
 
-/** Data + horário locais precisam ser depois de agora (CA5). */
-function departureInFuture(group: AbstractControl): ValidationErrors | null {
-  const date: string = group.get('date')?.value ?? '';
-  const time: string = group.get('time')?.value ?? '';
-  if (!date || !time) {
-    return null;
-  }
-  const departure = new Date(`${date}T${time}`).getTime();
-  return departure > Date.now() ? null : { departureInPast: true };
+/** Pelo menos um dia marcado (CA6 da US06). */
+function atLeastOneWeekday(control: AbstractControl<Weekday[]>): ValidationErrors | null {
+  return (control.value ?? []).length === 0 ? { required: true } : null;
+}
+
+/**
+ * Data e horário conforme a frequência. Na viagem avulsa, a saída precisa ser depois de agora
+ * (CA5 da US05). Na programação, "Começa em" pode ser hoje, mas não antes (`startDateInPast`), e
+ * alguma viagem precisa cair depois de agora (`noFutureOccurrence`). Dia ou horário faltando têm
+ * a própria mensagem: aqui não contam.
+ */
+function departureRules(scheduleForm: FormGroup<ScheduleFormGroup>): ValidatorFn {
+  return (group: AbstractControl) => {
+    const date: string = group.get('date')?.value ?? '';
+    const time: string = group.get('time')?.value ?? '';
+    if (!date) {
+      return null;
+    }
+    const { frequency, weekdays, sameTime, timesByDay } = scheduleForm.getRawValue();
+    if (frequency === 'once') {
+      if (!time) {
+        return null;
+      }
+      const departure = new Date(`${date}T${time}`).getTime();
+      return departure > Date.now() ? null : { departureInPast: true };
+    }
+    if (date < toLocalDateKey(new Date())) {
+      return { startDateInPast: true };
+    }
+    const timeOf = (weekday: number): string => {
+      if (!weekdays.some((marked) => marked === weekday)) {
+        return '';
+      }
+      return sameTime ? time : (timesByDay[String(weekday)] ?? '');
+    };
+    if (weekdays.length === 0 || weekdays.some((weekday) => !timeOf(weekday))) {
+      return null;
+    }
+    return hasOccurrenceAfter(date, timeOf, new Date()) ? null : { noFutureOccurrence: true };
+  };
 }
 
 @Component({
@@ -255,6 +330,30 @@ export class TripFormPage {
   protected readonly frequencyOptions = FREQUENCY_OPTIONS;
   protected readonly weekdayOptions = WEEKDAYS;
 
+  /**
+   * Escondidos, os controles da programação ficam desabilitados e não entram na validação. Vem
+   * antes do `tripForm`, cuja validação de data e horário depende da frequência.
+   */
+  readonly scheduleForm = new FormGroup<ScheduleFormGroup>({
+    frequency: new FormControl<TripFrequency>('once', { nonNullable: true }),
+    weekdays: new FormControl<Weekday[]>(
+      { value: [], disabled: true },
+      { nonNullable: true, validators: [atLeastOneWeekday] },
+    ),
+    sameTime: new FormControl<boolean>({ value: true, disabled: true }, { nonNullable: true }),
+    timesByDay: new FormRecord<FormControl<string>>(
+      Object.fromEntries(
+        WEEKDAYS.map(({ value }) => [
+          String(value),
+          new FormControl<string>(
+            { value: '', disabled: true },
+            { nonNullable: true, validators: [Validators.required] },
+          ),
+        ]),
+      ),
+    ),
+  });
+
   readonly tripForm = new FormGroup<TripFormGroup>(
     {
       direction: new FormControl<TripDirection>('to-campus', { nonNullable: true }),
@@ -277,23 +376,8 @@ export class TripFormPage {
         validators: [seatsWithinCapacity((vehicleId) => this.capacityOf(vehicleId))],
       }),
     },
-    { validators: [departureInFuture] },
+    { validators: [departureRules(this.scheduleForm)] },
   );
-
-  /** Escondidos na viagem avulsa, os controles da programação ficam desabilitados. */
-  readonly scheduleForm = new FormGroup<ScheduleFormGroup>({
-    frequency: new FormControl<TripFrequency>('once', { nonNullable: true }),
-    weekdays: new FormControl<Weekday[]>({ value: [], disabled: true }, { nonNullable: true }),
-    sameTime: new FormControl<boolean>({ value: true, disabled: true }, { nonNullable: true }),
-    timesByDay: new FormRecord<FormControl<string>>(
-      Object.fromEntries(
-        WEEKDAYS.map(({ value }) => [
-          String(value),
-          new FormControl<string>({ value: '', disabled: true }, { nonNullable: true }),
-        ]),
-      ),
-    ),
-  });
 
   /**
    * Pontos de referência (lista `places` da US07), sem o campus: ele é a outra ponta (RN06).
@@ -343,15 +427,31 @@ export class TripFormPage {
     return this.scheduleForm.controls.sameTime.value;
   });
 
-  /** Dias marcados, na ordem da semana, cada um com o seu campo de horário (CA2). */
+  /**
+   * Dias marcados, na ordem da semana, cada um com o seu campo de horário (CA2) e a mensagem do
+   * horário vazio, só depois que a pessoa passou pelo campo (CA6).
+   */
   protected readonly markedWeekdays = computed(() => {
     this.scheduleEvents();
     const marked = this.scheduleForm.controls.weekdays.value;
     const { timesByDay } = this.scheduleForm.controls;
-    return WEEKDAYS.filter((day) => marked.includes(day.value)).map((day) => ({
-      ...day,
-      time: timesByDay.controls[String(day.value)],
-    }));
+    return WEEKDAYS.filter((day) => marked.includes(day.value)).map((day) => {
+      const time = timesByDay.controls[String(day.value)];
+      const visited = time.touched || time.dirty;
+      return {
+        ...day,
+        time,
+        error: visited && time.hasError('required') ? dayTimeRequiredMessage(day.name) : null,
+      };
+    });
+  });
+
+  /** Nenhum dia marcado, depois que a pessoa mexeu nos dias (CA6). */
+  protected readonly weekdaysError = computed<string | null>(() => {
+    this.scheduleEvents();
+    const { weekdays } = this.scheduleForm.controls;
+    const visited = weekdays.touched || weekdays.dirty;
+    return visited && weekdays.hasError('required') ? NO_WEEKDAY_MESSAGE : null;
   });
 
   /** Data da última ocorrência, mostrada como "Válido até <DD/MM/AAAA>". */
@@ -390,9 +490,19 @@ export class TripFormPage {
   /** Mensagem da falha ao publicar (CA7); os campos e a rota ficam como estão. */
   protected readonly publishError = signal<string | null>(null);
 
+  /**
+   * Os dois formulários contam: na viagem avulsa, os controles da programação estão
+   * desabilitados e o `scheduleForm` é sempre válido; na programação, dias e horários contam (CA6).
+   */
   protected readonly isPublishDisabled = computed<boolean>(() => {
     this.formEvents();
-    return this.tripForm.invalid || this.route() === null || this.publishStatus() !== 'idle';
+    this.scheduleEvents();
+    return (
+      this.tripForm.invalid ||
+      this.scheduleForm.invalid ||
+      this.route() === null ||
+      this.publishStatus() !== 'idle'
+    );
   });
 
   /** Mensagem de cada campo, só depois que a pessoa passou por ele. */
@@ -405,11 +515,27 @@ export class TripFormPage {
     >;
   });
 
+  /** Saída avulsa no passado (US05) ou programação sem nenhuma viagem depois de agora (CA6). */
   protected readonly departureError = computed<string | null>(() => {
     this.formEvents();
+    this.scheduleEvents();
     const { date, time } = this.tripForm.controls;
     const visited = date.touched || date.dirty || time.touched || time.dirty;
-    return visited && this.tripForm.hasError('departureInPast') ? PAST_DEPARTURE_MESSAGE : null;
+    if (visited && this.tripForm.hasError('departureInPast')) {
+      return PAST_DEPARTURE_MESSAGE;
+    }
+    const scheduleVisited = visited || this.scheduleForm.touched || this.scheduleForm.dirty;
+    return scheduleVisited && this.tripForm.hasError('noFutureOccurrence')
+      ? NO_FUTURE_OCCURRENCE_MESSAGE
+      : null;
+  });
+
+  /** "Começa em" antes de hoje (CA6). */
+  protected readonly startDateError = computed<string | null>(() => {
+    this.formEvents();
+    const { date } = this.tripForm.controls;
+    const visited = date.touched || date.dirty;
+    return visited && this.tripForm.hasError('startDateInPast') ? START_DATE_IN_PAST_MESSAGE : null;
   });
 
   /** Mensagem da consulta à ViaCEP (CEP não encontrado ou serviço fora do ar). */
@@ -431,7 +557,9 @@ export class TripFormPage {
   });
 
   constructor() {
-    // Campo escondido fica desabilitado: não bloqueia nem entra na validação do outro modo (CA10).
+    // Campo escondido fica desabilitado: não bloqueia nem mostra mensagem (CA6, CA10). O horário
+    // único escondido não entra na validação por si; a de data e horário (`departureRules`) é que
+    // decide, pela frequência, quais horários contam.
     merge(
       this.scheduleForm.controls.frequency.valueChanges,
       this.scheduleForm.controls.weekdays.valueChanges,
@@ -439,6 +567,11 @@ export class TripFormPage {
     )
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.syncScheduleControls());
+
+    // A validação de data e horário do `tripForm` lê a programação: qualquer mudança nela a refaz.
+    this.scheduleForm.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.tripForm.updateValueAndValidity());
 
     // A rota vale só para o sentido e o ponto em que foi calculada (CA1): mudar um deles a
     // descarta, inclusive a que ainda está sendo calculada.

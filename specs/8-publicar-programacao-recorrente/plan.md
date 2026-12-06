@@ -22,7 +22,7 @@
   - Teste primeiro: `trip-form-page.spec.ts` prova que a tela abre em "Viagem Avulsa" igual à US05; que ao escolher "Recorrente (Semestre)" aparecem os dias de segunda a sábado, o horário único e o aviso "Válido até <DD/MM/AAAA>"; que "Horário diferente por dia" mostra um horário para cada dia marcado e esconde o único; e que voltar para "Viagem Avulsa" esconde tudo isso.
   - Arquivos previstos: `trip-form-page.ts`, `.html`, `.spec.ts`, `styles.css`.
 
-- [ ] **Tarefa 2 — Validar a programação antes de publicar**
+- [x] **Tarefa 2 — Validar a programação antes de publicar**
   - Cobre: CA6.
   - Teste primeiro: `trip-form-page.spec.ts` prova cada mensagem nova da spec (nenhum dia, horário vazio único e por dia, "Começa em" no passado, nenhuma ocorrência no futuro) e "Publicar" desabilitado com cada uma, mesmo com a rota calculada.
   - Arquivos previstos: `trip-form-page.ts`, `.html`, `.spec.ts`.
