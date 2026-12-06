@@ -1,6 +1,6 @@
 ---
 issue: 11
-status: rascunho
+status: aprovado
 ---
 
 # US02 — Entrar e sair da conta
