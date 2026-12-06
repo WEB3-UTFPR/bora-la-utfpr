@@ -22,7 +22,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Pedir carona no serviço**
+- [x] **Tarefa 1 — Pedir carona no serviço**
   - Cobre: CA1, CA2 e CA9 (serviço) e a regra "a viagem é sua".
   - Teste primeiro: `ride.service.spec.ts` prova que `requestRide` cria um pedido `pending` com `passengerId` da sessão e `requestedAt`, sem criar reserva; que dois pedidos em viagens diferentes com o mesmo horário convivem; que pedido ativo ou reserva na mesma viagem dá `ALREADY_REQUESTED` sem gravar; que a própria viagem dá `OWN_TRIP`; que viagem cancelada ou que já saiu é barrada; e que falha de rede vira `RIDE_FAILED`.
   - Arquivos previstos: `core/rides/ride.model.ts`, `core/rides/ride.service.ts`, `.spec.ts`, `db.json` (coleções vazias e conta `passageiro@`).

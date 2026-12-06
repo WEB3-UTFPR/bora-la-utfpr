@@ -1,0 +1,67 @@
+// TODO #22: Contrato dos pedidos e reservas no json-server (E2). Na E3 viram tabelas do Supabase
+// com RLS, e a conferência de vagas passa a ser uma operação atômica no banco.
+
+/** Situação do pedido como fica gravada (glossário §5.1, `RideRequest.status`). */
+export type RideRequestStatus =
+  | 'pending'
+  | 'awaiting-confirmation'
+  | 'accepted'
+  | 'declined'
+  | 'auto-cancelled';
+
+/** Pedido de carona (`RideRequest`), como gravado na coleção `rideRequests`. */
+export interface RideRequest {
+  id: string;
+  tripId: string;
+  passengerId: string;
+  status: RideRequestStatus;
+  /** Data e hora (ISO) do pedido. */
+  requestedAt: string;
+  /** Data e hora (ISO) da última decisão sobre o pedido; `null` enquanto ninguém decidiu. */
+  decidedAt: string | null;
+}
+
+/**
+ * Reserva confirmada (`Reservation`), como gravada na coleção `reservations`. `tripId` e
+ * `passengerId` repetem os dados do pedido porque o json-server não junta coleções.
+ */
+export interface Reservation {
+  id: string;
+  rideRequestId: string;
+  tripId: string;
+  passengerId: string;
+  /** Data e hora (ISO) em que a reserva foi confirmada. */
+  confirmedAt: string;
+  status: 'confirmed';
+  /** Confirmação final de presença; só preenchida na confirmação de última hora (CA4, RN10). */
+  attendanceConfirmedAt: string | null;
+  /** Participação apurada na conclusão da viagem (US13). */
+  participated: boolean | null;
+}
+
+/**
+ * Situação do pedido mostrada na tela. `'confirmed'` corresponde ao `accepted` gravado;
+ * `'expired'` não é gravada: é calculada quando a saída passou com o pedido ainda pendente
+ * ou aguardando confirmação (CA8).
+ */
+export type RideRequestSituation =
+  | 'pending'
+  | 'awaiting-confirmation'
+  | 'confirmed'
+  | 'declined'
+  | 'auto-cancelled'
+  | 'expired';
+
+export type RideErrorCode =
+  | 'RIDE_FAILED'
+  | 'TRIP_FULL'
+  | 'TRIP_CANCELLED'
+  | 'TRIP_DEPARTED'
+  | 'ALREADY_REQUESTED'
+  | 'OWN_TRIP';
+
+/** Erro normalizado do `RideService` (architecture §2.1). */
+export interface RideServiceError {
+  code: RideErrorCode;
+  message: string;
+}

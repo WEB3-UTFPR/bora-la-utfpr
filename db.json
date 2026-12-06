@@ -26,6 +26,15 @@
       "recoveryStreak": 0,
       "infractionCount": 0,
       "blockCount": 0
+    },
+    {
+      "id": "user-demo-passenger",
+      "firstName": "Lucas",
+      "lastName": "Demonstração",
+      "authUserId": "auth-demo-passenger",
+      "recoveryStreak": 0,
+      "infractionCount": 0,
+      "blockCount": 0
     }
   ],
   "mockAuthAccounts": [
@@ -59,6 +68,16 @@
       "passwordSalt": "e14c7a90-d2b6-4f38-8a1e-63f5b0c9d742",
       "passwordHash": "eeea05480b8b9a0be92658a2a41083166c0cce76eb6fec5df0392df798215330",
       "blockedUntil": "2099-12-31T23:59:00.000Z"
+    },
+    {
+      "id": "auth-demo-passenger",
+      "email": "passageiro@demo.boralautfpr.com.br",
+      "emailConfirmedAt": "2026-11-27T12:00:00.000Z",
+      "confirmationLinks": [],
+      "lastMessage": null,
+      "registrationId": "reg-auth-demo-passenger",
+      "passwordSalt": "c37e5a12-9b4d-4e61-a0f8-7d2c6b9e1f54",
+      "passwordHash": "8931f0171d277d54049ba9b98b94ce6111f11b65e8d719b232ad400a5a5362e7"
     }
   ],
   "vehicles": [
@@ -237,5 +256,7 @@
       "lng": -51.463
     }
   ],
-  "recurringSchedules": []
+  "recurringSchedules": [],
+  "rideRequests": [],
+  "reservations": []
 }
