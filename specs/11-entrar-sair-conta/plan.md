@@ -48,7 +48,7 @@
   - Ajuste técnico registrado na execução (2026-12-06, decisão de Gabriel): `core/auth/mock-auth-data.ts` e `mock-auth-data.spec.ts` entram na lista, porque `restoreSession()` precisa buscar a conta pelo `accountId` do bilhete e a camada de dados só buscava por e-mail. Entra `findAccountById(id)` (`GET /mockAuthAccounts/:id`, 404 vira `null`), mantendo o acesso ao json-server só no `MockAuthData`.
   - Ajuste técnico registrado na triagem da rodada 1 (2026-12-06, decisão de Gabriel, `reviews/tarefa-03-decisoes-r1.md`): falha de rede, erro do servidor, tempo esgotado ou defeito interno na retomada **mantêm** o bilhete guardado; a pessoa aparece desconectada naquela abertura e volta conectada na próxima, sem precisar entrar de novo. Só chave estragada, conta inexistente ou perfil que não bate descartam a sessão. Isso substitui o "ou falha" das Decisões técnicas (Sessão).
 
-- [ ] **Tarefa 4 — Tela de entrada**
+- [x] **Tarefa 4 — Tela de entrada**
   - Cobre: CA9, CA5, CA7 (tela) e CA1 (ida depois de entrar).
   - Teste primeiro: `sign-in.spec.ts` prova as mensagens de cada campo e "Acessar plataforma" desabilitado; a mensagem única de credenciais com os campos mantidos; a mensagem de falha com nova tentativa e o botão desabilitado durante o envio; o defeito interno indo ao `ErrorHandler` com a mensagem genérica; e a ida para o `returnUrl` interno ou para `/trips`.
   - Arquivos previstos: `features/auth/sign-in/sign-in.ts`, `.html`, `.spec.ts`, `features/auth/auth.routes.ts`, `styles.css`.
