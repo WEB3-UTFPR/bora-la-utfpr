@@ -10,12 +10,30 @@ import {
   Validators,
 } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { catchError, filter, map, of, startWith, switchMap, take } from 'rxjs';
+import {
+  catchError,
+  distinctUntilChanged,
+  filter,
+  map,
+  Observable,
+  of,
+  startWith,
+  switchMap,
+  take,
+  tap,
+  throwError,
+} from 'rxjs';
 import { Button } from 'primeng/button';
 import { InputText } from 'primeng/inputtext';
 import { Message } from 'primeng/message';
 import { Select } from 'primeng/select';
 import { SelectButton } from 'primeng/selectbutton';
+import { Address, AddressServiceError } from '../../../core/address/address.model';
+import {
+  AddressService,
+  isAddressServiceError,
+  normalizeCep,
+} from '../../../core/address/address.service';
 import { Place, TripDirection, TripServiceError } from '../../../core/trips/trip.model';
 import { TripService } from '../../../core/trips/trip.service';
 import { VehicleService } from '../../../core/vehicles/vehicle.service';
@@ -31,6 +49,11 @@ export const NO_VEHICLE_MESSAGE = 'Cadastre um veículo antes de oferecer uma ca
 const MEETING_POINT_LABEL = 'Endereço de encontro';
 
 export const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
+
+export const CEP_FORMAT_MESSAGE = 'Informe um CEP com 8 números.';
+
+/** Resultado de uma consulta de CEP: o endereço achado ou o erro normalizado do service. */
+type CepLookup = { address: Address; error: null } | { address: null; error: AddressServiceError };
 
 /** Mensagem de campo obrigatório vazio: "Informe <o campo>." (spec, Mensagens exibidas). */
 export const REQUIRED_MESSAGES = {
@@ -53,6 +76,7 @@ export function seatsOutOfRangeMessage(capacity: number): string {
 
 export interface TripFormGroup {
   direction: FormControl<TripDirection>;
+  cep: FormControl<string>;
   street: FormControl<string>;
   number: FormControl<string>;
   neighborhood: FormControl<string>;
@@ -86,6 +110,12 @@ function seatsWithinCapacity(capacityOf: (vehicleId: string) => number | null): 
   };
 }
 
+/** CEP é opcional (o endereço pode ser digitado à mão); preenchido, precisa ter 8 números. */
+function cepFormat(control: AbstractControl<string>): ValidationErrors | null {
+  const cep = (control.value ?? '').trim();
+  return cep.length === 0 || /^\d{5}-?\d{3}$/.test(cep) ? null : { cepFormat: true };
+}
+
 /** Data + horário locais precisam ser depois de agora (CA5). */
 function departureInFuture(group: AbstractControl): ValidationErrors | null {
   const date: string = group.get('date')?.value ?? '';
@@ -115,6 +145,7 @@ export class TripFormPage {
   /** O mesmo service de "Meus veículos": só os veículos da pessoa ativa (ID15). */
   private readonly vehicleService = inject(VehicleService);
   private readonly tripService = inject(TripService);
+  private readonly addressService = inject(AddressService);
 
   protected readonly vehicles = this.vehicleService.vehicles;
   protected readonly hasVehicles = this.vehicleService.hasVehicles;
@@ -127,6 +158,7 @@ export class TripFormPage {
   readonly tripForm = new FormGroup<TripFormGroup>(
     {
       direction: new FormControl<TripDirection>('to-campus', { nonNullable: true }),
+      cep: new FormControl<string>('', { nonNullable: true, validators: [cepFormat] }),
       street: new FormControl<string>('', { nonNullable: true, validators: [requiredText] }),
       number: new FormControl<string>('', { nonNullable: true, validators: [requiredText] }),
       neighborhood: new FormControl<string>('', { nonNullable: true, validators: [requiredText] }),
@@ -200,6 +232,16 @@ export class TripFormPage {
     return visited && this.tripForm.hasError('departureInPast') ? PAST_DEPARTURE_MESSAGE : null;
   });
 
+  /** Mensagem da consulta à ViaCEP (CEP não encontrado ou serviço fora do ar). */
+  protected readonly cepLookupError = signal<string | null>(null);
+
+  /** Formato do CEP só depois que a pessoa sai do campo, para não acusar erro no meio da digitação. */
+  protected readonly cepFormatError = computed<string | null>(() => {
+    this.formEvents();
+    const cep = this.tripForm.controls.cep;
+    return cep.touched && cep.hasError('cepFormat') ? CEP_FORMAT_MESSAGE : null;
+  });
+
   private readonly direction = toSignal(this.tripForm.controls.direction.valueChanges, {
     initialValue: this.tripForm.controls.direction.value,
   });
@@ -209,6 +251,38 @@ export class TripFormPage {
     this.tripForm.controls.vehicleId.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.tripForm.controls.offeredSeats.updateValueAndValidity());
+
+    // Ao completar um CEP válido, busca rua, bairro e cidade na ViaCEP (CA8, ID20).
+    this.tripForm.controls.cep.valueChanges
+      .pipe(
+        map((cep) => (this.tripForm.controls.cep.valid ? normalizeCep(cep) : '')),
+        distinctUntilChanged(),
+        tap(() => this.cepLookupError.set(null)),
+        filter((cep) => cep.length === 8),
+        switchMap((cep) => this.lookupCep(cep)),
+        takeUntilDestroyed(),
+      )
+      .subscribe((lookup) => {
+        if (lookup.error) {
+          this.cepLookupError.set(lookup.error.message);
+          return;
+        }
+        // Os campos continuam editáveis: a pessoa corrige ou completa à mão.
+        const { street, neighborhood, city } = lookup.address;
+        this.tripForm.patchValue({ street, neighborhood, city });
+      });
+  }
+
+  /** Só o erro normalizado do service vira mensagem; defeito interno segue adiante sem disfarce. */
+  private lookupCep(cep: string): Observable<CepLookup> {
+    return this.addressService.lookupCep(cep).pipe(
+      map((address): CepLookup => ({ address, error: null })),
+      catchError((error: unknown) =>
+        isAddressServiceError(error)
+          ? of<CepLookup>({ address: null, error })
+          : throwError(() => error),
+      ),
+    );
   }
 
   private capacityOf(vehicleId: string): number | null {

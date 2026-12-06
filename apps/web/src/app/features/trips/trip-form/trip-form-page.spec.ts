@@ -356,4 +356,161 @@ describe('TripFormPage', () => {
       httpMock.expectNone((request) => request.method === 'POST');
     });
   });
+
+  describe('address by CEP (CA8)', () => {
+    const VIACEP_URL = 'https://viacep.com.br/ws/85053525/json/';
+    const CEP_FORMAT_MESSAGE = 'Informe um CEP com 8 números.';
+    const CEP_NOT_FOUND_MESSAGE =
+      'CEP não encontrado. Confira os números ou preencha o endereço manualmente.';
+    const CEP_UNAVAILABLE_MESSAGE =
+      'Não foi possível consultar o CEP agora. Preencha o endereço manualmente.';
+    const VIACEP_FOUND = {
+      cep: '85053-525',
+      logradouro: 'Avenida Professora Laura Pacheco Bastos',
+      complemento: '',
+      bairro: 'Industrial',
+      localidade: 'Guarapuava',
+      uf: 'PR',
+    };
+
+    async function render(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    function input(compiled: HTMLElement, id: string): HTMLInputElement {
+      const element = compiled.querySelector<HTMLInputElement>(`#${id}`);
+      expect(element).toBeTruthy();
+      return element as HTMLInputElement;
+    }
+
+    async function type(
+      fixture: ComponentFixture<TripFormPage>,
+      id: string,
+      value: string,
+    ): Promise<HTMLElement> {
+      const element = input(fixture.nativeElement as HTMLElement, id);
+      element.value = value;
+      element.dispatchEvent(new Event('input'));
+      return render(fixture);
+    }
+
+    async function leave(
+      fixture: ComponentFixture<TripFormPage>,
+      id: string,
+    ): Promise<HTMLElement> {
+      input(fixture.nativeElement as HTMLElement, id).dispatchEvent(new Event('blur'));
+      return render(fixture);
+    }
+
+    it('should show "Informe um CEP com 8 números." for an incomplete CEP and not query the ViaCEP', async () => {
+      const fixture = await setup(VEHICLES);
+
+      await type(fixture, 'trip-form-cep', '85053-52');
+      const compiled = await leave(fixture, 'trip-form-cep');
+
+      expect(compiled.textContent).toContain(CEP_FORMAT_MESSAGE);
+      expect(fixture.componentInstance.tripForm.controls.cep.valid).toBe(false);
+      httpMock.expectNone((request) => request.url.startsWith('https://viacep.com.br'));
+    });
+
+    it('should reject letters in the CEP', async () => {
+      const fixture = await setup(VEHICLES);
+
+      await type(fixture, 'trip-form-cep', '8505352a');
+      const compiled = await leave(fixture, 'trip-form-cep');
+
+      expect(compiled.textContent).toContain(CEP_FORMAT_MESSAGE);
+      httpMock.expectNone((request) => request.url.startsWith('https://viacep.com.br'));
+    });
+
+    it('should keep the CEP optional: empty CEP has no message and does not block the form', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      page.tripForm.markAllAsTouched();
+      const compiled = await render(fixture);
+
+      expect(page.tripForm.controls.cep.valid).toBe(true);
+      expect(compiled.textContent).not.toContain(CEP_FORMAT_MESSAGE);
+    });
+
+    it('should fill street, neighborhood and city when the ViaCEP answers a CEP of 8 numbers (CA8)', async () => {
+      const fixture = await setup(VEHICLES);
+
+      await type(fixture, 'trip-form-cep', '85053-525');
+      httpMock.expectOne(VIACEP_URL).flush(VIACEP_FOUND);
+      const compiled = await render(fixture);
+
+      expect(input(compiled, 'trip-form-street').value).toBe(
+        'Avenida Professora Laura Pacheco Bastos',
+      );
+      expect(input(compiled, 'trip-form-neighborhood').value).toBe('Industrial');
+      expect(input(compiled, 'trip-form-city').value).toBe('Guarapuava');
+      expect(input(compiled, 'trip-form-number').value).toBe('');
+      expect(compiled.textContent).not.toContain(CEP_FORMAT_MESSAGE);
+    });
+
+    it('should show the not-found message and let the person type the address by hand (CA8)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      await type(fixture, 'trip-form-cep', '85053525');
+      httpMock.expectOne(VIACEP_URL).flush({ erro: true });
+      let compiled = await render(fixture);
+
+      expect(compiled.textContent).toContain(CEP_NOT_FOUND_MESSAGE);
+
+      await type(fixture, 'trip-form-street', 'Rua Digitada');
+      await type(fixture, 'trip-form-neighborhood', 'Bairro Digitado');
+      compiled = await type(fixture, 'trip-form-city', 'Guarapuava');
+
+      expect(input(compiled, 'trip-form-street').disabled).toBe(false);
+      expect(page.tripForm.controls.street.value).toBe('Rua Digitada');
+      expect(page.tripForm.controls.neighborhood.value).toBe('Bairro Digitado');
+      expect(page.tripForm.controls.city.value).toBe('Guarapuava');
+    });
+
+    it('should show the unavailable message when the ViaCEP fails and let the person type the address by hand (CA8)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      await type(fixture, 'trip-form-cep', '85053525');
+      httpMock.expectOne(VIACEP_URL).error(new ProgressEvent('error'));
+      let compiled = await render(fixture);
+
+      expect(compiled.textContent).toContain(CEP_UNAVAILABLE_MESSAGE);
+
+      compiled = await type(fixture, 'trip-form-street', 'Rua Digitada');
+      expect(input(compiled, 'trip-form-street').disabled).toBe(false);
+      expect(page.tripForm.controls.street.value).toBe('Rua Digitada');
+    });
+
+    it('should keep the filled fields editable by hand (CA8)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      await type(fixture, 'trip-form-cep', '85053525');
+      httpMock.expectOne(VIACEP_URL).flush(VIACEP_FOUND);
+      await render(fixture);
+
+      const compiled = await type(fixture, 'trip-form-street', 'Rua Corrigida');
+
+      expect(input(compiled, 'trip-form-street').value).toBe('Rua Corrigida');
+      expect(page.tripForm.controls.street.value).toBe('Rua Corrigida');
+    });
+
+    it('should clear the lookup message when the person changes the CEP', async () => {
+      const fixture = await setup(VEHICLES);
+
+      await type(fixture, 'trip-form-cep', '85053525');
+      httpMock.expectOne(VIACEP_URL).flush({ erro: true });
+      await render(fixture);
+
+      const compiled = await type(fixture, 'trip-form-cep', '8505352');
+
+      expect(compiled.textContent).not.toContain(CEP_NOT_FOUND_MESSAGE);
+    });
+  });
 });

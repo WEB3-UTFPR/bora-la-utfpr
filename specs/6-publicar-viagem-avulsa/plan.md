@@ -23,7 +23,7 @@
   - Teste primeiro: `trip-form-page.spec.ts` prova cada mensagem de campo obrigatório, vagas de 1 até a capacidade (trocar para veículo menor mostra o erro), saída no passado com "A saída precisa ser depois de agora.", botão "Publicar" desabilitado com erro, e que sair da tela não faz nenhum `POST`.
   - Arquivos previstos: `trip-form-page.ts`, `.html`, `.spec.ts`, `styles.css`.
 
-- [ ] **Tarefa 3 — Preencher o endereço pelo CEP com a ViaCEP**
+- [x] **Tarefa 3 — Preencher o endereço pelo CEP com a ViaCEP**
   - Cobre: CA8.
   - Teste primeiro: `address.service.spec.ts` prova o `GET https://viacep.com.br/ws/85053525/json/`, a conversão para `Address`, CEP inexistente e ViaCEP fora do ar; `trip-form-page.spec.ts` prova "Informe um CEP com 8 números.", o preenchimento de rua, bairro e cidade, as duas mensagens de falha e que os campos continuam editáveis à mão.
   - Arquivos previstos: `core/address/address.model.ts`, `address.service.ts`, `address.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`.

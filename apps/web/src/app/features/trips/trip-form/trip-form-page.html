@@ -43,6 +43,26 @@
         <legend class="trip-form-label">Endereço de encontro</legend>
 
         <div class="trip-form-field">
+          <label for="trip-form-cep" class="trip-form-label">CEP</label>
+          <input
+            pInputText
+            id="trip-form-cep"
+            type="text"
+            inputmode="numeric"
+            autocomplete="postal-code"
+            maxlength="9"
+            placeholder="00000-000"
+            formControlName="cep"
+          />
+          @if (cepFormatError(); as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
+          @if (cepLookupError(); as message) {
+            <p-message severity="warn" [text]="message" />
+          }
+        </div>
+
+        <div class="trip-form-field">
           <label for="trip-form-street" class="trip-form-label">Rua</label>
           <input
             pInputText
