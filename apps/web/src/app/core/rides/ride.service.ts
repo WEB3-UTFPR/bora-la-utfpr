@@ -15,6 +15,7 @@ import {
 export const ALREADY_REQUESTED_MESSAGE = 'Você já tem um pedido ou reserva nesta viagem.';
 export const OWN_TRIP_MESSAGE = 'Esta viagem é sua.';
 export const TRIP_CANCELLED_MESSAGE = 'Esta viagem foi cancelada.';
+export const TRIP_FULL_MESSAGE = 'Não há mais vagas nesta viagem.';
 export const TRIP_DEPARTED_MESSAGE = 'Encerrado: a viagem já saiu.';
 export const RIDE_FAILED_MESSAGE =
   'Não foi possível concluir agora. Verifique sua conexão e tente de novo.';
@@ -32,6 +33,7 @@ interface TripRecord {
   origin: string;
   destination: string;
   departureAt: string;
+  offeredSeats: number;
   status: 'scheduled' | 'active' | 'completed' | 'cancelled';
 }
 
@@ -78,6 +80,36 @@ function situationOf(
   return status === 'accepted' ? 'confirmed' : status;
 }
 
+/** Até 15 minutos antes da saída, o aceite depende da confirmação do passageiro (RN10). */
+const LAST_MINUTE_MS = 15 * 60 * 1000;
+
+function hasDeparted(trip: TripRecord, now: Date): boolean {
+  return new Date(trip.departureAt).getTime() <= now.getTime();
+}
+
+/**
+ * A viagem ainda comporta a reserva deste pedido? `null` quando sim (CA7, CA8). A reserva que uma
+ * tentativa anterior do mesmo pedido já gravou não conta como vaga de outra pessoa.
+ */
+function seatRefusal(
+  trip: TripRecord,
+  reservations: readonly Reservation[],
+  requestId: string,
+  now: Date,
+): RideServiceError | null {
+  if (trip.status !== 'scheduled') {
+    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
+  }
+  if (hasDeparted(trip, now)) {
+    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
+  }
+  const taken = reservations.filter((saved) => saved.rideRequestId !== requestId).length;
+  if (taken >= trip.offeredSeats) {
+    return rideError('TRIP_FULL', TRIP_FULL_MESSAGE);
+  }
+  return null;
+}
+
 /** A viagem aceita pedidos desta pessoa? `null` quando sim. "Cancelada" é qualquer status além de `scheduled`. */
 function tripRefusal(trip: TripRecord, passengerId: string, now: Date): RideServiceError | null {
   if (trip.driverId === passengerId) {
@@ -86,7 +118,7 @@ function tripRefusal(trip: TripRecord, passengerId: string, now: Date): RideServ
   if (trip.status !== 'scheduled') {
     return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
   }
-  if (new Date(trip.departureAt).getTime() <= now.getTime()) {
+  if (hasDeparted(trip, now)) {
     return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
   }
   return null;
@@ -176,6 +208,210 @@ export class RideService {
         }),
       );
     });
+  }
+
+  /**
+   * O motorista aceita um pedido pendente (CA3, CA4). Relê o pedido, a viagem e as reservas
+   * confirmadas e barra viagem não agendada, já saída ou lotada (CA7, CA8). Faltando mais de
+   * 15 minutos, confirma a reserva (CA3, CA5); faltando 15 minutos ou menos, só deixa o pedido
+   * aguardando a confirmação do passageiro, sem ocupar vaga (CA4, RN10). Só erro HTTP vira
+   * `RIDE_FAILED`.
+   *
+   * TODO #22: Sem transação no json-server: a conferência de vagas e as gravações são passos
+   * separados. Na E3 viram uma função do banco chamada por RPC.
+   */
+  accept(requestId: string): Observable<RideRequest> {
+    return defer(() => {
+      const driverId = this.sessionUserId();
+      return this.loadForDecision(requestId, true).pipe(
+        switchMap(({ request, trip, reservations }) => {
+          const now = this.clock();
+          this.assertOwnTrip(request, trip, driverId);
+          // Reserva já gravada para este pedido = a decisão foi tomada com mais de 15 minutos e
+          // ficou pela metade: a nova tentativa só completa o aceite, mesmo já na última hora.
+          const reserved = reservations.some((saved) => saved.rideRequestId === request.id);
+          const acceptable =
+            request.status === 'pending' || (reserved && request.status === 'accepted');
+          if (!acceptable) {
+            throw new Error(`Decisão sobre o pedido ${request.id}, que está ${request.status}.`);
+          }
+          const refusal = seatRefusal(trip, reservations, request.id, now);
+          if (refusal) {
+            return throwError(() => refusal);
+          }
+          const timeLeft = new Date(trip.departureAt).getTime() - now.getTime();
+          if (!reserved && timeLeft <= LAST_MINUTE_MS) {
+            return this.updateRequest(request.id, 'awaiting-confirmation', now);
+          }
+          return this.confirmReservation(request, trip, reservations, now, null);
+        }),
+      );
+    });
+  }
+
+  /**
+   * O motorista recusa um pedido pendente (CA6). Depois da saída, o pedido está encerrado e não
+   * aceita mais decisão (CA8). Só erro HTTP vira `RIDE_FAILED`.
+   */
+  decline(requestId: string): Observable<RideRequest> {
+    return defer(() => {
+      const driverId = this.sessionUserId();
+      return this.loadForDecision(requestId, false).pipe(
+        switchMap(({ request, trip }) => {
+          const now = this.clock();
+          this.assertPendingOnOwnTrip(request, trip, driverId);
+          if (hasDeparted(trip, now)) {
+            return throwError(() => rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE));
+          }
+          return this.updateRequest(request.id, 'declined', now);
+        }),
+      );
+    });
+  }
+
+  /**
+   * Relê o pedido e a sua viagem e, se pedido, as reservas confirmadas da viagem: a decisão vale
+   * para o que está gravado agora, não para o que a tela mostrava.
+   */
+  private loadForDecision(
+    requestId: string,
+    withReservations: boolean,
+  ): Observable<{ request: RideRequest; trip: TripRecord; reservations: Reservation[] }> {
+    return this.http
+      .get<RideRequest>(`${this.apiBaseUrl}/rideRequests/${encodeURIComponent(requestId)}`)
+      .pipe(
+        switchMap((request) => {
+          const tripId = encodeURIComponent(request.tripId);
+          return forkJoin({
+            request: of(request),
+            trip: this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${tripId}`),
+            reservations: withReservations
+              ? this.http.get<Reservation[]>(
+                  `${this.apiBaseUrl}/reservations?tripId=${tripId}&status=confirmed`,
+                )
+              : of([]),
+          });
+        }),
+        catchError(toRideFailed),
+      );
+  }
+
+  /**
+   * Só o motorista da viagem decide. A tela só oferece a ação a ele; chegar aqui de outro jeito é
+   * defeito, não falha de conexão.
+   */
+  private assertOwnTrip(request: RideRequest, trip: TripRecord, driverId: string): void {
+    if (trip.driverId !== driverId) {
+      throw new Error(`Decisão sobre o pedido ${request.id} por quem não é o motorista.`);
+    }
+  }
+
+  /** Só o motorista da viagem decide, e só pedido pendente; o resto é defeito. */
+  private assertPendingOnOwnTrip(request: RideRequest, trip: TripRecord, driverId: string): void {
+    this.assertOwnTrip(request, trip, driverId);
+    if (request.status !== 'pending') {
+      throw new Error(`Decisão sobre o pedido ${request.id}, que está ${request.status}.`);
+    }
+  }
+
+  /**
+   * Confirma a reserva de um pedido (CA3, e a confirmação de última hora da Tarefa 4): (1) grava a
+   * reserva; (2) aceita o pedido; (3) cancela automaticamente os outros pedidos ativos do
+   * passageiro no mesmo horário (CA5, RN09). `reservations` são as reservas confirmadas da viagem,
+   * lidas logo antes. Uma nova tentativa pula o que já está gravado (reserva deste pedido, pedido
+   * já `accepted`) e sempre refaz o passo (3), que só mexe no que ainda está ativo.
+   *
+   * TODO #22: Sem transação: se um passo falhar, os anteriores ficam gravados e a nova tentativa
+   * completa os que faltam; na E3 tudo acontece numa única transação no banco.
+   */
+  private confirmReservation(
+    request: RideRequest,
+    trip: TripRecord,
+    reservations: readonly Reservation[],
+    now: Date,
+    attendanceConfirmedAt: string | null,
+  ): Observable<RideRequest> {
+    const alreadySaved = reservations.some((saved) => saved.rideRequestId === request.id);
+    const newReservation: Omit<Reservation, 'id'> = {
+      rideRequestId: request.id,
+      tripId: request.tripId,
+      passengerId: request.passengerId,
+      confirmedAt: now.toISOString(),
+      status: 'confirmed',
+      attendanceConfirmedAt,
+      participated: null,
+    };
+    const saveReservation: Observable<unknown> = alreadySaved
+      ? of(null)
+      : this.http
+          .post<Reservation>(`${this.apiBaseUrl}/reservations`, newReservation)
+          .pipe(catchError(toRideFailed));
+
+    return saveReservation.pipe(
+      switchMap(() =>
+        request.status === 'accepted'
+          ? of(request)
+          : this.updateRequest(request.id, 'accepted', now),
+      ),
+      switchMap((accepted) =>
+        this.cancelOthersAtSameTime(request, trip, now).pipe(map(() => accepted)),
+      ),
+    );
+  }
+
+  /** Cancela automaticamente, sem punição, os outros pedidos ativos do passageiro com a mesma saída. */
+  private cancelOthersAtSameTime(
+    request: RideRequest,
+    trip: TripRecord,
+    now: Date,
+  ): Observable<unknown> {
+    const passenger = encodeURIComponent(request.passengerId);
+    const departure = new Date(trip.departureAt).getTime();
+
+    return this.http
+      .get<
+        RideRequest[]
+      >(`${this.apiBaseUrl}/rideRequests?passengerId=${passenger}&status:in=${idsFilter(ACTIVE_STATUSES)}`)
+      .pipe(
+        switchMap((active) => {
+          const others = active.filter((other) => other.id !== request.id);
+          if (others.length === 0) {
+            return of([]);
+          }
+          const tripIds = idsFilter(others.map((other) => other.tripId));
+          return this.http.get<TripRecord[]>(`${this.apiBaseUrl}/trips?id:in=${tripIds}`).pipe(
+            switchMap((trips) => {
+              const sameTime = new Set(
+                trips
+                  .filter((other) => new Date(other.departureAt).getTime() === departure)
+                  .map((other) => other.id),
+              );
+              const toCancel = others.filter((other) => sameTime.has(other.tripId));
+              if (toCancel.length === 0) {
+                return of([]);
+              }
+              return forkJoin(
+                toCancel.map((other) => this.updateRequest(other.id, 'auto-cancelled', now)),
+              );
+            }),
+          );
+        }),
+        catchError(toRideFailed),
+      );
+  }
+
+  /** Grava a nova situação do pedido com o horário da decisão. */
+  private updateRequest(
+    requestId: string,
+    status: RideRequestStatus,
+    now: Date,
+  ): Observable<RideRequest> {
+    return this.http
+      .patch<RideRequest>(`${this.apiBaseUrl}/rideRequests/${encodeURIComponent(requestId)}`, {
+        status,
+        decidedAt: now.toISOString(),
+      })
+      .pipe(catchError(toRideFailed));
   }
 
   /** Pedidos feitos pela pessoa da sessão ("Meus pedidos"), com o primeiro nome do motorista. */

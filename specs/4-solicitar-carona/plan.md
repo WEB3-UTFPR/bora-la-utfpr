@@ -32,7 +32,7 @@
   - Teste primeiro: `ride.service.spec.ts` prova que `listMyRequests` e `listReceivedRequests` trazem os pedidos certos com a viagem e só o primeiro nome da outra pessoa; que `accepted` aparece como `confirmed`; e que `pending` ou `awaiting-confirmation` com a saída já passada aparece como `expired`, sem gravar nada.
   - Arquivos previstos: `core/rides/ride.model.ts`, `ride.service.ts`, `.spec.ts`.
 
-- [ ] **Tarefa 3 — Aceitar e recusar no serviço (motorista)**
+- [x] **Tarefa 3 — Aceitar e recusar no serviço (motorista)**
   - Cobre: CA3, CA4 (aceite), CA5, CA6 (motorista), CA7 e CA8 (ação barrada).
   - Teste primeiro: `ride.service.spec.ts` prova que aceitar com mais de 15 minutos cria a reserva e muda o pedido para `accepted` e cancela automaticamente os outros pedidos ativos do passageiro no mesmo horário; que aceitar com 15 minutos ou menos só muda para `awaiting-confirmation`; que viagem lotada ou não agendada dá `TRIP_FULL`/`TRIP_CANCELLED` sem reserva; que pedido vencido dá `TRIP_DEPARTED`; que recusar muda para `declined` com `decidedAt`; que a nova tentativa depois de falha no meio não duplica a reserva; e que falha de rede vira `RIDE_FAILED`.
   - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`.
