@@ -106,6 +106,13 @@ describe('TripDetailPage', () => {
     localStorage.clear();
   });
 
+  /** Consulta das reservas confirmadas que o detalhe faz depois de `/trips/<id>`: nenhuma. */
+  function answerNoConfirmedReservations(): void {
+    httpMock
+      .expectOne('http://localhost:3000/reservations?tripId=trip-1&status=confirmed')
+      .flush([]);
+  }
+
   async function openTrip(): Promise<TripDetailPage> {
     const page = await harness.navigateByUrl('/trips/trip-1', TripDetailPage);
     harness.detectChanges();
@@ -129,6 +136,7 @@ describe('TripDetailPage', () => {
       await TestBed.inject(Router).navigateByUrl('/trips/trip-1', { state: { published: true } });
       harness.detectChanges();
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      answerNoConfirmedReservations();
       const root = await settle();
 
       const status = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
@@ -142,6 +150,7 @@ describe('TripDetailPage', () => {
     it('should not show the success message when the detail is opened from the search', async () => {
       await openTrip();
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      answerNoConfirmedReservations();
       const root = await settle();
 
       expect(root.textContent).toContain('Centro, Guarapuava');
@@ -154,11 +163,13 @@ describe('TripDetailPage', () => {
 
     expect(page.tripId()).toBe('trip-1');
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
   });
 
   it('should show origin, destination, date, departure time and available seats, without plate or color (CA4)', async () => {
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     const text = root.textContent ?? '';
@@ -217,6 +228,7 @@ describe('TripDetailPage', () => {
     await settle();
 
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     await settle();
 
     expect(root.querySelector('[role="alert"]')).toBeNull();
@@ -231,6 +243,7 @@ describe('TripDetailPage', () => {
     });
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const detail = await settle();
 
     const back = Array.from(detail.querySelectorAll('a')).find((link) =>
@@ -247,6 +260,9 @@ describe('TripDetailPage', () => {
       .expectOne('http://localhost:3000/places/place-centro')
       .flush({ id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 });
     httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([TRIP_RECORD]);
+    httpMock
+      .expectOne('http://localhost:3000/reservations?tripId:in=trip-1&status=confirmed')
+      .flush([]);
     const search = await settle();
 
     const results = search.querySelectorAll('.trip-result');
@@ -272,6 +288,7 @@ describe('TripDetailPage', () => {
     });
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     const back = backLink(root) as HTMLAnchorElement;
@@ -282,6 +299,7 @@ describe('TripDetailPage', () => {
   it('should keep the plain "Voltar para a busca" link when there is no remembered search', async () => {
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     const back = backLink(root) as HTMLAnchorElement;
@@ -297,6 +315,7 @@ describe('TripDetailPage', () => {
     });
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     expect(backLink(root)?.textContent?.trim()).toBe('Voltar para a busca');
@@ -306,6 +325,7 @@ describe('TripDetailPage', () => {
     async function openLoadedTrip(): Promise<HTMLElement> {
       await openTrip();
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      answerNoConfirmedReservations();
       return settle();
     }
 

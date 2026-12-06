@@ -1341,6 +1341,10 @@ describe('TripFormPage', () => {
         .subscribe((results) => (found = results));
       httpMock.expectOne(PLACE_URL).flush(PLACES[1]);
       httpMock.expectOne(`${TRIPS_URL}?direction=to-campus`).flush([published]);
+      // Viagem recém-publicada: nenhuma reserva confirmada desconta vaga.
+      httpMock
+        .expectOne('http://localhost:3000/reservations?tripId:in=trip-new&status=confirmed')
+        .flush([]);
 
       expect(found.map((trip) => trip.id)).toEqual(['trip-new']);
       expect(found[0].isNearby).toBe(true);

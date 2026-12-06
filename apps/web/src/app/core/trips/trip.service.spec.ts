@@ -31,6 +31,7 @@ import { signal } from '@angular/core';
 import { AuthService } from '../auth/auth';
 import { User } from '../auth/auth.model';
 import { buildOccurrences, Occurrence } from './recurrence';
+import { Reservation } from '../rides/ride.model';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -77,6 +78,22 @@ const SESSION_USER: User = {
   blockCount: 0,
 };
 
+const RESERVATIONS_URL = 'http://localhost:3000/reservations';
+
+/** Reservas confirmadas de uma viagem, como a coleção `reservations` do json-server as devolve. */
+function confirmedReservations(tripId: string, count: number): Reservation[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `reservation-${tripId}-${index}`,
+    rideRequestId: `request-${tripId}-${index}`,
+    tripId,
+    passengerId: `user-passenger-${index}`,
+    confirmedAt: localIso(2099, 0, 14, 10, 0),
+    status: 'confirmed' as const,
+    attendanceConfirmedAt: null,
+    participated: null,
+  }));
+}
+
 describe('TripService', () => {
   let service: TripService;
   let httpMock: HttpTestingController;
@@ -111,6 +128,15 @@ describe('TripService', () => {
     httpMock.verify();
     vi.useRealTimers();
   });
+
+  /** Responde a consulta única das reservas confirmadas das viagens candidatas da busca (RN27). */
+  function answerSearchReservations(tripIds: string[], reservations: Reservation[] = []): void {
+    const req = httpMock.expectOne(
+      `${RESERVATIONS_URL}?tripId:in=${tripIds.join(',')}&status=confirmed`,
+    );
+    expect(req.request.method).toBe('GET');
+    req.flush(reservations);
+  }
 
   it('should load the reference places from GET /places', () => {
     const places: Place[] = [
@@ -162,6 +188,7 @@ describe('TripService', () => {
         departureAt: localIso(2099, 0, 15, 9, 0),
       },
     ]);
+    answerSearchReservations(['trip-ok', 'trip-late-ok']);
 
     expect(received.map((trip) => trip.id)).toEqual(['trip-ok', 'trip-late-ok']);
   });
@@ -178,6 +205,7 @@ describe('TripService', () => {
     httpMock
       .expectOne('http://localhost:3000/trips?direction=to-campus')
       .flush([{ ...baseRecord, id: 'trip-ok', departureAt }]);
+    answerSearchReservations(['trip-ok']);
 
     expect(received).toEqual([
       {
@@ -206,6 +234,8 @@ describe('TripService', () => {
 
     httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
     httpMock.expectOne('http://localhost:3000/trips?direction=from-campus').flush([]);
+    // Nenhuma viagem candidata: não há vagas a descontar.
+    httpMock.expectNone((req) => req.url.startsWith(RESERVATIONS_URL));
   });
 
   it('should list trips passing up to 100 m first as nearby, then the others by increasing distance (CA3)', () => {
@@ -224,6 +254,14 @@ describe('TripService', () => {
       { ...baseRecord, id: 'trip-102m', departureAt, route: routeNorthOfCentro(102) },
       { ...baseRecord, id: 'trip-on-route', departureAt, route: routeNorthOfCentro(0) },
       { ...baseRecord, id: 'trip-50m', departureAt, route: routeNorthOfCentro(50) },
+    ]);
+    answerSearchReservations([
+      'trip-2km',
+      'trip-99m',
+      'trip-500m',
+      'trip-102m',
+      'trip-on-route',
+      'trip-50m',
     ]);
 
     expect(received.map((trip) => trip.id)).toEqual([
@@ -253,6 +291,7 @@ describe('TripService', () => {
       { ...back, id: 'trip-back-far', route: routeNorthOfCentro(800) },
       { ...back, id: 'trip-back-near', route: [...routeNorthOfCentro(30)].reverse() },
     ]);
+    answerSearchReservations(['trip-back-far', 'trip-back-near']);
 
     expect(received.map((trip) => [trip.id, trip.isNearby])).toEqual([
       ['trip-back-near', true],
@@ -326,6 +365,7 @@ describe('TripService', () => {
       .flush([
         { ...baseRecord, id: 'trip-broken', route: null, departureAt: localIso(2099, 0, 15, 7) },
       ]);
+    answerSearchReservations(['trip-broken']);
 
     expect(error).toBeInstanceOf(TypeError);
   });
@@ -340,6 +380,99 @@ describe('TripService', () => {
     expect(PLACES_FAILED_MESSAGE).toBe(
       'Não foi possível carregar os locais agora. Verifique sua conexão e tente novamente.',
     );
+  });
+
+  describe('available seats in the search (CA3, RN27)', () => {
+    function searchToCampus(): { trips?: TripSearchResult[]; error?: TripServiceError } {
+      const outcome: { trips?: TripSearchResult[]; error?: TripServiceError } = {};
+      service
+        .search({ placeId: 'place-centro', direction: 'to-campus', date: '2099-01-15' })
+        .subscribe({
+          next: (trips) => (outcome.trips = trips),
+          error: (err: TripServiceError) => (outcome.error = err),
+        });
+      return outcome;
+    }
+
+    it('should subtract the confirmed reservations of each trip from the offered seats, with a single GET', () => {
+      const outcome = searchToCampus();
+      const departureAt = localIso(2099, 0, 15, 7, 30);
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+      httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+        { ...baseRecord, id: 'trip-one-taken', departureAt, offeredSeats: 3 },
+        { ...baseRecord, id: 'trip-free', departureAt, offeredSeats: 2 },
+        { ...baseRecord, id: 'trip-two-taken', departureAt, offeredSeats: 4 },
+      ]);
+      answerSearchReservations(
+        ['trip-one-taken', 'trip-free', 'trip-two-taken'],
+        [
+          ...confirmedReservations('trip-one-taken', 1),
+          ...confirmedReservations('trip-two-taken', 2),
+        ],
+      );
+
+      const seats = Object.fromEntries(
+        (outcome.trips ?? []).map((trip) => [trip.id, trip.availableSeats]),
+      );
+      expect(seats).toEqual({ 'trip-one-taken': 2, 'trip-free': 2, 'trip-two-taken': 2 });
+    });
+
+    it('should not subtract pending requests: only confirmed reservations take a seat (CA1, RN08)', () => {
+      const outcome = searchToCampus();
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+      httpMock
+        .expectOne('http://localhost:3000/trips?direction=to-campus')
+        .flush([{ ...baseRecord, id: 'trip-ok', departureAt: localIso(2099, 0, 15, 7, 30) }]);
+      // Pedidos pendentes vivem em `rideRequests` e não são consultados para contar vagas.
+      httpMock.expectNone((req) => req.url.includes('rideRequests'));
+      answerSearchReservations(['trip-ok'], []);
+
+      expect(outcome.trips?.map((trip) => trip.availableSeats)).toEqual([3]);
+    });
+
+    it('should hide a trip whose seats are all taken by confirmed reservations (RN27)', () => {
+      const outcome = searchToCampus();
+      const departureAt = localIso(2099, 0, 15, 7, 30);
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+      httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+        { ...baseRecord, id: 'trip-full-now', departureAt, offeredSeats: 2 },
+        { ...baseRecord, id: 'trip-last-seat', departureAt, offeredSeats: 2 },
+      ]);
+      answerSearchReservations(
+        ['trip-full-now', 'trip-last-seat'],
+        [
+          ...confirmedReservations('trip-full-now', 2),
+          ...confirmedReservations('trip-last-seat', 1),
+        ],
+      );
+
+      expect(outcome.trips?.map((trip) => [trip.id, trip.availableSeats])).toEqual([
+        ['trip-last-seat', 1],
+      ]);
+    });
+
+    it('should normalize a failure while counting the reservations into NETWORK_ERROR (CA7 da US07)', () => {
+      const outcome = searchToCampus();
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+      httpMock
+        .expectOne('http://localhost:3000/trips?direction=to-campus')
+        .flush([{ ...baseRecord, id: 'trip-ok', departureAt: localIso(2099, 0, 15, 7, 30) }]);
+      httpMock
+        .expectOne(`${RESERVATIONS_URL}?tripId:in=trip-ok&status=confirmed`)
+        .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
+
+      expect(outcome.trips).toBeUndefined();
+      expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+
+    it('should encode the trip ids in the reservations filter', () => {
+      searchToCampus();
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+      httpMock
+        .expectOne('http://localhost:3000/trips?direction=to-campus')
+        .flush([{ ...baseRecord, id: 'trip/1', departureAt: localIso(2099, 0, 15, 7, 30) }]);
+      answerSearchReservations(['trip%2F1']);
+    });
   });
 
   describe('getPublicTrip', () => {
@@ -357,6 +490,15 @@ describe('TripService', () => {
       return outcome;
     }
 
+    /** Responde a consulta única das reservas confirmadas da viagem aberta no detalhe (CA3). */
+    function answerTripReservations(encodedTripId: string, reservations: Reservation[]): void {
+      const req = httpMock.expectOne(
+        `${RESERVATIONS_URL}?tripId=${encodedTripId}&status=confirmed`,
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush(reservations);
+    }
+
     it('should load an available trip from GET /trips/:id with only public fields (CA4, RN28)', () => {
       const departureAt = localIso(2099, 0, 15, 7, 30);
       const outcome = fetchTrip('trip-1');
@@ -364,6 +506,7 @@ describe('TripService', () => {
       const req = httpMock.expectOne('http://localhost:3000/trips/trip-1');
       expect(req.request.method).toBe('GET');
       req.flush({ ...baseRecord, id: 'trip-1', departureAt });
+      answerTripReservations('trip-1', []);
 
       expect(outcome.error).toBeUndefined();
       expect(outcome.trip).toEqual({
@@ -389,6 +532,7 @@ describe('TripService', () => {
         id: 'trip/1',
         departureAt: localIso(2099, 0, 15, 7, 30),
       });
+      answerTripReservations('trip%2F1', []);
     });
 
     it.each([
@@ -428,6 +572,65 @@ describe('TripService', () => {
         .expectOne('http://localhost:3000/trips/trip-1')
         .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
 
+      expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+    it('should subtract the confirmed reservations from the offered seats in the detail (CA3)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush({ ...baseRecord, id: 'trip-1', departureAt: localIso(2099, 0, 15, 7, 30) });
+      answerTripReservations('trip-1', confirmedReservations('trip-1', 2));
+
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.trip?.availableSeats).toBe(1);
+    });
+
+    it('should not subtract pending requests in the detail (CA1, RN08)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush({ ...baseRecord, id: 'trip-1', departureAt: localIso(2099, 0, 15, 7, 30) });
+      httpMock.expectNone((req) => req.url.includes('rideRequests'));
+      answerTripReservations('trip-1', []);
+
+      expect(outcome.trip?.availableSeats).toBe(3);
+    });
+
+    it('should still open a trip with every seat reserved in the detail, with 0 seats (CA3, CA10)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush({ ...baseRecord, id: 'trip-1', departureAt: localIso(2099, 0, 15, 7, 30) });
+      answerTripReservations('trip-1', confirmedReservations('trip-1', 3));
+
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.trip?.id).toBe('trip-1');
+      expect(outcome.trip?.availableSeats).toBe(0);
+    });
+
+    it('should not count reservations of a trip that is already unavailable', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock.expectOne('http://localhost:3000/trips/trip-1').flush({
+        ...baseRecord,
+        id: 'trip-1',
+        status: 'cancelled',
+        departureAt: localIso(2099, 0, 15, 7, 30),
+      });
+      httpMock.expectNone((req) => req.url.startsWith(RESERVATIONS_URL));
+
+      expect(outcome.error).toEqual(UNAVAILABLE);
+    });
+
+    it('should normalize a failure while counting the reservations into NETWORK_ERROR (CA7 da US07)', () => {
+      const outcome = fetchTrip('trip-1');
+      httpMock
+        .expectOne('http://localhost:3000/trips/trip-1')
+        .flush({ ...baseRecord, id: 'trip-1', departureAt: localIso(2099, 0, 15, 7, 30) });
+      httpMock
+        .expectOne(`${RESERVATIONS_URL}?tripId=trip-1&status=confirmed`)
+        .error(new ProgressEvent('error'));
+
+      expect(outcome.trip).toBeUndefined();
       expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
     });
   });
@@ -1002,6 +1205,7 @@ describe('TripService', () => {
       expect(searchReq.request.headers.has('Authorization')).toBe(false);
       expect(searchReq.request.withCredentials).toBe(false);
       searchReq.flush(saved);
+      answerSearchReservations(['trip-server-1']);
 
       expect(found.map((trip) => trip.id)).toEqual(['trip-server-1']);
       expect(found[0].departureAt).toBe(occurrence.departureAt);

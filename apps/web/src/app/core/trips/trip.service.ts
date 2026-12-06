@@ -20,6 +20,7 @@ import { AuthService } from '../auth/auth';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
 import { toLocalDateKey } from './local-date';
 import { buildOccurrences, Weekday } from './recurrence';
+import { Reservation } from '../rides/ride.model';
 import {
   Place,
   MeetingAddress,
@@ -272,15 +273,29 @@ function isAvailable(record: TripRecord, now: number): boolean {
   );
 }
 
-function toPublicTrip(record: TripRecord): PublicTrip {
+/** Ids sem repetição, na ordem em que aparecem, prontos para o filtro `campo:in=` do json-server. */
+function idsFilter(ids: readonly string[]): string {
+  return [...new Set(ids)].map((id) => encodeURIComponent(id)).join(',');
+}
+
+/** Reservas confirmadas por viagem; pedidos pendentes não ocupam vaga (RN08). */
+function countByTrip(reservations: readonly Pick<Reservation, 'tripId'>[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const reservation of reservations) {
+    counts.set(reservation.tripId, (counts.get(reservation.tripId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Vagas disponíveis = oferecidas − reservas confirmadas (CA3, RN27). */
+function toPublicTrip(record: TripRecord, confirmedReservations = 0): PublicTrip {
   return {
     id: record.id,
     direction: record.direction,
     origin: record.origin,
     destination: record.destination,
     departureAt: record.departureAt,
-    // TODO #4: Descontar as reservas confirmadas quando a US08 criar as reservas.
-    availableSeats: record.offeredSeats,
+    availableSeats: Math.max(record.offeredSeats - confirmedReservations, 0),
     route: record.route,
   };
 }
@@ -326,22 +341,45 @@ export class TripService {
         >(`${this.apiBaseUrl}/trips?direction=${encodeURIComponent(search.direction)}`)
         .pipe(catchError(translateHttpError(() => SEARCH_FAILED_ERROR))),
     }).pipe(
-      map(({ place, records }) => {
+      switchMap(({ place, records }) => {
         const now = Date.now();
-        return (
-          records
-            .filter(
-              (record) =>
-                record.direction === search.direction &&
-                isAvailable(record, now) &&
-                toLocalDateKey(new Date(record.departureAt)) === search.date,
-            )
-            .map((record) => toSearchResult(toPublicTrip(record), place))
-            // Ordem crescente de distância: as que passam perto (até 100 m) ficam no topo (CA3).
-            .sort((a, b) => a.distanceMeters - b.distanceMeters)
+        const candidates = records.filter(
+          (record) =>
+            record.direction === search.direction &&
+            isAvailable(record, now) &&
+            toLocalDateKey(new Date(record.departureAt)) === search.date,
+        );
+        if (candidates.length === 0) {
+          return of([]);
+        }
+        return this.confirmedReservations(
+          `tripId:in=${idsFilter(candidates.map((record) => record.id))}`,
+        ).pipe(
+          map((reservations) => {
+            const taken = countByTrip(reservations);
+            return (
+              candidates
+                .map((record) => toPublicTrip(record, taken.get(record.id)))
+                // Viagem lotada não aparece como opção (RN27).
+                .filter((trip) => trip.availableSeats > 0)
+                .map((trip) => toSearchResult(trip, place))
+                // Ordem crescente de distância: as que passam perto (até 100 m) ficam no topo (CA3).
+                .sort((a, b) => a.distanceMeters - b.distanceMeters)
+            );
+          }),
         );
       }),
     );
+  }
+
+  /**
+   * Reservas confirmadas das viagens do filtro, numa consulta só (`tripId` fica gravado na
+   * reserva para isso). A falha é tratada como falha da busca (CA7 da US07).
+   */
+  private confirmedReservations(tripFilter: string): Observable<Reservation[]> {
+    return this.http
+      .get<Reservation[]>(`${this.apiBaseUrl}/reservations?${tripFilter}&status=confirmed`)
+      .pipe(catchError(translateHttpError(() => SEARCH_FAILED_ERROR)));
   }
 
   getPublicTrip(id: string): Observable<PublicTrip> {
@@ -350,7 +388,11 @@ export class TripService {
       catchError(translateHttpError(notFoundOr(UNAVAILABLE_ERROR, SEARCH_FAILED_ERROR))),
       switchMap((record) =>
         isAvailable(record, Date.now())
-          ? of(toPublicTrip(record))
+          ? this.confirmedReservations(`tripId=${encodeURIComponent(record.id)}`).pipe(
+              // Lotada continua abrindo, com 0 vagas: o passageiro confirmado precisa do
+              // detalhe (CA10). Só a busca tira a viagem lotada (RN27).
+              map((reservations) => toPublicTrip(record, reservations.length)),
+            )
           : throwError(() => UNAVAILABLE_ERROR),
       ),
     );

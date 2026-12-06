@@ -42,10 +42,10 @@
   - Teste primeiro: `ride.service.spec.ts` prova que `confirm` cria a reserva com `attendanceConfirmedAt`, muda para `accepted` e cancela automaticamente os outros pedidos do mesmo horário; que sem vaga ou viagem cancelada é barrado sem reserva; que depois da saída dá `TRIP_DEPARTED`; e que `refuse` muda para `declined`.
   - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`.
 
-- [ ] **Tarefa 5 — Vagas descontam as reservas confirmadas**
+- [x] **Tarefa 5 — Vagas descontam as reservas confirmadas**
   - Cobre: CA3 (vaga ocupada na busca e no detalhe) e RN27; fecha o `// TODO #4`.
-  - Teste primeiro: `trip.service.spec.ts` prova que `availableSeats` = oferecidas − reservas confirmadas na busca e no detalhe, que pedidos pendentes não descontam, e que viagem sem vaga some da busca e vira indisponível no detalhe.
-  - Arquivos previstos: `core/trips/trip.service.ts`, `.spec.ts`.
+  - Teste primeiro: `trip.service.spec.ts` prova que `availableSeats` = oferecidas − reservas confirmadas na busca e no detalhe, que pedidos pendentes não descontam, e que viagem sem vaga some da busca, mas continua abrindo no detalhe com 0 vagas (ajustado pelo apontamento A da revisão, aceito por Gabriel).
+  - Arquivos previstos: `core/trips/trip.service.ts`, `.spec.ts`; e, autorizado por Gabriel durante a tarefa, os testes de tela que usam o `TripService` real: `features/trips/trips-page.spec.ts`, `trip-detail/trip-detail-page.spec.ts` e `trip-form/trip-form-page.spec.ts` (só para responder a nova consulta de reservas).
 
 - [ ] **Tarefa 6 — Botão "Solicitar carona" no detalhe**
   - Cobre: CA1 (tela), CA9 (tela), CA11 e CA12 (pedir).
