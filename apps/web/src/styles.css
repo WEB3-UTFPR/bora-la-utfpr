@@ -859,3 +859,253 @@ button:focus-visible {
     --text-section: 32px;
   }
 }
+
+/* ==========================================================================
+   Acabamento visual (protótipo do Stitch): fundo suave, cartões arredondados,
+   campos maiores para toque e menu lateral em coluna. Só estilo, sem lógica.
+   ========================================================================== */
+:root {
+  --color-background: #f5f6fb;
+  --color-field: #f1f3f9;
+  --color-border-soft: #e6e8f0;
+  --radius-card: 16px;
+  --radius-field: 12px;
+  --shadow-card: 0 1px 2px rgb(22 28 39 / 4%), 0 4px 16px rgb(22 28 39 / 6%);
+}
+
+body {
+  background: var(--color-background);
+}
+
+/* Cabeçalho fixo com a marca e o selo UTFPR. */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid var(--color-border-soft);
+  box-shadow: 0 1px 8px rgb(22 28 39 / 4%);
+}
+
+.header-container {
+  padding-block: 12px;
+}
+
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 22px;
+}
+
+.app-brand::after {
+  content: 'UTFPR';
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-text);
+}
+
+.hamburger-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-field);
+}
+
+.hamburger-btn:hover {
+  background: var(--color-field);
+}
+
+/* Menu lateral (drawer): links empilhados, um por linha. */
+.p-drawer {
+  width: min(300px, 85vw) !important;
+}
+
+.p-drawer .app-nav .nav-list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-xs);
+}
+
+.p-drawer .app-nav .nav-link {
+  display: block;
+  padding: 14px var(--space-md);
+  border-radius: var(--radius-field);
+  border-bottom: none;
+}
+
+.p-drawer .app-nav .nav-link:hover {
+  background: var(--color-field);
+  color: var(--color-text);
+}
+
+.p-drawer .app-nav .nav-link.active {
+  background: rgb(245 168 0 / 16%);
+  color: var(--color-text);
+  border-bottom: none;
+  box-shadow: inset 4px 0 0 var(--color-primary);
+}
+
+.p-drawer .app-nav .nav-user {
+  display: block;
+  margin-top: var(--space-md);
+  padding: var(--space-md) var(--space-md) var(--space-xs);
+  border-top: 1px solid var(--color-border-soft);
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.p-drawer .app-nav .p-button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 14px var(--space-md);
+}
+
+/* Títulos das páginas. */
+.app-main h1 {
+  font-size: 28px;
+  margin: var(--space-sm) 0 var(--space-md);
+  line-height: 1.2;
+}
+
+/* Cartões: formulários, resultados, veículos e detalhes. */
+.sign-in-form,
+.sign-up-form,
+.forgot-password-form,
+.reset-password-form,
+.reset-password-panel,
+.reset-demo-mailbox,
+.trip-search-form,
+.trip-form,
+.trip-result,
+.trip-detail-info,
+.vehicle-card,
+.vehicle-form,
+.vehicle-form-panel,
+.vehicles-empty-state {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-soft) !important;
+  border-radius: var(--radius-card) !important;
+  box-shadow: var(--shadow-card);
+}
+
+/* Campos de formulário maiores e mais suaves. */
+.app-main .p-inputtext,
+.app-main .p-select,
+.app-main .p-datepicker-input,
+.app-main input[type='date'],
+.app-main input[type='time'],
+.app-main input[type='email'],
+.app-main input[type='password'],
+.app-main input[type='text'],
+.app-main input[type='number'] {
+  min-height: 48px;
+  border-radius: var(--radius-field);
+  background: var(--color-field);
+  border-color: transparent;
+  box-sizing: border-box;
+}
+
+.app-main .p-inputtext:focus,
+.app-main .p-select.p-focus,
+.app-main input:focus {
+  border-color: var(--color-primary);
+  background: var(--color-surface);
+}
+
+.app-main .p-select {
+  display: flex;
+  align-items: center;
+}
+
+/* Botões arredondados e confortáveis ao toque. */
+.app-main .p-button {
+  min-height: 48px;
+  border-radius: var(--radius-field);
+  padding-inline: var(--space-lg);
+}
+
+.app-main .p-button.p-button-sm,
+.vehicle-card .p-button {
+  min-height: 40px;
+}
+
+.sign-in-submit,
+.sign-in-submit .p-button,
+.trip-search-actions .p-button,
+.trip-form-actions .p-button,
+.vehicle-form-actions .p-button {
+  width: 100%;
+}
+
+.trip-form-actions,
+.trip-search-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* Botões de escolha (Ida/Volta, Avulsa/Recorrente). */
+.app-main .p-selectbutton {
+  display: flex;
+  width: 100%;
+  padding: 4px;
+  gap: 4px;
+  background: var(--color-field);
+  border-radius: var(--radius-field);
+}
+
+.app-main .p-selectbutton .p-togglebutton {
+  flex: 1;
+  border: none;
+  border-radius: 10px !important;
+  background: transparent;
+  min-height: 44px;
+}
+
+.app-main .p-selectbutton .p-togglebutton-checked,
+.app-main .p-selectbutton .p-togglebutton.p-togglebutton-checked {
+  background: var(--color-primary);
+}
+
+.app-main .p-selectbutton .p-togglebutton-checked .p-togglebutton-content {
+  background: transparent;
+  box-shadow: none;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+/* Avisos com cantos arredondados. */
+.app-main .p-message {
+  border-radius: var(--radius-field);
+}
+
+/* Mapa com cantos arredondados. */
+.trip-route-map,
+.app-main .leaflet-container {
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+/* Rodapé discreto. */
+.app-footer {
+  background: transparent;
+  border-top: none;
+}
+
+.p-drawer .app-nav .p-button,
+.p-drawer .app-nav .p-button .p-button-label {
+  color: var(--color-danger);
+}
+
+.trip-result .p-tag {
+  display: inline-flex;
+  width: auto;
+  align-self: flex-start;
+  border-radius: 999px;
+  padding: 2px 10px;
+  margin-bottom: var(--space-xs);
+}
