@@ -306,6 +306,60 @@ export class MockAuthData {
       );
   }
 
+  /**
+   * Conta dona do link de recuperação, só se o link ainda vale: `active` e emitido há
+   * menos de 1 hora. Token vazio, desconhecido, substituído, usado ou vencido dá `null` (US03 CA4).
+   */
+  findUsablePasswordResetLink(token: string): Observable<MockAuthAccount | null> {
+    if (!token) {
+      return of(null);
+    }
+
+    // TODO #22: o json-server não filtra arrays aninhados; a migração para o
+    // Supabase deve localizar o link pelo token sem trazer todas as contas ao navegador.
+    return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
+      map((accounts) => {
+        const now = this.clock().getTime();
+
+        return (
+          accounts.find((account) =>
+            (account.passwordResetLinks ?? []).some(
+              (link) =>
+                link.token === token &&
+                link.status === 'active' &&
+                now < new Date(link.expiresAt).getTime(),
+            ),
+          ) ?? null
+        );
+      }),
+    );
+  }
+
+  // TODO #22: troca de senha simulada; na E3 o Supabase Auth troca a senha.
+  /**
+   * Grava, num único PATCH, sal novo, resumo novo e o link como `used`, para que nunca
+   * fique link usado sem senha trocada. Não toca em `emailConfirmedAt` nem `blockedUntil` (US03 CA2, CA3).
+   */
+  savePasswordReset(
+    account: MockAuthAccount,
+    token: string,
+    newPassword: string,
+  ): Observable<MockAuthAccount> {
+    const passwordSalt = crypto.randomUUID();
+
+    return defer(() => from(hashPassword(newPassword, passwordSalt))).pipe(
+      switchMap((passwordHash) =>
+        this.http.patch<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${account.id}`, {
+          passwordSalt,
+          passwordHash,
+          passwordResetLinks: (account.passwordResetLinks ?? []).map((link) =>
+            link.token === token ? { ...link, status: 'used' as const } : link,
+          ),
+        }),
+      ),
+    );
+  }
+
   confirmEmail(token: string): Observable<ConfirmationResult> {
     // TODO #22: o json-server não filtra arrays aninhados; a migração para o
     // Supabase deve localizar o link pelo token sem trazer todas as contas ao navegador.

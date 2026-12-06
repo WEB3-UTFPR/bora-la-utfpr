@@ -88,6 +88,12 @@ export interface PasswordResetRequestResult {
   demoMessage: MockAuthMessage | null;
 }
 
+/** Situação do link de recuperação ao abrir a tela de nova senha (US03 CA4). */
+export type PasswordResetTokenStatus = 'valid' | 'invalid';
+
+/** Resultado da troca de senha: trocada, ou link que não vale mais (US03 CA2, CA4). */
+export type PasswordResetStatus = 'reset' | 'invalid';
+
 export interface SignInPayload {
   email: string;
   password: string;

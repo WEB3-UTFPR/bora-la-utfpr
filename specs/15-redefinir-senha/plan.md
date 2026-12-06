@@ -31,10 +31,11 @@
   - Teste primeiro: `mock-auth-data.spec.ts` prova que `issuePasswordResetLink` faz um único `PATCH` com o link novo válido por 1 hora e os anteriores como `superseded`; `auth.spec.ts` prova que `requestPasswordReset` devolve a mensagem de demonstração para conta existente, devolve `null` sem nenhum `POST`/`PATCH` para e-mail sem conta, e falha com `RESET_REQUEST_FAILED` na falha simulada (sem gravar), em erro HTTP e em tempo esgotado. Falha antes do código porque os métodos não existem.
   - Arquivos previstos: `core/auth/auth.model.ts`, `core/auth/mock-auth-data.ts`, `.spec.ts`, `core/auth/auth.ts`, `auth.spec.ts`.
 
-- [ ] **Tarefa 2 — Conferir o link e trocar a senha no serviço**
+- [x] **Tarefa 2 — Conferir o link e trocar a senha no serviço**
   - Cobre: CA2, CA3 e CA4 (serviço), CA6 (falha na troca) e CA9 (serviço).
   - Teste primeiro: `mock-auth-data.spec.ts` e `auth.spec.ts` provam que `checkPasswordResetToken` dá `valid` para o link ativo e `invalid` para token desconhecido, substituído, usado e com 1 hora ou mais; que `resetPassword` grava num único `PATCH` sal novo, resumo novo (nunca a senha) e o link como `used`, sem mexer em `emailConfirmedAt` e `blockedUntil`; que depois disso o `signIn` aceita a nova senha e recusa a antiga com `INVALID_CREDENTIALS`; que link inválido não grava nada; e que erro do servidor vira `RESET_FAILED` e conexão caída no `PATCH` ou tempo esgotado vira `RESET_UNKNOWN`.
   - Arquivos previstos: `core/auth/auth.model.ts`, `core/auth/mock-auth-data.ts`, `.spec.ts`, `core/auth/auth.ts`, `auth.spec.ts`.
+  - Ajuste técnico registrado na triagem da rodada 1 (2026-12-06, decisão de Gabriel, `reviews/tarefa-02-decisoes-r1.md`): `checkPasswordResetToken` ganha tempo limite de 15 s e converte erro HTTP ou tempo esgotado em `{ code: 'RESET_CHECK_FAILED' }` com a mensagem "Não foi possível conferir o link agora. Verifique sua conexão e tente de novo." A Tarefa 4 mostra essa mensagem na tela.
 
 - [ ] **Tarefa 3 — Tela "Esqueci minha senha"**
   - Cobre: CA1, CA5 e CA6 (tela de pedido) e CA8 (campo de e-mail).

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { firstValueFrom } from 'rxjs';
 import { AUTH_CLOCK } from './auth-clock';
 import {
   AUTH_API_URL,
@@ -925,6 +926,154 @@ describe('MockAuthData', () => {
         ],
       });
       req.flush({ ...account(), ...req.request.body });
+    });
+  });
+
+  describe('findUsablePasswordResetLink (US03 CA4 — conferir o link de recuperação)', () => {
+    const activeLink: PasswordResetLink = {
+      token: 'reset-active',
+      issuedAt: '2026-11-27T11:30:00.000Z',
+      expiresAt: '2026-11-27T12:30:00.000Z',
+      status: 'active',
+    };
+
+    const account = (link: Partial<PasswordResetLink> = {}): MockAuthAccount => ({
+      id: 'acc-reset',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-reset',
+      passwordSalt: 'sal-antigo',
+      passwordHash: 'resumo-antigo',
+      passwordResetLinks: [{ ...activeLink, ...link }],
+    });
+
+    const otherAccount: MockAuthAccount = {
+      id: 'acc-other',
+      email: 'bia@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-other',
+    };
+
+    interface ResetLinkCase {
+      label: string;
+      token: string;
+      account: MockAuthAccount;
+      usable: boolean;
+    }
+
+    const cases: ResetLinkCase[] = [
+      {
+        label: 'an active link issued less than 1 hour ago',
+        token: 'reset-active',
+        account: account(),
+        usable: true,
+      },
+      { label: 'an unknown token', token: 'reset-unknown', account: account(), usable: false },
+      {
+        label: 'a link superseded by a new request',
+        token: 'reset-active',
+        account: account({ status: 'superseded' }),
+        usable: false,
+      },
+      {
+        label: 'a link already used',
+        token: 'reset-active',
+        account: account({ status: 'used' }),
+        usable: false,
+      },
+      {
+        label: 'a link issued exactly 1 hour ago',
+        token: 'reset-active',
+        account: account({
+          issuedAt: '2026-11-27T11:00:00.000Z',
+          expiresAt: '2026-11-27T12:00:00.000Z',
+        }),
+        usable: false,
+      },
+      {
+        label: 'a link issued more than 1 hour ago',
+        token: 'reset-active',
+        account: account({
+          issuedAt: '2026-11-27T10:00:00.000Z',
+          expiresAt: '2026-11-27T11:00:00.000Z',
+        }),
+        usable: false,
+      },
+    ];
+
+    it.each(cases)('should judge $label', ({ token, account: stored, usable }) => {
+      let found: MockAuthAccount | null | undefined;
+      service.findUsablePasswordResetLink(token).subscribe((result) => (found = result));
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts`);
+      expect(req.request.method).toBe('GET');
+      req.flush([otherAccount, stored]);
+
+      expect(found).toEqual(usable ? stored : null);
+    });
+
+    it('should judge an empty token invalid without asking the server', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findUsablePasswordResetLink('').subscribe((result) => (found = result));
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+      expect(found).toBeNull();
+    });
+  });
+
+  describe('savePasswordReset (US03 CA2, CA3 — trocar a senha)', () => {
+    const usedLink: PasswordResetLink = {
+      token: 'reset-used',
+      issuedAt: '2026-11-26T12:00:00.000Z',
+      expiresAt: '2026-11-26T13:00:00.000Z',
+      status: 'used',
+    };
+    const activeLink: PasswordResetLink = {
+      token: 'reset-active',
+      issuedAt: '2026-11-27T11:30:00.000Z',
+      expiresAt: '2026-11-27T12:30:00.000Z',
+      status: 'active',
+    };
+    const account: MockAuthAccount = {
+      id: 'acc-reset',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: null,
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-reset',
+      passwordSalt: 'sal-antigo',
+      passwordHash: 'resumo-antigo',
+      blockedUntil: '2026-12-01T12:00:00.000Z',
+      passwordResetLinks: [usedLink, activeLink],
+    };
+
+    it('should write a new salt, the new hash and the link as used in a single PATCH, never the password', async () => {
+      const newPassword = 'novaSenha123';
+      const saved = firstValueFrom(service.savePasswordReset(account, 'reset-active', newPassword));
+
+      const req = await vi.waitFor(() =>
+        httpMock.expectOne({ method: 'PATCH', url: `${baseUrl}/mockAuthAccounts/acc-reset` }),
+      );
+      const body = req.request.body as Partial<MockAuthAccount>;
+
+      // Só estes três campos: e-mail pendente e bloqueio continuam como estavam (CA3).
+      expect(Object.keys(body).sort()).toEqual([
+        'passwordHash',
+        'passwordResetLinks',
+        'passwordSalt',
+      ]);
+      expect(body.passwordSalt).toEqual(expect.any(String));
+      expect(body.passwordSalt).not.toBe('sal-antigo');
+      expect(body.passwordHash).toBe(await hashPassword(newPassword, body.passwordSalt!));
+      expect(body.passwordResetLinks).toEqual([usedLink, { ...activeLink, status: 'used' }]);
+      expect(JSON.stringify(body)).not.toContain(newPassword);
+
+      req.flush({ ...account, ...body });
+      await expect(saved).resolves.toEqual({ ...account, ...body });
     });
   });
 });
