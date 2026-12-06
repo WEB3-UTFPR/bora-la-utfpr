@@ -64,13 +64,29 @@ export class SessionStore {
   }
 
   /**
-   * A sessão desta aba tem precedência sobre a lembrada. Bilhete com JSON inválido
-   * ou campos faltando/errados volta como `null`.
+   * Devolve o primeiro bilhete válido; o desta aba tem precedência sobre o lembrado.
+   * Bilhete com JSON inválido ou campos faltando/errados é apagado só da sua gaveta,
+   * sem levar junto o bilhete válido da outra. Sem bilhete válido, volta `null`.
    */
   read(): StoredSession | null {
-    const raw = this.tabStorage.getItem(SESSION_KEY) ?? this.persistentStorage.getItem(SESSION_KEY);
+    // As duas são lidas para que um bilhete estragado não fique esquecido em nenhuma.
+    const tabSession = this.readDrawer(this.tabStorage);
+    const rememberedSession = this.readDrawer(this.persistentStorage);
 
-    return raw === null ? null : parseSession(raw);
+    return tabSession ?? rememberedSession;
+  }
+
+  private readDrawer(storage: Storage): StoredSession | null {
+    const raw = storage.getItem(SESSION_KEY);
+    if (raw === null) {
+      return null;
+    }
+
+    const session = parseSession(raw);
+    if (!session) {
+      storage.removeItem(SESSION_KEY);
+    }
+    return session;
   }
 
   /** "Sair" esvazia as duas gavetas, mesmo com "Lembrar de mim" (CA4). */

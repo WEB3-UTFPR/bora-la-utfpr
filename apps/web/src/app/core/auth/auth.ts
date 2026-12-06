@@ -300,9 +300,7 @@ export class AuthService {
   /** "Sair": esvazia as duas gavetas, mesmo com "Lembrar de mim" (CA4), e os sinais. */
   signOut(): void {
     this.sessionStore.clear();
-    this.signedInAccountId.set(null);
-    this.currentAccount.set(null);
-    this.currentUser.set(null);
+    this.clearSession();
   }
 
   // Conta e perfil do bilhete, ou null quando não existem mais ou não são da mesma pessoa.
@@ -333,6 +331,17 @@ export class AuthService {
     this.signedInAccountId.set(account.id);
     this.currentAccount.set(account);
     this.currentUser.set(user);
+  }
+
+  // O avesso de startSession: zera crachá, conta e perfil, e o estado do último envio
+  // de confirmação, que fala da conta que saiu. O cadastro pendente deste aparelho
+  // (pendingRegistration) fica: é de uma tentativa de cadastro, não da sessão, e
+  // apagá-lo faria a nova tentativa duplicar a conta (US01, CA12).
+  private clearSession(): void {
+    this.signedInAccountId.set(null);
+    this.currentAccount.set(null);
+    this.currentUser.set(null);
+    this.lastDeliveryStatus.set(null);
   }
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {

@@ -84,6 +84,33 @@ describe('SessionStore (US02 — lembrar ou esquecer a sessão)', () => {
     expect(store.read()).toEqual(session);
   });
 
+  it('should fall back to the remembered session when the tab one is damaged, discarding only the damaged one', () => {
+    sessionStorage.setItem(SESSION_KEY, '{nao-e-json');
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+
+    expect(store.read()).toEqual(session);
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null')).toEqual(session);
+  });
+
+  it('should keep the tab session and discard only a damaged remembered one', () => {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ accountId: 'auth-demo-driver' }));
+
+    expect(store.read()).toEqual(session);
+    expect(JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null')).toEqual(session);
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it('should discard both drawers and read null when both hold a damaged session', () => {
+    sessionStorage.setItem(SESSION_KEY, '{nao-e-json');
+    localStorage.setItem(SESSION_KEY, '[]');
+
+    expect(store.read()).toBeNull();
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
   it('should read null when there is no session', () => {
     expect(store.read()).toBeNull();
   });

@@ -1500,6 +1500,20 @@ describe('AuthService', () => {
         }
       });
 
+      it('should bring back the remembered person when the session of the tab is damaged', async () => {
+        sessionStorage.setItem(SESSION_KEY, '{nao-e-json');
+        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        sessionData.findAccountById.mockReturnValue(of(account));
+        sessionData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+
+        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+        expect(sessionData.findAccountById).toHaveBeenCalledWith('auth-demo-driver');
+        expect(service.isSignedIn()).toBe(true);
+        expect(rawSession(sessionStorage)).toBeNull();
+        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
+      });
+
       it('should discard the session of a deleted account without error and stay signed out', async () => {
         localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
         sessionData.findAccountById.mockReturnValue(of(null));
@@ -1613,6 +1627,43 @@ describe('AuthService', () => {
 
         expect(sessionData.findAccountById).not.toHaveBeenCalled();
         expectSignedOut();
+      });
+
+      it('should forget the delivery status of the last confirmation message', async () => {
+        await signIn(true);
+        service.lastDeliveryStatus.set('delivered');
+
+        service.signOut();
+
+        expect(service.lastDeliveryStatus()).toBeNull();
+      });
+
+      it('should keep the pending sign-up of this device, so a retry still reuses its registration id (US01 CA12)', async () => {
+        const signUpPayload = {
+          firstName: 'Ana',
+          lastName: 'Paula',
+          email: 'ana@exemplo.com',
+          password: 'senhaSegura123',
+        };
+        const unknownOutcome: AuthError = {
+          code: 'UNKNOWN_OUTCOME',
+          message: 'Não foi possível confirmar se o cadastro foi concluído.',
+        };
+        sessionData.registerOrReconcileAccount.mockReturnValue(throwError(() => unknownOutcome));
+
+        await expect(firstValueFrom(service.signUp(signUpPayload))).rejects.toMatchObject({
+          code: 'UNKNOWN_OUTCOME',
+        });
+        await signIn(true);
+        service.signOut();
+        await expect(firstValueFrom(service.signUp(signUpPayload))).rejects.toMatchObject({
+          code: 'UNKNOWN_OUTCOME',
+        });
+
+        const [first, second] = sessionData.registerOrReconcileAccount.mock.calls.map(
+          ([call]) => (call as { registrationId: string }).registrationId,
+        );
+        expect(second).toBe(first);
       });
 
       it('should not leave the person signed in when the same account and profile are set again', async () => {
