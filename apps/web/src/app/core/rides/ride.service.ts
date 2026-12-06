@@ -270,6 +270,65 @@ export class RideService {
   }
 
   /**
+   * O passageiro confirma o pedido que o motorista aceitou na última hora (CA4). Relê o pedido, a
+   * viagem e as reservas confirmadas e barra viagem não agendada, já saída ou lotada (CA7, CA8).
+   * Havendo vaga, confirma a reserva já com a confirmação final de presença (`attendanceConfirmedAt`,
+   * RN10) e cancela automaticamente os outros pedidos do mesmo horário (CA5). Só erro HTTP vira
+   * `RIDE_FAILED`.
+   *
+   * TODO #22: Sem transação no json-server: a conferência de vagas e as gravações são passos
+   * separados. Na E3 viram uma função do banco chamada por RPC.
+   */
+  confirm(requestId: string): Observable<RideRequest> {
+    return defer(() => {
+      const passengerId = this.sessionUserId();
+      return this.loadForDecision(requestId, true).pipe(
+        switchMap(({ request, trip, reservations }) => {
+          const now = this.clock();
+          this.assertOwnRequest(request, passengerId);
+          // Reserva já gravada para este pedido = a confirmação ficou pela metade: a nova
+          // tentativa só completa o que falta.
+          const reserved = reservations.some((saved) => saved.rideRequestId === request.id);
+          const confirmable =
+            request.status === 'awaiting-confirmation' ||
+            (reserved && request.status === 'accepted');
+          if (!confirmable) {
+            throw new Error(`Confirmação do pedido ${request.id}, que está ${request.status}.`);
+          }
+          const refusal = seatRefusal(trip, reservations, request.id, now);
+          if (refusal) {
+            return throwError(() => refusal);
+          }
+          return this.confirmReservation(request, trip, reservations, now, now.toISOString());
+        }),
+      );
+    });
+  }
+
+  /**
+   * O passageiro recusa o pedido que o motorista aceitou na última hora (CA6). Depois da saída, o
+   * pedido está encerrado e não aceita mais resposta (CA8). Só erro HTTP vira `RIDE_FAILED`.
+   */
+  refuse(requestId: string): Observable<RideRequest> {
+    return defer(() => {
+      const passengerId = this.sessionUserId();
+      return this.loadForDecision(requestId, false).pipe(
+        switchMap(({ request, trip }) => {
+          const now = this.clock();
+          this.assertOwnRequest(request, passengerId);
+          if (request.status !== 'awaiting-confirmation') {
+            throw new Error(`Recusa do pedido ${request.id}, que está ${request.status}.`);
+          }
+          if (hasDeparted(trip, now)) {
+            return throwError(() => rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE));
+          }
+          return this.updateRequest(request.id, 'declined', now);
+        }),
+      );
+    });
+  }
+
+  /**
    * Relê o pedido e a sua viagem e, se pedido, as reservas confirmadas da viagem: a decisão vale
    * para o que está gravado agora, não para o que a tela mostrava.
    */
@@ -306,6 +365,16 @@ export class RideService {
     }
   }
 
+  /**
+   * Só o passageiro dono do pedido responde à confirmação de última hora. A tela só oferece a ação
+   * a ele; chegar aqui de outro jeito é defeito, não falha de conexão.
+   */
+  private assertOwnRequest(request: RideRequest, passengerId: string): void {
+    if (request.passengerId !== passengerId) {
+      throw new Error(`Resposta ao pedido ${request.id} por quem não é o passageiro.`);
+    }
+  }
+
   /** Só o motorista da viagem decide, e só pedido pendente; o resto é defeito. */
   private assertPendingOnOwnTrip(request: RideRequest, trip: TripRecord, driverId: string): void {
     this.assertOwnTrip(request, trip, driverId);
@@ -315,7 +384,7 @@ export class RideService {
   }
 
   /**
-   * Confirma a reserva de um pedido (CA3, e a confirmação de última hora da Tarefa 4): (1) grava a
+   * Confirma a reserva de um pedido (CA3, e a confirmação de última hora do CA4): (1) grava a
    * reserva; (2) aceita o pedido; (3) cancela automaticamente os outros pedidos ativos do
    * passageiro no mesmo horário (CA5, RN09). `reservations` são as reservas confirmadas da viagem,
    * lidas logo antes. Uma nova tentativa pula o que já está gravado (reserva deste pedido, pedido

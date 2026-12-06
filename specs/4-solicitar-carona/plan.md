@@ -37,7 +37,7 @@
   - Teste primeiro: `ride.service.spec.ts` prova que aceitar com mais de 15 minutos cria a reserva e muda o pedido para `accepted` e cancela automaticamente os outros pedidos ativos do passageiro no mesmo horário; que aceitar com 15 minutos ou menos só muda para `awaiting-confirmation`; que viagem lotada ou não agendada dá `TRIP_FULL`/`TRIP_CANCELLED` sem reserva; que pedido vencido dá `TRIP_DEPARTED`; que recusar muda para `declined` com `decidedAt`; que a nova tentativa depois de falha no meio não duplica a reserva; e que falha de rede vira `RIDE_FAILED`.
   - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`.
 
-- [ ] **Tarefa 4 — Confirmar ou recusar a confirmação de última hora (passageiro)**
+- [x] **Tarefa 4 — Confirmar ou recusar a confirmação de última hora (passageiro)**
   - Cobre: CA4 (confirmação), CA5, CA6 (passageiro) e CA7.
   - Teste primeiro: `ride.service.spec.ts` prova que `confirm` cria a reserva com `attendanceConfirmedAt`, muda para `accepted` e cancela automaticamente os outros pedidos do mesmo horário; que sem vaga ou viagem cancelada é barrado sem reserva; que depois da saída dá `TRIP_DEPARTED`; e que `refuse` muda para `declined`.
   - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`.
