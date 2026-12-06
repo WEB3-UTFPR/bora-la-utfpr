@@ -566,6 +566,14 @@ describe('TripsPage', () => {
       expect(items[0].textContent).toContain('Saída às 07:30');
     });
 
+    it('should use the singular "1 viagem" when the schedule has a single trip', async () => {
+      const root = await openSearch({ scheduleSummary: { count: 1, until: '2099-01-19' } });
+
+      const status = root.querySelector('[role="status"]');
+      expect(status?.textContent).toContain('Programação publicada: 1 viagem até 19/01/2099.');
+      expect(status?.textContent).not.toContain('1 viagens');
+    });
+
     it('should not show the schedule message when the search is opened any other way', async () => {
       const root = await openSearch();
 

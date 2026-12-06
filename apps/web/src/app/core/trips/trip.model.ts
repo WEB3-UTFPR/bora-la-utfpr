@@ -81,7 +81,8 @@ export interface PublishedSchedule {
  * `TRIP_UNAVAILABLE`: a viagem não existe, foi cancelada, lotou ou já saiu (CA5).
  * `PLACE_UNAVAILABLE`: o local escolhido para a busca não existe mais.
  * `PUBLISH_FAILED`: a viagem não foi salva (servidor fora do ar ou sem internet, US05 CA7).
- * `SCHEDULE_PUBLISH_FAILED`: a programação não foi publicada; o que esta tentativa salvou foi desfeito (US06 CA7).
+ * `SCHEDULE_PUBLISH_FAILED`: a programação não foi publicada (US06 CA7); a `message` diz se o que esta
+ * tentativa salvou foi desfeito ou se sobraram viagens porque o desfazer também falhou (CA8).
  */
 export type TripErrorCode =
   | 'NETWORK_ERROR'

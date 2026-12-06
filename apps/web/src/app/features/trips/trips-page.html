@@ -4,7 +4,7 @@
   @if (scheduleSummary; as summary) {
     <div class="trips-published" role="status">
       <p-message severity="success">
-        Programação publicada: {{ summary.count }} viagens até
+        Programação publicada: {{ summary.count | i18nPlural: scheduleTripsLabel }} até
         {{ summary.until | date: 'dd/MM/yyyy' }}.
       </p-message>
     </div>

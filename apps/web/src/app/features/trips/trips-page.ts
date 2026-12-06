@@ -113,6 +113,12 @@ export class TripsPage {
     other: '# vagas disponíveis',
   };
 
+  /** "1 viagem" no singular, "N viagens" no plural (US06, quinto ajuste da spec). */
+  protected readonly scheduleTripsLabel: Record<string, string> = {
+    '=1': '1 viagem',
+    other: '# viagens',
+  };
+
   constructor() {
     // Voltar à busca (do detalhe ou ao reabrir o app) mostra de novo os resultados (CA9).
     if (this.rememberedSearch) {

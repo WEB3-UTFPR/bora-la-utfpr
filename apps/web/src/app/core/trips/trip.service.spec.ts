@@ -11,6 +11,7 @@ import {
   PLACES_FAILED_MESSAGE,
   PUBLISH_FAILED_MESSAGE,
   SCHEDULE_PUBLISH_FAILED_MESSAGE,
+  SCHEDULE_PUBLISH_LEFTOVER_MESSAGE,
   SEARCH_FAILED_MESSAGE,
   toLocalDateKey,
   TRIP_UNAVAILABLE_MESSAGE,
@@ -571,6 +572,41 @@ describe('TripService', () => {
       return bodies;
     }
 
+    /** O que a programação salva recebe ao ser acertada com o formulário atual (CA8). */
+    function scheduleBodyOf(input: PublishScheduleInput, seats = 3): Record<string, unknown> {
+      const occurrences = occurrencesOf(input);
+      return {
+        ...TRIP_FIELDS,
+        offeredSeats: seats,
+        startDate: occurrences[0].date,
+        endDate: occurrences.at(-1)?.date,
+        weeklyDepartureTimes: input.timesByDay,
+      };
+    }
+
+    /** Viagem que sobrou de uma tentativa anterior, igual à ocorrência de hoje salvo `changes`. */
+    function leftover(
+      id: string,
+      departureAt: string,
+      changes: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      return {
+        ...TRIP_FIELDS,
+        id,
+        departureAt,
+        offeredSeats: 3,
+        status: 'scheduled',
+        recurringScheduleId: 'schedule-server-1',
+        ...changes,
+      };
+    }
+
+    /** Nova tentativa: responde ao GET das viagens que sobraram e devolve o PUT da programação. */
+    function answerRetryStart(existing: Record<string, unknown>[]): TestRequest {
+      httpMock.expectOne(`${TRIPS_URL}?recurringScheduleId=schedule-server-1`).flush(existing);
+      return httpMock.expectOne({ method: 'PUT', url: `${SCHEDULES_URL}/schedule-server-1` });
+    }
+
     function serverFailure(req: TestRequest): void {
       req.flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
     }
@@ -609,8 +645,9 @@ describe('TripService', () => {
           recurringScheduleId: 'schedule-server-1',
         })),
       );
-      // Uma viagem separada por ocorrência: nenhum corpo é o mesmo objeto de outro (CA5).
-      expect(new Set(bodies).size).toBe(occurrences.length);
+      // Uma viagem separada por ocorrência: nenhuma saída se repete (CA5).
+      const departures = bodies.map((body) => (body as { departureAt: string }).departureAt);
+      expect(new Set(departures).size).toBe(occurrences.length);
       expect(outcome.error).toBeUndefined();
       expect(outcome.result).toEqual({
         scheduleId: 'schedule-server-1',
@@ -690,11 +727,15 @@ describe('TripService', () => {
       // Sem apagar a programação, as viagens que sobraram continuam ligadas a ela.
       httpMock.expectNone({ method: 'DELETE', url: `${TRIPS_URL}/trip-b` });
       httpMock.expectNone({ method: 'DELETE', url: `${SCHEDULES_URL}/schedule-server-1` });
+      // Sobraram viagens: a mensagem não pode dizer "Nenhuma viagem foi criada".
       expect(outcome.error).toEqual({
         code: 'SCHEDULE_PUBLISH_FAILED',
-        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        message: SCHEDULE_PUBLISH_LEFTOVER_MESSAGE,
         scheduleId: 'schedule-server-1',
       });
+      expect(SCHEDULE_PUBLISH_LEFTOVER_MESSAGE).toBe(
+        'Não foi possível publicar a programação, e algumas viagens ficaram salvas. Não saia desta tela: verifique sua conexão e toque em "Publicar" de novo para concluir sem duplicar.',
+      );
     });
 
     it('should keep the id when deleting the schedule fails (CA8)', () => {
@@ -706,21 +747,29 @@ describe('TripService', () => {
         httpMock.expectOne({ method: 'DELETE', url: `${SCHEDULES_URL}/schedule-server-1` }),
       );
 
-      expect(outcome.error).toMatchObject({ scheduleId: 'schedule-server-1' });
+      // As viagens foram apagadas; só a programação ficou, e ela não aparece na busca.
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: 'schedule-server-1',
+      });
     });
 
     it('should GET the trips of the saved schedule and create only the occurrences whose departureAt does not exist yet (CA8)', () => {
       const occurrences = occurrencesOf(INPUT);
       const outcome = publish(INPUT, 'schedule-server-1');
 
-      httpMock.expectNone(SCHEDULES_URL);
+      httpMock.expectNone({ method: 'POST', url: SCHEDULES_URL });
       const req = httpMock.expectOne(`${TRIPS_URL}?recurringScheduleId=schedule-server-1`);
       expect(req.request.method).toBe('GET');
       // Sobra de uma tentativa interrompida: a primeira e a terceira ocorrência já existem.
       req.flush([
-        { ...TRIP_FIELDS, id: 'trip-old-1', departureAt: occurrences[0].departureAt },
-        { ...TRIP_FIELDS, id: 'trip-old-3', departureAt: occurrences[2].departureAt },
+        leftover('trip-old-1', occurrences[0].departureAt),
+        leftover('trip-old-3', occurrences[2].departureAt),
       ]);
+      const put = httpMock.expectOne({ method: 'PUT', url: `${SCHEDULES_URL}/schedule-server-1` });
+      put.flush({ ...put.request.body, id: 'schedule-server-1' });
+      httpMock.expectNone({ method: 'DELETE' });
 
       const bodies = answerTrips(occurrences.length - 2);
       httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
@@ -746,9 +795,8 @@ describe('TripService', () => {
     it('should undo only the trips of this attempt and keep the saved schedule when a new try fails (CA7, CA8)', () => {
       const occurrences = occurrencesOf(INPUT);
       const outcome = publish(INPUT, 'schedule-server-1');
-      httpMock
-        .expectOne(`${TRIPS_URL}?recurringScheduleId=schedule-server-1`)
-        .flush([{ ...TRIP_FIELDS, id: 'trip-old-1', departureAt: occurrences[0].departureAt }]);
+      const put = answerRetryStart([leftover('trip-old-1', occurrences[0].departureAt)]);
+      put.flush({ ...put.request.body, id: 'schedule-server-1' });
       answerTrips(1, ['trip-new-2']);
 
       serverFailure(httpMock.expectOne({ method: 'POST', url: TRIPS_URL }));
@@ -759,6 +807,96 @@ describe('TripService', () => {
       expect(outcome.error).toEqual({
         code: 'SCHEDULE_PUBLISH_FAILED',
         message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: 'schedule-server-1',
+      });
+    });
+
+    it('should update the saved schedule with the current form, so its dates and times follow this try (CA8)', () => {
+      // O formulário mudou depois da falha: segunda às 08:00, só, e 2 vagas.
+      const changed: PublishScheduleInput = {
+        ...INPUT,
+        offeredSeats: 2,
+        timesByDay: { 1: '08:00' },
+      };
+      const occurrences = occurrencesOf(changed);
+      publish(changed, 'schedule-server-1');
+
+      const put = answerRetryStart([]);
+      expect(put.request.body).toEqual(scheduleBodyOf(changed, 2));
+      put.flush({ ...put.request.body, id: 'schedule-server-1' });
+
+      answerTrips(occurrences.length);
+    });
+
+    it('should delete the leftover trips that no longer match and create only the missing occurrences, each once (CA8)', () => {
+      const changed: PublishScheduleInput = { ...INPUT, timesByDay: { 1: '08:00', 3: '18:00' } };
+      const occurrences = occurrencesOf(changed);
+      // 19/01 às 08:00 e 21/01 às 18:00 são as duas primeiras ocorrências atuais.
+      expect(occurrences[0].departureAt).toBe(localIso(2099, 0, 19, 8, 0));
+      expect(occurrences[1].departureAt).toBe(localIso(2099, 0, 21, 18, 0));
+      const outcome = publish(changed, 'schedule-server-1');
+
+      const put = answerRetryStart([
+        // Horário antigo, que saiu da programação.
+        leftover('trip-old-time', localIso(2099, 0, 19, 7, 30)),
+        // Mesma saída, mas com dados que mudaram: vagas, veículo e rota.
+        leftover('trip-old-seats', occurrences[1].departureAt, { offeredSeats: 4 }),
+        leftover('trip-old-vehicle', occurrences[2].departureAt, { vehicleId: 'vehicle-2' }),
+        leftover('trip-old-route', occurrences[3].departureAt, { route: [[0, 0]] }),
+        // Ainda vale, e aparece duas vezes: fica só uma.
+        leftover('trip-keep', occurrences[4].departureAt),
+        leftover('trip-twin', occurrences[4].departureAt),
+      ]);
+      put.flush({ ...put.request.body, id: 'schedule-server-1' });
+
+      for (const id of [
+        'trip-old-time',
+        'trip-old-seats',
+        'trip-old-vehicle',
+        'trip-old-route',
+        'trip-twin',
+      ]) {
+        httpMock.expectOne({ method: 'DELETE', url: `${TRIPS_URL}/${id}` }).flush({});
+      }
+      const bodies = answerTrips(occurrences.length - 1);
+      httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
+      httpMock.expectNone({ method: 'DELETE' });
+
+      const created = bodies.map((body) => (body as { departureAt: string }).departureAt);
+      expect(created).toEqual(
+        occurrences
+          .filter((_occurrence, index) => index !== 4)
+          .map((occurrence) => occurrence.departureAt),
+      );
+      expect(outcome.result).toMatchObject({ scheduleId: 'schedule-server-1' });
+    });
+
+    it('should not delete or create any trip when updating the saved schedule fails, and keep the id (CA7, CA8)', () => {
+      const outcome = publish(INPUT, 'schedule-server-1');
+
+      serverFailure(answerRetryStart([leftover('trip-old', localIso(2099, 0, 19, 9, 0))]));
+
+      httpMock.expectNone({ method: 'DELETE' });
+      httpMock.expectNone({ method: 'POST', url: TRIPS_URL });
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_FAILED_MESSAGE,
+        scheduleId: 'schedule-server-1',
+      });
+    });
+
+    it('should say that trips were left when undoing a new try fails, keeping the id (CA8)', () => {
+      const outcome = publish(INPUT, 'schedule-server-1');
+      const put = answerRetryStart([]);
+      put.flush({ ...put.request.body, id: 'schedule-server-1' });
+      answerTrips(1, ['trip-new-1']);
+      serverFailure(httpMock.expectOne({ method: 'POST', url: TRIPS_URL }));
+
+      serverFailure(httpMock.expectOne({ method: 'DELETE', url: `${TRIPS_URL}/trip-new-1` }));
+
+      expect(outcome.error).toEqual({
+        code: 'SCHEDULE_PUBLISH_FAILED',
+        message: SCHEDULE_PUBLISH_LEFTOVER_MESSAGE,
         scheduleId: 'schedule-server-1',
       });
     });

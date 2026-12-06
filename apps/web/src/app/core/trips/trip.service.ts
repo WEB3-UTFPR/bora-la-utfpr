@@ -48,6 +48,10 @@ export const TRIP_UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível
 export const SCHEDULE_PUBLISH_FAILED_MESSAGE =
   'Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em "Publicar" de novo.';
 
+/** O desfazer também falhou e sobraram viagens desta tentativa (CA7, CA8). */
+export const SCHEDULE_PUBLISH_LEFTOVER_MESSAGE =
+  'Não foi possível publicar a programação, e algumas viagens ficaram salvas. Não saia desta tela: verifique sua conexão e toque em "Publicar" de novo para concluir sem duplicar.';
+
 export const PUBLISH_FAILED_MESSAGE =
   'Não foi possível publicar a viagem. Verifique sua conexão e tente novamente.';
 
@@ -175,9 +179,60 @@ function toNewRecord(input: PublishTripInput, driverId: string): Omit<TripRecord
   };
 }
 
-/** Falha da publicação da programação, com a programação que ficou salva (CA7, CA8). */
-function schedulePublishFailed(scheduleId: string | null): SchedulePublishError {
-  return { code: 'SCHEDULE_PUBLISH_FAILED', message: SCHEDULE_PUBLISH_FAILED_MESSAGE, scheduleId };
+/**
+ * Falha da publicação da programação, com a programação que ficou salva (CA7, CA8). Mesmo código
+ * nos dois casos, porque a tela age igual (mostra a mensagem e guarda o id); o texto muda quando
+ * o desfazer falhou e sobraram viagens desta tentativa.
+ */
+function schedulePublishFailed(
+  scheduleId: string | null,
+  tripsLeft: boolean,
+): SchedulePublishError {
+  return {
+    code: 'SCHEDULE_PUBLISH_FAILED',
+    message: tripsLeft ? SCHEDULE_PUBLISH_LEFTOVER_MESSAGE : SCHEDULE_PUBLISH_FAILED_MESSAGE,
+    scheduleId,
+  };
+}
+
+const COMMON_FIELD_KEYS: (keyof TripCommonFields)[] = [
+  'driverId',
+  'vehicleId',
+  'direction',
+  'origin',
+  'destination',
+  'meetingAddress',
+  'route',
+  'offeredSeats',
+];
+
+/** A viagem salva é a ocorrência desejada: mesma saída e mesmos campos comuns (CA8). */
+function sameTrip(saved: TripRecord, wanted: Omit<TripRecord, 'id'>): boolean {
+  return (
+    new Date(saved.departureAt).getTime() === new Date(wanted.departureAt).getTime() &&
+    COMMON_FIELD_KEYS.every((key) => JSON.stringify(saved[key]) === JSON.stringify(wanted[key]))
+  );
+}
+
+/**
+ * Compara as viagens que sobraram de uma tentativa com as ocorrências atuais: as que batem ficam
+ * (uma por ocorrência), as demais saem, e só as ocorrências sem viagem são criadas (CA8).
+ */
+function reconcile(
+  saved: TripRecord[],
+  wanted: Omit<TripRecord, 'id'>[],
+): { staleIds: string[]; missing: Omit<TripRecord, 'id'>[] } {
+  const missing = [...wanted];
+  const staleIds: string[] = [];
+  for (const trip of saved) {
+    const index = missing.findIndex((record) => sameTrip(trip, record));
+    if (index === -1) {
+      staleIds.push(trip.id);
+    } else {
+      missing.splice(index, 1);
+    }
+  }
+  return { staleIds, missing };
 }
 
 /** Falha normalizada da publicação da programação (CA7); qualquer outro erro é defeito interno. */
@@ -305,9 +360,13 @@ export class TripService {
    * Publica uma programação recorrente, tudo ou nada (US06, CA1, CA5, CA7, CA8).
    *
    * Sem `scheduleId`, cria a programação e usa o id que o servidor devolve (o json-server
-   * descarta o id enviado). Com `scheduleId` (nova tentativa), busca as viagens já ligadas a ela
-   * e só cria as ocorrências cujo `departureAt` ainda não existe: a identidade de cada ocorrência
-   * é a programação mais a data e hora de saída (CA8).
+   * descarta o id enviado). Com `scheduleId` (nova tentativa), acerta a programação salva com o
+   * formulário atual (CA8), nesta ordem: busca as viagens já ligadas a ela; regrava a programação
+   * (`PUT`) com os dados e a janela de seis meses desta tentativa; apaga as viagens que não batem
+   * mais (saída fora da lista nova ou campos comuns diferentes, e repetidas); cria só as que
+   * faltam. Cada passo só começa depois do anterior: uma falha deixa sobras que a próxima
+   * tentativa, com o mesmo id, termina de acertar; nada do que já foi acertado precisa voltar
+   * atrás, e basta desfazer as viagens criadas nesta tentativa.
    *
    * As viagens são enviadas em sequência, não em paralelo: na falha, nada depois dela é enviado,
    * o que sobra para desfazer é só o que já foi confirmado, e o json-server (que regrava o
@@ -315,7 +374,9 @@ export class TripService {
    *
    * Em qualquer falha, desfaz o que esta tentativa criou: as viagens primeiro e a programação por
    * último, se nasceu nesta tentativa (o json-server anula o vínculo das viagens ao apagar a
-   * programação). Só erro HTTP vira `SCHEDULE_PUBLISH_FAILED`; defeito interno segue adiante.
+   * programação). As viagens que não batiam e já foram apagadas não voltam. Só erro HTTP vira
+   * `SCHEDULE_PUBLISH_FAILED`, com outra mensagem se o desfazer falhou e sobraram viagens desta
+   * tentativa; defeito interno segue adiante.
    *
    * TODO #22: Trocar o desfazer feito pelo app por uma única chamada atômica (RPC) no Supabase na
    * Entrega 3.
@@ -353,22 +414,20 @@ export class TripService {
       let createdScheduleId: string | null = null;
       const createdTripIds: string[] = [];
 
-      const target$: Observable<{ id: string; existing: Set<number> }> = scheduleId
-        ? this.existingDepartures(scheduleId).pipe(
-            map((existing) => ({ id: scheduleId, existing })),
+      const target$: Observable<{ id: string; missing: Omit<TripRecord, 'id'>[] }> = scheduleId
+        ? this.reconcileSchedule(scheduleId, schedule, records).pipe(
+            map((missing) => ({ id: scheduleId, missing })),
           )
         : this.http
             .post<RecurringScheduleRecord>(`${this.apiBaseUrl}/recurringSchedules`, schedule)
             .pipe(
               tap((created) => (createdScheduleId = created.id)),
-              map((created) => ({ id: created.id, existing: new Set<number>() })),
+              map((created) => ({ id: created.id, missing: records })),
             );
 
       return target$.pipe(
-        switchMap(({ id, existing }) =>
-          from(
-            records.filter((record) => !existing.has(new Date(record.departureAt).getTime())),
-          ).pipe(
+        switchMap(({ id, missing }) =>
+          from(missing).pipe(
             concatMap((record) =>
               this.http.post<TripRecord>(`${this.apiBaseUrl}/trips`, {
                 ...record,
@@ -389,12 +448,12 @@ export class TripService {
         ),
         catchError((error: unknown) =>
           this.undo(createdTripIds, createdScheduleId).pipe(
-            switchMap((undone) => {
+            switchMap(({ tripsLeft, scheduleLeft }) => {
               // A programação continua salva se veio de antes ou se não deu para apagá-la.
               const kept =
-                createdScheduleId === null ? scheduleId : undone ? null : createdScheduleId;
+                createdScheduleId === null ? scheduleId : scheduleLeft ? createdScheduleId : null;
               return throwError(() =>
-                error instanceof HttpErrorResponse ? schedulePublishFailed(kept) : error,
+                error instanceof HttpErrorResponse ? schedulePublishFailed(kept, tripsLeft) : error,
               );
             }),
           ),
@@ -403,33 +462,58 @@ export class TripService {
     });
   }
 
-  /** Saídas (em milissegundos) das viagens já ligadas à programação: sobra de uma tentativa (CA8). */
-  private existingDepartures(scheduleId: string): Observable<Set<number>> {
-    return this.http
-      .get<
-        TripRecord[]
-      >(`${this.apiBaseUrl}/trips?recurringScheduleId=${encodeURIComponent(scheduleId)}`)
-      .pipe(
-        map((records) => new Set(records.map((record) => new Date(record.departureAt).getTime()))),
-      );
+  /**
+   * Nova tentativa (CA8): busca as viagens que sobraram, regrava a programação com os dados
+   * atuais, apaga em sequência as que não batem mais e devolve as ocorrências que faltam criar.
+   */
+  private reconcileSchedule(
+    scheduleId: string,
+    schedule: Omit<RecurringScheduleRecord, 'id'>,
+    records: Omit<TripRecord, 'id'>[],
+  ): Observable<Omit<TripRecord, 'id'>[]> {
+    const id = encodeURIComponent(scheduleId);
+    return this.http.get<TripRecord[]>(`${this.apiBaseUrl}/trips?recurringScheduleId=${id}`).pipe(
+      map((saved) => reconcile(saved, records)),
+      switchMap(({ staleIds, missing }) =>
+        concat(
+          this.http.put(`${this.apiBaseUrl}/recurringSchedules/${id}`, schedule),
+          ...staleIds.map((staleId) =>
+            this.http.delete(`${this.apiBaseUrl}/trips/${encodeURIComponent(staleId)}`),
+          ),
+        ).pipe(
+          toArray(),
+          map(() => missing),
+        ),
+      ),
+    );
   }
 
   /**
    * Apaga, em sequência, as viagens criadas e depois a programação criada (se houver). Para na
    * primeira falha: sem apagar a programação, o que sobrou continua ligado a ela e a nova
-   * tentativa encontra (CA8). Devolve `true` só se tudo foi apagado.
+   * tentativa encontra (CA8). Diz se sobraram viagens e se a programação criada ficou.
    */
-  private undo(tripIds: string[], scheduleId: string | null): Observable<boolean> {
+  private undo(
+    tripIds: string[],
+    scheduleId: string | null,
+  ): Observable<{ tripsLeft: boolean; scheduleLeft: boolean }> {
     const urls = [
       ...tripIds.map((id) => `${this.apiBaseUrl}/trips/${encodeURIComponent(id)}`),
       ...(scheduleId === null
         ? []
         : [`${this.apiBaseUrl}/recurringSchedules/${encodeURIComponent(scheduleId)}`]),
     ];
+    let deleted = 0;
+    const outcome = () => ({
+      tripsLeft: deleted < tripIds.length,
+      scheduleLeft: scheduleId !== null && deleted < urls.length,
+    });
     return concat(...urls.map((url) => this.http.delete(url))).pipe(
+      tap(() => deleted++),
       toArray(),
-      map(() => true),
-      catchError(() => of(false)),
+      map(outcome),
+      // A falha do desfazer não é engolida: ela muda a mensagem devolvida à tela.
+      catchError(() => of(outcome())),
     );
   }
 }
