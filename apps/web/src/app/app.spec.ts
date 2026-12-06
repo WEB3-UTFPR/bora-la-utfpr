@@ -3,6 +3,8 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { routes } from './app.routes';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
 describe('App navigation and layout (AppShell)', () => {
   beforeEach(async () => {
@@ -69,18 +71,20 @@ describe('App navigation and layout (AppShell)', () => {
     const initialShell = rootElement.querySelector('app-shell');
     expect(initialShell).toBeTruthy();
 
-    // Verify nav links only have available features ("Criar conta")
-    const navLinks = [...rootElement.querySelectorAll<HTMLAnchorElement>('nav a')];
-    expect(navLinks.length).toBe(1);
-    expect(navLinks[0].textContent?.trim()).toBe('Criar conta');
-    expect(navLinks[0].getAttribute('href')).toBe('/auth/sign-up');
+    // The "Criar conta" link sits with the other available features in the header nav
+    const findSignUpLink = () =>
+      [...rootElement.querySelectorAll<HTMLAnchorElement>('header nav a')].find(
+        (link) => link.textContent?.trim() === 'Criar conta',
+      );
+    const signUpLink = findSignUpLink();
+    expect(signUpLink?.getAttribute('href')).toBe('/auth/sign-up');
 
     // On /auth/confirm-email, sign-up link should not be active
-    expect(navLinks[0].getAttribute('aria-current')).toBeNull();
-    expect(navLinks[0].classList.contains('active')).toBe(false);
+    expect(signUpLink?.getAttribute('aria-current')).toBeNull();
+    expect(signUpLink?.classList.contains('active')).toBe(false);
 
     // Click "Criar conta"
-    navLinks[0].click();
+    signUpLink?.click();
     await harness.fixture.whenStable();
 
     // URL should update to /auth/sign-up
@@ -91,12 +95,135 @@ describe('App navigation and layout (AppShell)', () => {
     expect(main?.textContent).toContain('Criar conta');
 
     // Sign-up link should now indicate active route
-    const updatedNavLink = rootElement.querySelector<HTMLAnchorElement>('nav a');
+    const updatedNavLink = findSignUpLink();
     expect(updatedNavLink?.getAttribute('aria-current')).toBe('page');
     expect(updatedNavLink?.classList.contains('active')).toBe(true);
 
     // AppShell instance must be preserved
     const currentShell = rootElement.querySelector('app-shell');
     expect(currentShell).toBe(initialShell);
+  });
+});
+
+describe('App', () => {
+  let httpMock: HttpTestingController;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it('should create the app', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    expect(app).toBeTruthy();
+  });
+
+  it('should redirect / to /trips inside the common layout with the header links (ID18)', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/places').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(router.url).toBe('/trips');
+    const compiled = fixture.nativeElement as HTMLElement;
+    const links = Array.from(compiled.querySelectorAll<HTMLAnchorElement>('header nav a'));
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Caronas',
+      'Oferecer carona',
+      'Meus veículos',
+      'Criar conta',
+    ]);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/trips',
+      '/trips/new',
+      '/vehicles',
+      '/auth/sign-up',
+    ]);
+    expect(compiled.querySelector('h1')?.textContent).toContain('Encontrar caronas');
+  });
+
+  it('should render /vehicles inside the same common layout (ID18)', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/vehicles');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const links = Array.from(compiled.querySelectorAll<HTMLAnchorElement>('header nav a'));
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Caronas',
+      'Oferecer carona',
+      'Meus veículos',
+      'Criar conta',
+    ]);
+    expect(compiled.querySelector('h1')?.textContent).toContain('Meus veículos');
+  });
+
+  it('should open the offer-a-ride screen at /trips/new from the header link, not the trip detail (US05)', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/trips');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/places').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const offerLink = Array.from(compiled.querySelectorAll<HTMLAnchorElement>('header nav a')).find(
+      (link) => link.textContent?.trim() === 'Oferecer carona',
+    );
+    expect(offerLink?.getAttribute('href')).toBe('/trips/new');
+    offerLink?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    httpMock.expectNone('http://localhost:3000/trips/new');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(router.url).toBe('/trips/new');
+    expect(compiled.querySelector('h1')?.textContent).toContain('Oferecer carona');
+  });
+
+  it('should navigate to /vehicles and display the empty state orientation when the user has no vehicles (CA4)', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/vehicles');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const req = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
+    req.flush([]);
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('h1')?.textContent).toContain('Meus veículos');
+    expect(compiled.textContent).toContain(
+      'Cadastre ao menos um veículo primeiro para poder oferecer viagens como motorista.',
+    );
   });
 });

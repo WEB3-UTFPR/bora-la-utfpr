@@ -22,20 +22,30 @@ describe('Navigation', () => {
     const nav = compiled.querySelector('nav');
     expect(nav).toBeTruthy();
 
-    const links = Array.from(compiled.querySelectorAll('a'));
-    expect(links.length).toBe(1);
-    expect(links[0].textContent?.trim()).toBe('Criar conta');
-    expect(links[0].getAttribute('href')).toBe('/auth/sign-up');
+    const signUp = Array.from(compiled.querySelectorAll('a')).find(
+      (link) => link.textContent?.trim() === 'Criar conta',
+    );
+    expect(signUp?.getAttribute('href')).toBe('/auth/sign-up');
   });
 
-  it('should not contain links to unavailable features', () => {
+  it('should only link to features that already exist (US07, US05, US04 and US01)', () => {
     const fixture = TestBed.createComponent(Navigation);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
 
     const links = Array.from(compiled.querySelectorAll('a'));
-    const linkTexts = links.map((link) => link.textContent?.trim());
-    expect(linkTexts).toEqual(['Criar conta']);
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Caronas',
+      'Oferecer carona',
+      'Meus veículos',
+      'Criar conta',
+    ]);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/trips',
+      '/trips/new',
+      '/vehicles',
+      '/auth/sign-up',
+    ]);
   });
 
   it('should emit linkSelected when onLinkClick is called', () => {

@@ -119,7 +119,7 @@ meu e-mail **para que** eu possa definir uma nova senha e recuperar o acesso.
 
 **Regras relacionadas:** RN03.
 
-### US04 — Cadastrar e remover veículos · `Must Have` · `M` · Status: `Ready`
+### US04 — Cadastrar e remover veículos · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa cadastrada, **eu quero** gerenciar meus veículos **para que** eu
 possa escolher com qual deles oferecerei caronas.
@@ -136,7 +136,7 @@ possa escolher com qual deles oferecerei caronas.
 
 **Regras relacionadas:** RN04, RN05.
 
-### US05 — Publicar uma viagem avulsa · `Must Have` · `M` · Status: `Ready`
+### US05 — Publicar uma viagem avulsa · `Must Have` · `M` · Status: `Live`
 
 **Como** motorista, **eu quero** anunciar uma viagem com trajeto, horário e vagas
 **para que** eu possa receber solicitações de carona.
@@ -153,7 +153,7 @@ possa escolher com qual deles oferecerei caronas.
 
 **Regras relacionadas:** RN03, RN05, RN06, RN07.
 
-### US06 — Publicar uma programação recorrente · `Must Have` · `M` · Status: `Ready`
+### US06 — Publicar uma programação recorrente · `Must Have` · `M` · Status: `Live`
 
 **Como** motorista, **eu quero** programar viagens que se repetem durante a semana
 **para que** eu possa oferecer caronas na minha rotina sem cadastrar cada ocorrência
@@ -172,7 +172,7 @@ manualmente.
 
 **Regras relacionadas:** RN06, RN07, RN11.
 
-### US07 — Encontrar caronas próximas · `Must Have` · `M` · Status: `Ready`
+### US07 — Encontrar caronas próximas · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa interessada em caronas, **eu quero** pesquisar viagens por local,
 sentido e data **para que** eu possa encontrar uma opção adequada ao meu
@@ -396,3 +396,6 @@ conclusão da viagem **para que** o histórico de viagens realizadas permaneça 
 | Data | Versão | O que mudou |
 | :--- | :----- | :---------- |
 | 2026-09-15 | 1.0.0 | Versão inicial produzida pela entrevista `/utf-prd`. |
+| 2026-12-05 | 1.0.1 | US07 passa a `Live` (#9). |
+| 2026-12-06 | 1.0.2 | US05 passa a `Live` (#6). |
+| 2026-12-06 | 1.0.3 | US06 passa a `Live` (#8). |
