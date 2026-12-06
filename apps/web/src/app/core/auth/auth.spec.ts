@@ -5,7 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { firstValueFrom, NEVER, Observable, of, throwError } from 'rxjs';
 import { AccountPermissions, AuthService, deriveAccountPermissions, ResendResult } from './auth';
 import { AUTH_CLOCK } from './auth-clock';
-import { AUTH_API_URL, MockAuthData } from './mock-auth-data';
+import { AUTH_API_URL, AUTH_TOKEN_GENERATOR, MockAuthData } from './mock-auth-data';
 import { hashPassword } from './password-hash';
 import { SESSION_KEY } from './session-store';
 import {
@@ -13,6 +13,7 @@ import {
   ConfirmationLink,
   ConfirmationResult,
   MockAuthAccount,
+  PasswordResetRequestResult,
   SignUpPayload,
   SignUpResult,
   User,
@@ -1864,6 +1865,175 @@ describe('AuthService', () => {
       await reopenApp();
 
       expectSignedInAsAna();
+    });
+  });
+
+  describe('US03 — Pedir o link de recuperação da senha (CA1, CA5, CA6)', () => {
+    const baseUrl = 'http://localhost:3000';
+    const now = new Date('2026-12-06T12:00:00.000Z');
+    const resetRequestFailed: AuthError = {
+      code: 'RESET_REQUEST_FAILED',
+      message:
+        'Não foi possível enviar o link agora. Verifique sua conexão e toque em "Enviar link" de novo.',
+    };
+    const existingAccount: MockAuthAccount = {
+      id: 'acc-reset',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: '2026-12-01T12:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-reset',
+      passwordSalt: 'sal-antigo',
+      passwordHash: 'resumo-antigo',
+    };
+    let httpMock: HttpTestingController;
+
+    beforeEach(() => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: AUTH_API_URL, useValue: baseUrl },
+          { provide: AUTH_CLOCK, useValue: () => now },
+          { provide: AUTH_TOKEN_GENERATOR, useValue: () => 'reset-token' },
+        ],
+      });
+
+      service = TestBed.inject(AuthService);
+      httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    afterEach(() => {
+      httpMock.verify();
+    });
+
+    function answerFindAccountByEmail(accounts: MockAuthAccount[]): void {
+      const findAccount = httpMock.expectOne(
+        (req) => req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts`,
+      );
+      expect(findAccount.request.params.get('email')).toBe('ana@exemplo.com');
+      findAccount.flush(accounts);
+    }
+
+    function expectNoWrites(): void {
+      httpMock.expectNone((req) => req.method === 'POST' || req.method === 'PATCH');
+    }
+
+    it('should send the demo message with a 1h reset link for an existing account (CA1)', () => {
+      let result: PasswordResetRequestResult | undefined;
+      service.requestPasswordReset('  Ana@Exemplo.com ').subscribe((res) => {
+        result = res;
+      });
+
+      answerFindAccountByEmail([existingAccount]);
+      const patch = httpMock.expectOne({
+        method: 'PATCH',
+        url: `${baseUrl}/mockAuthAccounts/acc-reset`,
+      });
+      expect(patch.request.body).toEqual({
+        passwordResetLinks: [
+          {
+            token: 'reset-token',
+            issuedAt: '2026-12-06T12:00:00.000Z',
+            expiresAt: '2026-12-06T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+      });
+      patch.flush({ ...existingAccount, ...patch.request.body });
+
+      expect(result).toEqual({
+        demoMessage: {
+          recipient: 'ana@exemplo.com',
+          link: '/auth/reset-password?token=reset-token',
+          sentAt: '2026-12-06T12:00:00.000Z',
+        },
+      });
+    });
+
+    it('should answer without a demo message and write nothing for an e-mail without account (CA5)', () => {
+      let result: PasswordResetRequestResult | undefined;
+      service.requestPasswordReset('ana@exemplo.com').subscribe((res) => {
+        result = res;
+      });
+
+      answerFindAccountByEmail([]);
+
+      expectNoWrites();
+      expect(result).toEqual({ demoMessage: null });
+    });
+
+    it('should fail with RESET_REQUEST_FAILED on the simulated failure without writing, then allow retrying (CA6)', () => {
+      service.setSimulateDeliveryFailure(true);
+
+      let caughtError: unknown;
+      service
+        .requestPasswordReset('ana@exemplo.com')
+        .subscribe({ error: (error: unknown) => (caughtError = error) });
+
+      httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
+      expectNoWrites();
+      expect(caughtError).toEqual(resetRequestFailed);
+
+      service.setSimulateDeliveryFailure(false);
+      let result: PasswordResetRequestResult | undefined;
+      service.requestPasswordReset('ana@exemplo.com').subscribe((res) => {
+        result = res;
+      });
+
+      answerFindAccountByEmail([existingAccount]);
+      const patch = httpMock.expectOne({
+        method: 'PATCH',
+        url: `${baseUrl}/mockAuthAccounts/acc-reset`,
+      });
+      patch.flush({ ...existingAccount, ...patch.request.body });
+      expect(result?.demoMessage?.link).toBe('/auth/reset-password?token=reset-token');
+    });
+
+    it('should turn a server error and a lost connection into RESET_REQUEST_FAILED (CA6)', () => {
+      let serverError: unknown;
+      service
+        .requestPasswordReset('ana@exemplo.com')
+        .subscribe({ error: (error: unknown) => (serverError = error) });
+      httpMock
+        .expectOne((req) => req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts`)
+        .flush('erro', { status: 500, statusText: 'Internal Server Error' });
+
+      let lostConnection: unknown;
+      service
+        .requestPasswordReset('ana@exemplo.com')
+        .subscribe({ error: (error: unknown) => (lostConnection = error) });
+      answerFindAccountByEmail([existingAccount]);
+      httpMock
+        .expectOne({ method: 'PATCH', url: `${baseUrl}/mockAuthAccounts/acc-reset` })
+        .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+
+      expect(serverError).toEqual(resetRequestFailed);
+      expect(lostConnection).toEqual(resetRequestFailed);
+    });
+
+    it('should turn a timeout into RESET_REQUEST_FAILED after 15 seconds (CA6)', () => {
+      vi.useFakeTimers();
+      try {
+        let caughtError: unknown;
+        service
+          .requestPasswordReset('ana@exemplo.com')
+          .subscribe({ error: (error: unknown) => (caughtError = error) });
+        const findAccount = httpMock.expectOne(
+          (req) => req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts`,
+        );
+
+        vi.advanceTimersByTime(14_999);
+        expect(caughtError).toBeUndefined();
+
+        vi.advanceTimersByTime(1);
+        expect(caughtError).toEqual(resetRequestFailed);
+        expect(findAccount.cancelled).toBe(true);
+        expectNoWrites();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

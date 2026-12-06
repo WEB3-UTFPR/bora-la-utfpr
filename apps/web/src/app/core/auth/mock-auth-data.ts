@@ -7,6 +7,7 @@ import {
   ConfirmationResult,
   MockAuthAccount,
   MockAuthMessage,
+  PasswordResetLink,
   User,
 } from './auth.model';
 import { AUTH_CLOCK } from './auth-clock';
@@ -17,6 +18,7 @@ import { hashPassword } from './password-hash';
 // Na E3 será substituído pela integração com o BaaS Supabase.
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+const ONE_HOUR_MS = 60 * 60 * 1000;
 
 export const AUTH_API_URL = new InjectionToken<string>('AUTH_API_URL', {
   providedIn: 'root',
@@ -268,6 +270,40 @@ export class MockAuthData {
       confirmationLinks: [...confirmationLinks, newLink],
       lastMessage,
     });
+  }
+
+  // TODO #22: envio simulado do link de recuperação; na E3 o Supabase Auth envia o e-mail.
+  /**
+   * Emite um link de recuperação válido por 1 hora e substitui os ativos, num único PATCH.
+   * A mensagem não é gravada: volta para a caixa de demonstração da tela (US03 CA1).
+   */
+  issuePasswordResetLink(account: MockAuthAccount): Observable<MockAuthMessage> {
+    const now = this.clock();
+    const issuedAt = now.toISOString();
+    const token = this.generateToken();
+
+    const newLink: PasswordResetLink = {
+      token,
+      issuedAt,
+      expiresAt: new Date(now.getTime() + ONE_HOUR_MS).toISOString(),
+      status: 'active',
+    };
+
+    const passwordResetLinks = (account.passwordResetLinks ?? []).map((link) =>
+      link.status === 'active' ? { ...link, status: 'superseded' as const } : link,
+    );
+
+    return this.http
+      .patch<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${account.id}`, {
+        passwordResetLinks: [...passwordResetLinks, newLink],
+      })
+      .pipe(
+        map(() => ({
+          recipient: account.email,
+          link: `/auth/reset-password?token=${token}`,
+          sentAt: issuedAt,
+        })),
+      );
   }
 
   confirmEmail(token: string): Observable<ConfirmationResult> {

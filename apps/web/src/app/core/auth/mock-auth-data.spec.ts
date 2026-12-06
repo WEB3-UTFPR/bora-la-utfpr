@@ -14,6 +14,8 @@ import {
   ConfirmationResult,
   ConfirmationStatus,
   MockAuthAccount,
+  MockAuthMessage,
+  PasswordResetLink,
   User,
 } from './auth.model';
 import { hashPassword } from './password-hash';
@@ -836,6 +838,93 @@ describe('MockAuthData', () => {
         authAccount: existingAccount,
         user: createdUser,
       });
+    });
+  });
+
+  describe('issuePasswordResetLink (US03 CA1 — pedir o link de recuperação)', () => {
+    const previousActiveLink: PasswordResetLink = {
+      token: 'reset-old',
+      issuedAt: '2026-11-27T11:30:00.000Z',
+      expiresAt: '2026-11-27T12:30:00.000Z',
+      status: 'active',
+    };
+
+    const usedLink: PasswordResetLink = {
+      token: 'reset-used',
+      issuedAt: '2026-11-26T12:00:00.000Z',
+      expiresAt: '2026-11-26T13:00:00.000Z',
+      status: 'used',
+    };
+
+    const confirmationMessage = {
+      recipient: 'ana@exemplo.com',
+      link: '/auth/confirm-email?token=tok-confirm',
+      sentAt: '2026-11-20T12:00:00.000Z',
+    };
+
+    const account = (passwordResetLinks?: PasswordResetLink[]): MockAuthAccount => ({
+      id: 'acc-reset',
+      email: 'ana@exemplo.com',
+      emailConfirmedAt: '2026-11-20T12:05:00.000Z',
+      confirmationLinks: [],
+      lastMessage: confirmationMessage,
+      registrationId: 'reg-reset',
+      passwordSalt: 'sal-antigo',
+      passwordHash: 'resumo-antigo',
+      ...(passwordResetLinks ? { passwordResetLinks } : {}),
+    });
+
+    it('should supersede the previous active link and add a new 1h link in a single PATCH', () => {
+      currentNow = new Date('2026-11-27T12:00:00.000Z');
+      generatedToken = 'reset-new';
+
+      let message: MockAuthMessage | undefined;
+      service.issuePasswordResetLink(account([previousActiveLink, usedLink])).subscribe((sent) => {
+        message = sent;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-reset`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body).toEqual({
+        passwordResetLinks: [
+          { ...previousActiveLink, status: 'superseded' },
+          usedLink,
+          {
+            token: 'reset-new',
+            issuedAt: '2026-11-27T12:00:00.000Z',
+            expiresAt: '2026-11-27T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+      });
+
+      req.flush({ ...account([previousActiveLink, usedLink]), ...req.request.body });
+      expect(message).toEqual({
+        recipient: 'ana@exemplo.com',
+        link: '/auth/reset-password?token=reset-new',
+        sentAt: '2026-11-27T12:00:00.000Z',
+      });
+    });
+
+    it('should start the list for an account that never asked for a link', () => {
+      currentNow = new Date('2026-11-27T12:00:00.000Z');
+      generatedToken = 'reset-first';
+
+      service.issuePasswordResetLink(account()).subscribe();
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/acc-reset`);
+      expect(req.request.method).toBe('PATCH');
+      expect(req.request.body).toEqual({
+        passwordResetLinks: [
+          {
+            token: 'reset-first',
+            issuedAt: '2026-11-27T12:00:00.000Z',
+            expiresAt: '2026-11-27T13:00:00.000Z',
+            status: 'active',
+          },
+        ],
+      });
+      req.flush({ ...account(), ...req.request.body });
     });
   });
 });

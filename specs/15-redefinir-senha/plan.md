@@ -26,7 +26,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Pedir o link de recuperação no serviço**
+- [x] **Tarefa 1 — Pedir o link de recuperação no serviço**
   - Cobre: CA1 e CA5 (serviço) e CA6 (falha no envio, serviço).
   - Teste primeiro: `mock-auth-data.spec.ts` prova que `issuePasswordResetLink` faz um único `PATCH` com o link novo válido por 1 hora e os anteriores como `superseded`; `auth.spec.ts` prova que `requestPasswordReset` devolve a mensagem de demonstração para conta existente, devolve `null` sem nenhum `POST`/`PATCH` para e-mail sem conta, e falha com `RESET_REQUEST_FAILED` na falha simulada (sem gravar), em erro HTTP e em tempo esgotado. Falha antes do código porque os métodos não existem.
   - Arquivos previstos: `core/auth/auth.model.ts`, `core/auth/mock-auth-data.ts`, `.spec.ts`, `core/auth/auth.ts`, `auth.spec.ts`.
