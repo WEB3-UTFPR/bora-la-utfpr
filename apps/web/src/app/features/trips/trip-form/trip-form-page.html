@@ -7,7 +7,7 @@
     <div class="trip-form-alert" role="alert">
       <p-message severity="error" [text]="serviceError.message" />
     </div>
-  } @else if (!hasVehicles()) {
+  } @else if (!canOfferTrips()) {
     <section class="trip-form-no-vehicle" aria-label="Nenhum veículo cadastrado">
       <p>{{ noVehicleMessage }}</p>
       <a routerLink="/vehicles/new" class="trip-form-no-vehicle-link">

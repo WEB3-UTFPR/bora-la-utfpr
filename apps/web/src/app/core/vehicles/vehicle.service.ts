@@ -87,7 +87,6 @@ export class VehicleService {
     { initialValue: [] as Vehicle[] },
   );
 
-  // TODO #6: Consumir vehicles() e canOfferTrips() na publicação de viagem avulsa (US05).
   // TODO #8: Consumir vehicles() e canOfferTrips() na criação de programação recorrente (US06).
   readonly vehicles = computed<Vehicle[]>(() => {
     this.initialLoad();

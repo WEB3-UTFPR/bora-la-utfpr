@@ -174,7 +174,7 @@ export class TripFormPage {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly vehicles = this.vehicleService.vehicles;
-  protected readonly hasVehicles = this.vehicleService.hasVehicles;
+  protected readonly canOfferTrips = this.vehicleService.canOfferTrips;
   protected readonly isLoading = this.vehicleService.isLoading;
   protected readonly error = this.vehicleService.error;
 
@@ -216,7 +216,7 @@ export class TripFormPage {
   protected readonly placesError = signal<string | null>(null);
   protected readonly reloadPlacesLabel = RELOAD_PLACES_LABEL;
   protected readonly places = toSignal(
-    toObservable(this.hasVehicles).pipe(
+    toObservable(this.canOfferTrips).pipe(
       filter(Boolean),
       take(1),
       switchMap(() => this.placesReload$),
