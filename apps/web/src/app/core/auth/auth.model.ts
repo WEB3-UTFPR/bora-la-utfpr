@@ -38,6 +38,7 @@ export interface MockAuthAccount {
   passwordSalt?: string;
   passwordHash?: string;
   /** Data e hora (ISO) até quando a conta está bloqueada (RN18). */
+  // TODO #14: preenchido à mão nos dados de demonstração; na US12 o bloqueio passa a ser aplicado pelo sistema.
   blockedUntil?: string | null;
 }
 

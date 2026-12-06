@@ -73,4 +73,9 @@
   - Teste primeiro: `app.spec.ts` (ou `auth.spec.ts` com o `HttpTestingController`) prova que uma conta criada pelo cadastro da US01 consegue entrar com a mesma senha; e que, ao "reabrir" o app (novo `restoreSession()` com a gaveta certa), a pessoa continua conectada só se marcou "lembrar".
   - Arquivos previstos: `app.spec.ts`, `core/auth/auth.spec.ts`.
 
+- [x] **Tarefa 9 — Pendências do auditor final**
+  - Cobre: premissa "Assume que" da spec (bloqueio lido de `blockedUntil` até a #14) e o mapa do §6 da arquitetura. Criada com o OK do Gabriel (2026-12-06) a partir do parecer NÃO PRONTO do auditor final.
+  - Teste primeiro: não há comportamento novo; a verificação é `grep "TODO #14" apps/web/src` encontrar o marcador e a suíte inteira continuar verde.
+  - Arquivos previstos: `core/auth/auth.model.ts` ou `core/auth/auth.ts` (marcador `// TODO #14` junto de `blockedUntil`/`activeBlockEnd`), `docs/architecture.md` (§6: `SignInPage` → `SignIn`).
+
 ## Critérios sem tarefa
