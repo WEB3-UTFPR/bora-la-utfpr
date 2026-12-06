@@ -1,15 +1,27 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpClient, provideHttpClient } from '@angular/common/http';
+import { throwError } from 'rxjs';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
 import {
   PLACE_UNAVAILABLE_MESSAGE,
   PLACES_FAILED_MESSAGE,
+  PUBLISH_FAILED_MESSAGE,
   SEARCH_FAILED_MESSAGE,
   toLocalDateKey,
   TRIP_UNAVAILABLE_MESSAGE,
   TripService,
 } from './trip.service';
-import { Place, PublicTrip, TripSearchResult, TripServiceError } from './trip.model';
+import {
+  Place,
+  PublicTrip,
+  PublishTripInput,
+  TripSearchResult,
+  TripServiceError,
+} from './trip.model';
 import { API_BASE_URL } from '../api/api-base-url';
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
@@ -384,6 +396,101 @@ describe('TripService', () => {
         .flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' });
 
       expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+  });
+
+  describe('publishTrip', () => {
+    const ROUTE: [number, number][] = [
+      [-25.3935, -51.4562],
+      [-25.3854, -51.4935],
+    ];
+
+    const INPUT: PublishTripInput = {
+      vehicleId: 'vehicle-1',
+      direction: 'to-campus',
+      meetingAddress: {
+        street: 'Rua XV de Novembro',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Guarapuava',
+      },
+      route: ROUTE,
+      date: '2099-01-16',
+      time: '07:30',
+      offeredSeats: 3,
+    };
+
+    function publish(input: PublishTripInput): { trip?: PublicTrip; error?: unknown } {
+      const outcome: { trip?: PublicTrip; error?: unknown } = {};
+      service.publishTrip(input).subscribe({
+        next: (trip) => (outcome.trip = trip),
+        error: (err: unknown) => (outcome.error = err),
+      });
+      return outcome;
+    }
+
+    it('should POST /trips a scheduled trip of the demo person with the campus as destination going to UTFPR (CA4, RN06)', () => {
+      const outcome = publish(INPUT);
+
+      const req = httpMock.expectOne('http://localhost:3000/trips');
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({
+        driverId: 'user-demo-1',
+        vehicleId: 'vehicle-1',
+        direction: 'to-campus',
+        origin: 'Centro, Guarapuava',
+        destination: 'UTFPR Campus Guarapuava',
+        meetingAddress: 'Rua XV de Novembro, 100 - Centro, Guarapuava',
+        route: ROUTE,
+        departureAt: localIso(2099, 0, 16, 7, 30),
+        offeredSeats: 3,
+        status: 'scheduled',
+      });
+      req.flush({ ...req.request.body, id: 'trip-new' });
+
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.trip?.id).toBe('trip-new');
+    });
+
+    it('should put the campus as origin coming back from UTFPR (RN06)', () => {
+      publish({ ...INPUT, direction: 'from-campus' });
+
+      const req = httpMock.expectOne('http://localhost:3000/trips');
+      expect(req.request.body).toMatchObject({
+        direction: 'from-campus',
+        origin: 'UTFPR Campus Guarapuava',
+        destination: 'Centro, Guarapuava',
+      });
+      req.flush({ ...req.request.body, id: 'trip-new' });
+    });
+
+    it.each([
+      ['network failure', (req: TestRequest) => req.error(new ProgressEvent('error'))],
+      [
+        'server failure (500)',
+        (req: TestRequest) =>
+          req.flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' }),
+      ],
+    ])('should normalize a %s into PUBLISH_FAILED (CA7)', (_label, fail) => {
+      const outcome = publish(INPUT);
+      fail(httpMock.expectOne('http://localhost:3000/trips'));
+
+      expect(outcome.trip).toBeUndefined();
+      expect(outcome.error).toEqual({ code: 'PUBLISH_FAILED', message: PUBLISH_FAILED_MESSAGE });
+      expect(PUBLISH_FAILED_MESSAGE).toBe(
+        'Não foi possível publicar a viagem. Verifique sua conexão e tente novamente.',
+      );
+    });
+
+    it('should let an error that is not HTTP pass through untouched, not disguised as PUBLISH_FAILED', () => {
+      // Defeito interno que não vem da resposta: o envio falha antes de chegar à rede.
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(HttpClient), 'post').mockReturnValue(throwError(() => defect));
+
+      const outcome = publish(INPUT);
+
+      expect(outcome.error).toBe(defect);
+      expect(outcome.error).not.toEqual(expect.objectContaining({ code: 'PUBLISH_FAILED' }));
     });
   });
 

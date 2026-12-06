@@ -60,7 +60,7 @@ e [MCP do Supabase](https://supabase.com/docs/guides/ai-tools/mcp).
 - **Cálculo de rotas:** OpenRouteService, escolhido pela equipe pela chave Standard gratuita anunciada pelo provedor. Integração encapsulada em Service; limites vigentes e cobertura em Guarapuava devem ser verificados na implementação. A escolha não autoriza planos pagos. Referência: [OpenRouteService / HeiGIT](https://openrouteservice.org/).
 - **Exibição de mapas:** Leaflet com camada pública do OpenStreetMap, confirmado pela equipe. Manter atribuição visível, respeitar a política do provedor e permitir configurar a URL da camada. Sem download em massa nem mapas offline dessa camada; o cálculo de rotas continua no OpenRouteService. O componente de mapa recebe os dados pelos Services e encapsula somente a renderização com Leaflet. Referências: [Leaflet](https://leafletjs.com/) e [política dos mapas](https://operations.osmfoundation.org/policies/tiles/).
 - **Integração com o OpenRouteService (E3):** abordagem confirmada pela equipe: o Service Angular chama uma Edge Function do Supabase, que consulta o provedor e devolve a rota. A chave do OpenRouteService fica nos segredos da função, sem ser enviada ao navegador. A função é parte da infraestrutura do BaaS; `apps/api/` continua vazia. Referência: [segredos de Edge Functions](https://supabase.com/docs/guides/functions/secrets).
-- **API pública por GET (ID20):** escolha confirmada pela equipe: consulta assíncrona da rota simples do OpenRouteService por GET, via Edge Function para proteger a chave. O Service Angular encapsula a chamada e a conversão do retorno para o contrato da aplicação. Referência: [tipos de requisição do OpenRouteService](https://github.com/GIScience/openrouteservice/blob/main/docs/api-reference/endpoints/directions/requests-and-return-types.md).
+- **API pública por GET (ID20):** na E2, a US05 cumpre o ID20 com a consulta de CEP à ViaCEP por GET (`AddressService`). Na E3, escolha confirmada pela equipe: consulta assíncrona da rota simples do OpenRouteService por GET, via Edge Function para proteger a chave. O Service Angular encapsula a chamada e a conversão do retorno para o contrato da aplicação. Referência: [tipos de requisição do OpenRouteService](https://github.com/GIScience/openrouteservice/blob/main/docs/api-reference/endpoints/directions/requests-and-return-types.md).
 - **Divisão por fase confirmada pela equipe:** no MVP/E2, dados no json-server, rotas de exemplo e autenticação simulada para demonstrar os fluxos. Na E3 entram autenticação real, autorização e operações atômicas no Supabase, além do cálculo real de rotas via OpenRouteService. Os Services mantêm o mesmo contrato consumido pelas telas. O MVP não oferece as garantias de segurança e concorrência da E3; dados de exemplo não incluem credenciais reais.
 - **PWA:** integração oficial `@angular/pwa` e `@angular/service-worker` na linha 21, com `manifest.webmanifest`, ícones, tema e modo standalone definidos em `docs/design-tokens.md` (ID3). Cache da estrutura estática para permitir a mensagem offline; ações que dependem de rede permanecem impedidas conforme o design. Não incluir cache indiscriminado de dados privados ou mapas. Referência: [PWA e service worker do Angular](https://angular.dev/ecosystem/service-workers).
 - **Hospedagem:** Vercel, confirmada pela equipe, com produção ligada à `main` e deploys de prévia para revisão das alterações. O setup deve documentar o build e configurar o fallback das rotas SPA. Prévias usam o ambiente de desenvolvimento do Supabase; produção usa o projeto de produção. Referência: [integração Git da Vercel](https://vercel.com/docs/git).
@@ -291,7 +291,7 @@ uma lista manual de endpoints. A troca da fonte altera somente a camada de dados
 | Passageiro | papel de `User` em `RideRequest` | `passengerId` |
 | Motorista | papel de `User` em `Vehicle`, `Trip` e `RecurringSchedule` | `userId` / `driverId` |
 | Veículo | `Vehicle` | `id`, `userId`, `licensePlate`, `color`, `passengerCapacity` |
-| Viagem ou ocorrência | `Trip` | `id`, `driverId`, `vehicleId`, `origin`, `destination`, `route`, `departureAt`, `offeredSeats`, `status`, `recurringScheduleId` (opcional) |
+| Viagem ou ocorrência | `Trip` | `id`, `driverId`, `vehicleId`, `origin`, `destination`, `route`, `departureAt`, `offeredSeats`, `status`, `meetingAddress` (endereço de encontro, US05), `recurringScheduleId` (opcional) |
 | Programação recorrente | `RecurringSchedule` | `id`, `driverId`, `vehicleId`, `origin`, `destination`, `route`, `offeredSeats`, `startDate`, `endDate`, `weeklyDepartureTimes` (dias da semana e seus horários) |
 | Solicitação | `RideRequest` | `id`, `tripId`, `passengerId`, `status`, `requestedAt`, `decidedAt` |
 | Reserva confirmada | `Reservation` | `id`, `rideRequestId`, `confirmedAt`, `status`, `attendanceConfirmedAt`, `participated` |
@@ -418,6 +418,8 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US07 (#9) | `/` → `/trips` | `AppShell` (`layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
 | US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
 | US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
+| US05 (#6) | `/trips/new` | `TripFormPage` (`features/trips/trip-form/`), link "Oferecer carona" no `AppShell` | `TripService.publishTrip` (`POST /trips`, `status: 'scheduled'`); `RouteService.calculateRoute` (rota de exemplo, `core/trips/`); `AddressService.lookupCep` (ViaCEP, `core/address/`); `VehicleService` | `db.json`: `vehicles`, `places` e `trips` (com `driverId`, `vehicleId`, `meetingAddress`) |
+| US05 (#6) | `/trips/:tripId` | `TripDetailPage` mostra "Viagem publicada!" quando chega pelo `state` da navegação | — | — |
 
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. O usuário ativo é um
 substituto fixo (`user-demo-1`, `// TODO #22`) até o Supabase Auth da E3.
@@ -430,6 +432,13 @@ inicial (≈ 510 kB para 500 kB de aviso) foi aceito pela equipe. Nos testes,
 o builder roda o Vitest com `isolate: false`: módulos simulados (como o
 `leaflet`) precisam ter a mesma forma em todos os arquivos de teste.
 
+Apoio da US05: a consulta de CEP usa a API pública da ViaCEP por GET
+(`AddressService`, URL no token `VIACEP_BASE_URL`), o que cumpre o ID20 já na E2.
+A rota da US05 é de exemplo (`RouteService`, linha entre o ponto e o campus,
+`// TODO #22`); o cálculo real pelo OpenRouteService via Edge Function continua
+planejado para a E3. Erros que não vêm do HTTP vão para o `ErrorHandler` e a tela
+mostra uma mensagem genérica com uma ação pequena, sem interromper o formulário.
+
 ---
 
 ## 📅 7. Histórico
@@ -440,6 +449,7 @@ o builder roda o Vitest com `isolate: false`: módulos simulados (como o
 | 2026-10-24 | 1.1.0 | Ratificação dos ajustes da Atividade 07: npm, dependências hoisted, opções do gerador e demonstração do tema. |
 | 2026-11-30 | 1.2.0 | US04 implementada: mapa de domínios e rotas (§6) com `/vehicles`, `VehicleService` e `LicensePlatePipe`. |
 | 2026-12-05 | 1.3.0 | US07 implementada: pasta `layout/` (§3), `/trips` e `/trips/:tripId` no §6, token `API_BASE_URL` e mapa Leaflet adiado. |
+| 2026-12-06 | 1.4.0 | US05 implementada: `/trips/new` no §6, `AddressService` (ViaCEP, ID20 na E2), `RouteService` de exemplo e `TripService.publishTrip`. |
 
 ## Conferência das declarações exigidas pela disciplina
 
@@ -451,7 +461,7 @@ Esta tabela indica onde o padrão foi declarado; não marca os IDs como implemen
 | ID4–ID9 | Standalone, PrimeNG, controle de fluxo moderno, `track`, Pipes e `@defer` na stack. |
 | ID10–ID15 | Signals writable/computed, property/event binding, `model()`, `effect()`, `input()`/`output()` e Services via `inject()`. |
 | ID16–ID19 | Router funcional, input binding, rotas filhas, guards e resolvers na seção 4. |
-| ID20 | Consulta GET ao OpenRouteService por meio da Edge Function. |
+| ID20 | E2: consulta GET à ViaCEP no `AddressService` (US05). E3: consulta GET ao OpenRouteService por meio da Edge Function. |
 | ID21–ID25 | Auth/JWT, CRUD por Services, RLS, REST/RPC, interceptors, Reactive Forms e interop RxJS/Signals na seção 2.1. |
 | ID26–ID27 | Gitflow da constituição: branches de trabalho a partir da `develop`, integração por PR e revisão por colega; `main` recebe releases. |
 | ID28 | Build por `npm run build`; deploy automatizado integrado ao Git na Vercel, produção na `main` e prévias com dados de desenvolvimento. Esteira adicional de testes é manutenção separada do scaffold. |

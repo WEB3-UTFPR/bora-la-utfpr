@@ -229,7 +229,8 @@ main,
   color: var(--color-text);
 }
 
-.trip-detail-alert {
+.trip-detail-alert,
+.trip-form-places-alert {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -251,6 +252,103 @@ main,
   color: var(--color-text-muted);
   background: var(--color-surface);
   border: 1px solid var(--color-disabled);
+}
+
+.trip-form-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.trip-form-page h1 {
+  margin: 0;
+}
+
+.trip-form-status {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.trip-form-no-vehicle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-no-vehicle p {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.trip-form-no-vehicle-link {
+  text-decoration: none;
+}
+
+.trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.trip-form-label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.trip-form-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.trip-form-endpoint dt {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.trip-form-endpoint dd {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text);
+}
+
+.trip-form-address {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.trip-form-address legend {
+  margin-bottom: var(--space-sm);
+  padding: 0;
+}
+
+.trip-form-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.trip-form-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .vehicles-page {

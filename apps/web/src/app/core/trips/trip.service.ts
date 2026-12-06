@@ -2,10 +2,13 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { catchError, forkJoin, map, Observable, of, switchMap, throwError } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
+import { ACTIVE_DEMO_USER_ID } from '../vehicles/vehicle.service';
 import { distanceToRouteMeters, NEARBY_LIMIT_METERS } from './geo';
 import {
   Place,
+  MeetingAddress,
   PublicTrip,
+  PublishTripInput,
   TripDirection,
   TripSearch,
   TripSearchResult,
@@ -23,9 +26,19 @@ export const PLACE_UNAVAILABLE_MESSAGE =
 
 export const TRIP_UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
 
+export const PUBLISH_FAILED_MESSAGE =
+  'Não foi possível publicar a viagem. Verifique sua conexão e tente novamente.';
+
+/** Campus fixo das viagens (RN06): destino na ida, origem na volta. Mesmo nome do place `place-utfpr`. */
+export const CAMPUS_NAME = 'UTFPR Campus Guarapuava';
+
 /** Formato bruto da viagem no json-server; não sai deste arquivo. */
 interface TripRecord {
   id: string;
+  driverId: string;
+  vehicleId: string;
+  /** Endereço de encontro em texto (US05); as viagens mais antigas do `db.json` não têm. */
+  meetingAddress?: string;
   direction: TripDirection;
   origin: string;
   destination: string;
@@ -71,6 +84,43 @@ const UNAVAILABLE_ERROR: TripServiceError = {
   code: 'TRIP_UNAVAILABLE',
   message: TRIP_UNAVAILABLE_MESSAGE,
 };
+
+const PUBLISH_FAILED_ERROR: TripServiceError = {
+  code: 'PUBLISH_FAILED',
+  message: PUBLISH_FAILED_MESSAGE,
+};
+
+/** Falha normalizada da publicação (CA7); qualquer outro erro é defeito interno. */
+export function isPublishFailedError(error: unknown): error is TripServiceError {
+  return error === PUBLISH_FAILED_ERROR;
+}
+
+/** Ponta da viagem definida pela pessoa, como as viagens aparecem na busca ("Centro, Guarapuava"). */
+function meetingPointName(address: MeetingAddress): string {
+  return `${address.neighborhood.trim()}, ${address.city.trim()}`;
+}
+
+function meetingAddressText(address: MeetingAddress): string {
+  return `${address.street.trim()}, ${address.number.trim()} - ${meetingPointName(address)}`;
+}
+
+/** Registro novo: campus fixo conforme o sentido (RN06), saída local em ISO, sempre `scheduled`. */
+function toNewRecord(input: PublishTripInput, driverId: string): Omit<TripRecord, 'id'> {
+  const meetingPoint = meetingPointName(input.meetingAddress);
+  const toCampus = input.direction === 'to-campus';
+  return {
+    driverId,
+    vehicleId: input.vehicleId,
+    direction: input.direction,
+    origin: toCampus ? meetingPoint : CAMPUS_NAME,
+    destination: toCampus ? CAMPUS_NAME : meetingPoint,
+    meetingAddress: meetingAddressText(input.meetingAddress),
+    route: input.route,
+    departureAt: new Date(`${input.date}T${input.time}`).toISOString(),
+    offeredSeats: input.offeredSeats,
+    status: 'scheduled',
+  };
+}
 
 /**
  * Só a falha da fonte de dados (`HttpErrorResponse`) vira erro normalizado (architecture §2.1).
@@ -168,6 +218,19 @@ export class TripService {
           ? of(toPublicTrip(record))
           : throwError(() => UNAVAILABLE_ERROR),
       ),
+    );
+  }
+
+  /**
+   * Publica uma viagem avulsa (US05, CA4). Só a falha HTTP vira `PUBLISH_FAILED` (CA7).
+   * TODO #22: Trocar o `POST /trips` do json-server pela tabela de viagens do Supabase na Entrega 3.
+   */
+  publishTrip(input: PublishTripInput): Observable<PublicTrip> {
+    // TODO #11: Usar a pessoa da sessão (AuthService) no lugar da pessoa de demonstração.
+    const record = toNewRecord(input, ACTIVE_DEMO_USER_ID);
+    return this.http.post<TripRecord>(`${this.apiBaseUrl}/trips`, record).pipe(
+      catchError(translateHttpError(() => PUBLISH_FAILED_ERROR)),
+      map((created) => toPublicTrip(created)),
     );
   }
 }
