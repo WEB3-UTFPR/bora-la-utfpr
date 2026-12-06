@@ -316,5 +316,20 @@ describe('SignIn (US02, Tarefa 4 — Tela de entrada)', () => {
 
       expect(router.navigateByUrl).toHaveBeenCalledWith('/trips');
     });
+
+    it('does not navigate when the screen was left while signing in', async () => {
+      const pending = new Subject<User>();
+      signIn.mockReturnValue(pending.asObservable());
+      canDrive.set(true);
+      fixture.componentRef.setInput('returnUrl', '/vehicles');
+      await fillValidForm();
+      await submit();
+
+      fixture.destroy();
+      pending.next(SIGNED_IN_USER);
+      pending.complete();
+
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+    });
   });
 });

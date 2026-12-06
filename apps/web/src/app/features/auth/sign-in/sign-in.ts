@@ -1,5 +1,13 @@
-import { Component, computed, ErrorHandler, inject, input, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  ErrorHandler,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Button } from 'primeng/button';
@@ -52,6 +60,7 @@ export class SignIn {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly errorHandler = inject(ErrorHandler);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** Endereço guardado pelo portão (query param `returnUrl`). */
   readonly returnUrl = input<string | undefined>();
@@ -118,16 +127,20 @@ export class SignIn {
     this.errorMessage.set(null);
 
     // Os campos não são limpos em nenhum caso: a pessoa tenta de novo (CA5, CA7).
-    this.authService.signIn(this.form.getRawValue()).subscribe({
-      next: () => {
-        this.isSubmitting.set(false);
-        void this.router.navigateByUrl(this.destination());
-      },
-      error: (error: unknown) => {
-        this.isSubmitting.set(false);
-        this.errorMessage.set(this.toMessage(error));
-      },
-    });
+    // Quem sai da tela durante o envio não é levada depois para outro lugar.
+    this.authService
+      .signIn(this.form.getRawValue())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.isSubmitting.set(false);
+          void this.router.navigateByUrl(this.destination());
+        },
+        error: (error: unknown) => {
+          this.isSubmitting.set(false);
+          this.errorMessage.set(this.toMessage(error));
+        },
+      });
   }
 
   // Pendente ou bloqueada vai para a busca; os avisos são da TripsPage.
