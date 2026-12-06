@@ -34,6 +34,7 @@
   - Cobre: CA10 (parte do cadastro). É o passo que destrava a entrada.
   - Teste primeiro: `password-hash.spec.ts` prova que o mesmo sal e a mesma senha dão o mesmo resumo, e que senha ou sal diferentes dão outro; `mock-auth-data.spec.ts` e `auth.spec.ts` provam que o `POST /mockAuthAccounts` do cadastro leva `passwordSalt` e `passwordHash` e nunca a senha, e que o `POST /users` continua sem senha.
   - Arquivos previstos: `core/auth/password-hash.ts`, `.spec.ts`, `core/auth/auth.model.ts`, `mock-auth-data.ts`, `.spec.ts`, `auth.ts`, `auth.spec.ts`, `db.json`.
+  - Ajuste técnico registrado na execução (2026-12-06): `passwordSalt` e `passwordHash` são opcionais no contrato, porque contas antigas da US01 não os têm (a spec já diz que elas não conseguem entrar; a Tarefa 2 trata a falta como credencial inválida). Como o resumo é calculado de forma assíncrona (Web Crypto), `features/auth/sign-up/sign-up.spec.ts` entra na lista só para esperar o `POST` do cadastro.
 
 - [ ] **Tarefa 2 — Entrar com e-mail e senha no serviço**
   - Cobre: CA1, CA5, CA7 (parte do serviço) e CA6 (permissões).
