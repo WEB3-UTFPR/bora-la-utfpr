@@ -1,0 +1,100 @@
+---
+issue: 8
+status: rascunho
+---
+
+# US06 — Publicar uma programação recorrente
+
+## O problema
+
+Quem vai e volta da UTFPR nos mesmos dias toda semana precisa, hoje, anunciar cada
+viagem uma por uma na tela da US05. Em seis meses são dezenas de cadastros
+repetidos, e quem cansa de repetir deixa de anunciar, então as vagas vão vazias.
+
+## A história
+
+**Como** motorista, **eu quero** programar viagens que se repetem durante a semana
+**para que** eu possa oferecer caronas na minha rotina sem cadastrar cada ocorrência
+manualmente.
+
+Fonte funcional: US06, RN06, RN07 e RN11 de `docs/prd.md`. Entrega do MVP/E2:
+dados no `json-server` (`db.json`), rota de exemplo e endereço pela ViaCEP, como
+na US05.
+
+### Como a tela funciona (decisões desta spec)
+
+| Item | Decisão |
+| :--- | :--- |
+| **Tela** | A mesma `/trips/new` da US05. No topo, a escolha "Só uma vez" (padrão, comportamento da US05) ou "Repetir na semana". Sentido, CEP, endereço, ponto, rota, veículo e vagas continuam iguais. |
+| **Data inicial** | Com "Repetir na semana", o campo de data vira "Começa em". Não pode ser antes de hoje. |
+| **Dias e horários** | A pessoa marca os dias da semana (segunda a domingo). Por padrão um único horário vale para todos os dias marcados (CA3). A opção "Horário diferente por dia" mostra um campo de horário para cada dia marcado (CA2). |
+| **Ocorrências** | Uma viagem para cada dia marcado, de "Começa em" até seis meses depois da primeira viagem (RN11). Cada ocorrência é uma viagem própria, com status `scheduled`, as suas próprias vagas e o vínculo `recurringScheduleId`. Ocorrências cujo horário já passou não são criadas. |
+| **Sem duplicar (CA8)** | Cada ocorrência tem um identificador fixo, formado pela programação e pela data e horário. Repetir o envio da mesma programação nunca cria a mesma viagem duas vezes. |
+| **Tudo ou nada (CA7)** | No MVP o `json-server` salva uma viagem por vez. Se uma falhar no meio, o app desfaz as que já salvou e mostra a mensagem de publicação, com os campos preenchidos. O "tudo ou nada" garantido pelo banco fica para a E3 (Supabase), `// TODO #22`. |
+| **Depois de publicar** | Mensagem `"Programação publicada: <N> viagens até <DD/MM/AAAA>."` e ida para a busca da US07 (`/trips`), já preenchida com o ponto, o sentido e a data da primeira ocorrência, mostrando essa viagem. |
+
+### Mensagens exibidas
+
+As mensagens da US05 continuam valendo para os campos em comum. Novas:
+
+| Situação | Mensagem |
+| :--- | :--- |
+| Nenhum dia marcado | `"Escolha pelo menos um dia da semana."` |
+| Horário vazio (único ou de um dia) | `"Informe o horário de saída."` / `"Informe o horário de <dia>."` |
+| "Começa em" no passado | `"A programação precisa começar hoje ou depois."` |
+| Nenhuma ocorrência no futuro (ex.: só hoje, com horário que já passou) | `"Nenhuma viagem cai depois de agora. Confira os dias e os horários."` |
+| Publicação da programação falhou | `"Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em \"Publicar\" de novo."` |
+| Publicação com defeito interno | `"Algo deu errado ao publicar a programação. Confira os dados e toque em \"Publicar\" de novo."` |
+| Programação publicada | `"Programação publicada: <N> viagens até <DD/MM/AAAA>."` (na busca) |
+
+## Critérios de aceite
+
+- [ ] **CA1 — Dado** que tenho veículo e escolhi "Repetir na semana", **quando** eu informar trajeto, veículo, vagas, "Começa em", dias da semana e horários, calcular a rota e publicar, **então** o sistema cria uma viagem `scheduled` para cada dia marcado, da primeira ocorrência até seis meses depois dela, todas ligadas à mesma programação.
+- [ ] **CA2 — Dado** que escolhi "Horário diferente por dia", **quando** eu informar um horário para cada dia marcado, **então** cada ocorrência sai no horário do seu dia.
+- [ ] **CA3 — Dado** que uso um horário único, **quando** eu publicar, **então** todas as ocorrências dos dias marcados saem nesse horário.
+- [ ] **CA4 — Dado** que a programação foi publicada, **quando** qualquer pessoa, inclusive visitante, buscar na US07 pelo ponto, sentido e data de uma ocorrência, **então** encontra a viagem nessa data e horário; e logo após publicar eu vejo a mensagem de sucesso na busca já mostrando a primeira ocorrência.
+- [ ] **CA5 — Dado** que a programação gerou várias ocorrências, **quando** eu olhar as viagens criadas, **então** cada ocorrência é uma viagem separada, com as suas próprias vagas, e mudar as vagas de uma não muda as outras. (A prova com passageiro aceito fica para a US08.)
+- [ ] **CA6 — Dado** que falta dia, horário, "Começa em" ou outra informação obrigatória, ou "Começa em" está no passado, ou nenhuma ocorrência cai no futuro, **quando** eu tentar publicar, **então** cada problema mostra sua mensagem e "Publicar" fica desabilitado.
+- [ ] **CA7 — Dado** uma programação válida, **quando** uma falha impedir salvar todas as ocorrências, **então** nenhuma viagem dessa programação fica publicada, vejo a mensagem de publicação, os campos continuam preenchidos, posso tentar de novo e o botão fica desabilitado enquanto envia.
+- [ ] **CA8 — Dado** que estou repetindo a publicação da mesma programação depois de uma falha, **quando** ela for concluída, **então** cada ocorrência existe uma única vez, sem viagens duplicadas.
+- [ ] **CA9 — Dado** que comecei a preencher a programação e saí da tela antes de publicar, **quando** a navegação ocorrer, **então** nenhuma viagem é criada.
+- [ ] **CA10 — Dado** que escolhi "Só uma vez", **quando** eu usar a tela, **então** ela funciona exatamente como na US05 (os testes da US05 continuam passando).
+
+> CA9 e CA10 não estão no PRD como texto: detalham o abandono e garantem que a US05
+> não quebra.
+
+## Fora de escopo
+
+- Reserva, vaga ocupada por passageiro aceito e o teste completo do CA5 do PRD (US08, #4).
+- Alterar ou cancelar a programação ou uma ocorrência, "Apenas hoje" (US10, #10; US11, #7; RN12).
+- Feriados, recessos e calendário acadêmico.
+- Uma tela para listar as minhas programações.
+- "Tudo ou nada" garantido pelo banco e cálculo real de rota (E3, #22).
+- Verificar e-mail confirmado e bloqueio de verdade (US02, #11; US12, #14).
+
+## Abandono no meio
+
+Se a pessoa sair da tela antes de publicar, nada é enviado (CA9). Se a conexão cair
+no meio do envio das ocorrências, o app desfaz as que já foram salvas, mostra a
+mensagem e mantém os campos, e o botão volta a funcionar (CA7). Se a pessoa fechar a
+aba no meio do envio, algumas ocorrências podem ficar salvas no MVP; ao publicar de
+novo a mesma programação, elas não se repetem (CA8), e na E3 o banco garante o
+"tudo ou nada". Se mudar sentido ou ponto depois de calcular a rota, a rota antiga
+deixa de valer, como na US05.
+
+## Assume que
+
+| Premissa | Issue que fecha |
+| --- | --- |
+| Viagens e programações no `json-server`, rota de exemplo e "tudo ou nada" feito pelo app (desfazendo o que salvou); migram na E3. `// TODO #22`. | [#22](https://github.com/WEB3-UTFPR/bora-la-utfpr/issues/22) |
+| A pessoa ativa é a de demonstração (`user-demo-1`), com e-mail confirmado e sem bloqueio. `// TODO #11`. | [#11 — US02](https://github.com/WEB3-UTFPR/bora-la-utfpr/issues/11) |
+
+## Depende de
+
+- #6 (US05): a tela `/trips/new`, `RouteService`, `AddressService` e `TripService.publishTrip`.
+- #9 (US07): a busca `/trips` onde as ocorrências aparecem.
+
+## Dúvidas em aberto
+
+| # | Dúvida | Quem responde |
+| --- | --- | --- |
