@@ -585,6 +585,69 @@ button:focus-visible {
   gap: var(--space-sm);
 }
 
+/* US02: tela de entrada (/auth/sign-in), mobile-first. */
+.sign-in-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.sign-in-page h1 {
+  margin: 0;
+}
+
+.sign-in-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.sign-in-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.sign-in-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.sign-in-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.sign-in-remember-me {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text);
+  font-size: var(--text-compact);
+}
+
+.sign-in-submit {
+  width: 100%;
+}
+
+.sign-in-sign-up {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.sign-in-sign-up a {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
 /* Mobile-first: md starts at 768px; lg starts at 1024px. */
 @media (min-width: 768px) {
   :root {

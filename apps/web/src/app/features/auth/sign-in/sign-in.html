@@ -1,0 +1,66 @@
+<section class="sign-in-page" aria-labelledby="sign-in-heading">
+  <h1 id="sign-in-heading">Entrar</h1>
+
+  @if (errorMessage(); as message) {
+    <div id="sign-in-error" class="sign-in-alert" role="alert">
+      <p-message severity="error" [text]="message" />
+    </div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="onSubmit()" class="sign-in-form" novalidate>
+    <div class="sign-in-field">
+      <label for="sign-in-email">E-mail</label>
+      <input
+        pInputText
+        id="sign-in-email"
+        type="email"
+        formControlName="email"
+        placeholder="seu.email@exemplo.com"
+        autocomplete="email"
+        aria-describedby="sign-in-email-error"
+        [attr.aria-invalid]="emailError() ? true : null"
+      />
+      @if (emailError(); as message) {
+        <small id="sign-in-email-error" class="sign-in-field-error" role="alert">{{
+          message
+        }}</small>
+      }
+    </div>
+
+    <div class="sign-in-field">
+      <label for="sign-in-password">Senha de acesso</label>
+      <input
+        pInputText
+        id="sign-in-password"
+        type="password"
+        formControlName="password"
+        autocomplete="current-password"
+        aria-describedby="sign-in-password-error"
+        [attr.aria-invalid]="passwordError() ? true : null"
+      />
+      @if (passwordError(); as message) {
+        <small id="sign-in-password-error" class="sign-in-field-error" role="alert">{{
+          message
+        }}</small>
+      }
+    </div>
+
+    <div class="sign-in-remember-me">
+      <p-checkbox inputId="sign-in-remember-me" formControlName="rememberMe" [binary]="true" />
+      <label for="sign-in-remember-me">Lembrar de mim neste aparelho</label>
+    </div>
+
+    <p-button
+      type="submit"
+      label="Acessar plataforma"
+      styleClass="sign-in-submit"
+      [loading]="isSubmitting()"
+      [disabled]="isSubmitDisabled()"
+    />
+  </form>
+
+  <p class="sign-in-sign-up">
+    Ainda não tem conta?
+    <a routerLink="/auth/sign-up">Criar conta</a>
+  </p>
+</section>
