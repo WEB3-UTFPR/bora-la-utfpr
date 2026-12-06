@@ -15,7 +15,13 @@
       </a>
     </section>
   } @else {
-    <form [formGroup]="tripForm" class="trip-form" aria-label="Oferecer carona" novalidate>
+    <form
+      [formGroup]="tripForm"
+      class="trip-form"
+      aria-label="Oferecer carona"
+      novalidate
+      (ngSubmit)="publish()"
+    >
       <div class="trip-form-field">
         <span id="trip-form-direction-label" class="trip-form-label">Sentido</span>
         <p-selectbutton
@@ -205,6 +211,11 @@
       </div>
 
       <div class="trip-form-actions">
+        @if (publishError(); as message) {
+          <div role="alert">
+            <p-message severity="error" [text]="message" />
+          </div>
+        }
         <p-button type="submit" label="Publicar" [disabled]="isPublishDisabled()" />
       </div>
     </form>

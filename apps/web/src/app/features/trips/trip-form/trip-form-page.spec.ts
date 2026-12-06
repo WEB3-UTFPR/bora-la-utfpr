@@ -1,12 +1,13 @@
 import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TripFormPage } from './trip-form-page';
 import { Vehicle } from '../../../core/vehicles/vehicle.model';
-import { Place } from '../../../core/trips/trip.model';
-import { toLocalDateKey } from '../../../core/trips/trip.service';
+import { throwError } from 'rxjs';
+import { Place, TripSearchResult } from '../../../core/trips/trip.model';
+import { toLocalDateKey, TripService } from '../../../core/trips/trip.service';
 
 const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
 const PLACES_URL = 'http://localhost:3000/places';
@@ -671,6 +672,180 @@ describe('TripFormPage', () => {
       expect(compiled.querySelector('form')).toBeTruthy();
       expect(publishButton(compiled)?.disabled).toBe(true);
       expect(routeButton(compiled).disabled).toBe(false);
+    });
+  });
+
+  describe('publishing (CA4, CA7)', () => {
+    const PLACE_URL = 'http://localhost:3000/places/place-centro';
+    const CAMPUS_URL = 'http://localhost:3000/places/place-utfpr';
+    const TRIPS_URL = 'http://localhost:3000/trips';
+    const PUBLISH_FAILED_MESSAGE =
+      'Não foi possível publicar a viagem. Verifique sua conexão e tente novamente.';
+    const ROUTE_SHOWN = 'Rota calculada';
+
+    /** Formulário válido com a rota calculada: "Publicar" liberado. */
+    async function readyToPublish(): Promise<ComponentFixture<TripFormPage>> {
+      const fixture = await setup(VEHICLES);
+      fixture.componentInstance.tripForm.patchValue(VALID_VALUES);
+      await render(fixture);
+      formButton(fixture.nativeElement as HTMLElement, 'Calcular rota')?.click();
+      await render(fixture);
+      httpMock.expectOne(PLACE_URL).flush(PLACES[1]);
+      httpMock.expectOne(CAMPUS_URL).flush(PLACES[0]);
+      const compiled = await render(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      return fixture;
+    }
+
+    async function clickPublish(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      publishButton(fixture.nativeElement as HTMLElement)?.click();
+      return render(fixture);
+    }
+
+    function stubNavigation(): ReturnType<typeof vi.spyOn> {
+      return vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    }
+
+    it('should save the trip as scheduled and open its detail at /trips/<id> (CA4)', async () => {
+      const navigate = stubNavigation();
+      const fixture = await readyToPublish();
+
+      await clickPublish(fixture);
+      const req = httpMock.expectOne(TRIPS_URL);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toMatchObject({
+        driverId: 'user-demo-1',
+        vehicleId: 'vehicle-1',
+        direction: 'to-campus',
+        destination: CAMPUS_NAME,
+        offeredSeats: 3,
+        status: 'scheduled',
+        departureAt: new Date(`${VALID_VALUES.date}T${VALID_VALUES.time}`).toISOString(),
+      });
+      req.flush({ ...req.request.body, id: 'trip-new' });
+      await render(fixture);
+
+      expect(navigate).toHaveBeenCalledWith('/trips/trip-new');
+    });
+
+    it('should keep the route while navigating to the detail after publishing', async () => {
+      stubNavigation();
+      const fixture = await readyToPublish();
+
+      await clickPublish(fixture);
+      const req = httpMock.expectOne(TRIPS_URL);
+      req.flush({ ...req.request.body, id: 'trip-new' });
+      const compiled = await render(fixture);
+
+      expect(compiled.textContent).toContain(ROUTE_SHOWN);
+      expect(fixture.componentInstance.tripForm.getRawValue()).toEqual({
+        ...VALID_VALUES,
+        cep: '',
+      });
+      // Viagem já criada: não dá para publicar a mesma de novo enquanto a tela troca.
+      expect(publishButton(compiled)?.disabled).toBe(true);
+    });
+
+    it('should publish a trip that the search of US07 finds for anyone (CA4)', async () => {
+      stubNavigation();
+      const fixture = await readyToPublish();
+
+      await clickPublish(fixture);
+      const req = httpMock.expectOne(TRIPS_URL);
+      const published = { ...req.request.body, id: 'trip-new' };
+      req.flush(published);
+      await render(fixture);
+
+      let found: TripSearchResult[] = [];
+      TestBed.inject(TripService)
+        .search({ placeId: 'place-centro', direction: 'to-campus', date: VALID_VALUES.date })
+        .subscribe((results) => (found = results));
+      httpMock.expectOne(PLACE_URL).flush(PLACES[1]);
+      httpMock.expectOne(`${TRIPS_URL}?direction=to-campus`).flush([published]);
+
+      expect(found.map((trip) => trip.id)).toEqual(['trip-new']);
+      expect(found[0].isNearby).toBe(true);
+    });
+
+    it('should disable "Publicar" while sending and ignore repeated clicks (CA7)', async () => {
+      stubNavigation();
+      const fixture = await readyToPublish();
+
+      let compiled = await clickPublish(fixture);
+      expect(publishButton(compiled)?.disabled).toBe(true);
+
+      compiled = await clickPublish(fixture);
+      compiled.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await render(fixture);
+
+      const req = httpMock.expectOne(TRIPS_URL);
+      req.flush({ ...req.request.body, id: 'trip-new' });
+    });
+
+    it('should show the publish message, keep the fields and allow a new try when publishing fails (CA7)', async () => {
+      const navigate = stubNavigation();
+      const fixture = await readyToPublish();
+
+      await clickPublish(fixture);
+      httpMock.expectOne(TRIPS_URL).error(new ProgressEvent('error'));
+      let compiled = await render(fixture);
+
+      expect(compiled.querySelector('form [role="alert"]')?.textContent).toContain(
+        PUBLISH_FAILED_MESSAGE,
+      );
+      expect(fixture.componentInstance.tripForm.getRawValue()).toEqual({
+        ...VALID_VALUES,
+        cep: '',
+      });
+      expect(compiled.textContent).toContain(ROUTE_SHOWN);
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+
+      compiled = await clickPublish(fixture);
+      const retry = httpMock.expectOne(TRIPS_URL);
+      expect(compiled.textContent).not.toContain(PUBLISH_FAILED_MESSAGE);
+      retry.flush({ ...retry.request.body, id: 'trip-new' });
+      await render(fixture);
+
+      expect(navigate).toHaveBeenCalledWith('/trips/trip-new');
+    });
+
+    it('should not send and show the field message when the departure is no longer in the future (CA5)', async () => {
+      const fixture = await readyToPublish();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        // O formulário ficou aberto até depois do horário escolhido.
+        vi.setSystemTime(new Date(`${VALID_VALUES.date}T08:00`));
+
+        const compiled = await clickPublish(fixture);
+
+        httpMock.expectNone(TRIPS_URL);
+        expect(compiled.textContent).toContain(PAST_DEPARTURE_MESSAGE);
+        expect(publishButton(compiled)?.disabled).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should report an unexpected publish defect to the ErrorHandler without breaking the screen', async () => {
+      const navigate = stubNavigation();
+      const handleError = vi
+        .spyOn(TestBed.inject(ErrorHandler), 'handleError')
+        .mockImplementation(() => undefined);
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(TripService), 'publishTrip').mockReturnValue(
+        throwError(() => defect),
+      );
+      const fixture = await readyToPublish();
+
+      const compiled = await clickPublish(fixture);
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expect(compiled.textContent).not.toContain(PUBLISH_FAILED_MESSAGE);
+      expect(compiled.querySelector('form [role="alert"]')).toBeTruthy();
+      expect(compiled.querySelector('form')).toBeTruthy();
+      expect(publishButton(compiled)?.disabled).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
     });
   });
 });

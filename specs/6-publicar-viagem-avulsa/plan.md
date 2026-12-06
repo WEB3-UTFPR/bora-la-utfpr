@@ -33,7 +33,7 @@
   - Teste primeiro: `route.service.spec.ts` prova a rota do ponto ao campus na ida e do campus ao ponto na volta, e a falha como `ROUTE_FAILED`; `trip-form-page.spec.ts` prova que "Calcular rota" mostra a rota e libera "Publicar", que mudar sentido ou ponto bloqueia de novo, e que a falha mostra a mensagem de rota sem apagar os campos.
   - Arquivos previstos: `core/trips/route.service.ts`, `route.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`.
 
-- [ ] **Tarefa 5 — Publicar a viagem e abrir o detalhe dela**
+- [x] **Tarefa 5 — Publicar a viagem e abrir o detalhe dela**
   - Cobre: CA4, CA7.
   - Teste primeiro: `trip.service.spec.ts` prova o `POST /trips` com o corpo certo (campus no lugar certo, `status: 'scheduled'`, data e hora em ISO) e a falha como `PUBLISH_FAILED`; `trip-form-page.spec.ts` prova a ida para `/trips/<id>` depois de publicar, o botão desabilitado durante o envio (sem clique duplo) e, na falha, a mensagem com os campos mantidos e nova tentativa possível; a viagem publicada passa no filtro da busca da US07.
   - Arquivos previstos: `core/trips/trip.model.ts`, `trip.service.ts`, `trip.service.spec.ts`, `trip-form-page.ts`, `.html`, `.spec.ts`.

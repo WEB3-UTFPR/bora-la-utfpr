@@ -33,12 +33,38 @@ export type TripSearchResult = PublicTrip & {
   isNearby: boolean;
 };
 
+/** Endereço de encontro informado pela pessoa motorista (US05). */
+export interface MeetingAddress {
+  street: string;
+  number: string;
+  neighborhood: string;
+  city: string;
+}
+
+/** O que a pessoa preenche para publicar uma viagem avulsa (US05). */
+export interface PublishTripInput {
+  vehicleId: string;
+  direction: TripDirection;
+  meetingAddress: MeetingAddress;
+  route: [number, number][];
+  /** Dia do calendário no fuso local, no formato YYYY-MM-DD. */
+  date: string;
+  /** Horário de saída no fuso local, no formato HH:mm. */
+  time: string;
+  offeredSeats: number;
+}
+
 /**
  * `NETWORK_ERROR`: a consulta falhou (servidor fora do ar ou sem internet, CA7).
  * `TRIP_UNAVAILABLE`: a viagem não existe, foi cancelada, lotou ou já saiu (CA5).
  * `PLACE_UNAVAILABLE`: o local escolhido para a busca não existe mais.
+ * `PUBLISH_FAILED`: a viagem não foi salva (servidor fora do ar ou sem internet, US05 CA7).
  */
-export type TripErrorCode = 'NETWORK_ERROR' | 'TRIP_UNAVAILABLE' | 'PLACE_UNAVAILABLE';
+export type TripErrorCode =
+  | 'NETWORK_ERROR'
+  | 'TRIP_UNAVAILABLE'
+  | 'PLACE_UNAVAILABLE'
+  | 'PUBLISH_FAILED';
 
 /** Erro normalizado da camada de dados de viagens (architecture §2.1). */
 export interface TripServiceError {

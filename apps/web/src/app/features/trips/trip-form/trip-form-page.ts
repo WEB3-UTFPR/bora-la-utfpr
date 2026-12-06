@@ -1,4 +1,4 @@
-import { Component, computed, ErrorHandler, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, ErrorHandler, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -9,7 +9,7 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   catchError,
   distinctUntilChanged,
@@ -37,14 +37,11 @@ import {
   normalizeCep,
 } from '../../../core/address/address.service';
 import { Place, TripDirection, TripServiceError } from '../../../core/trips/trip.model';
-import { TripService } from '../../../core/trips/trip.service';
+import { CAMPUS_NAME, isPublishFailedError, TripService } from '../../../core/trips/trip.service';
 import { isRouteServiceError, RouteService } from '../../../core/trips/route.service';
 import { VehicleService } from '../../../core/vehicles/vehicle.service';
 import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
 import { DIRECTION_OPTIONS } from '../trip-search-form/trip-search-form';
-
-/** Campus fixo da viagem (RN06): destino na ida, origem na volta. Mesmo nome do place `place-utfpr`. */
-export const CAMPUS_NAME = 'UTFPR Campus Guarapuava';
 
 export const NO_VEHICLE_MESSAGE = 'Cadastre um veículo antes de oferecer uma carona.';
 
@@ -57,6 +54,12 @@ export const CEP_FORMAT_MESSAGE = 'Informe um CEP com 8 números.';
 
 export const UNEXPECTED_ROUTE_ERROR_MESSAGE =
   'Algo deu errado ao calcular a rota. Tente novamente.';
+
+export const UNEXPECTED_PUBLISH_ERROR_MESSAGE =
+  'Algo deu errado ao publicar a viagem. Tente novamente.';
+
+/** `sending`: o `POST` está em andamento; `published`: a viagem já existe e a tela vai para o detalhe. */
+type PublishStatus = 'idle' | 'sending' | 'published';
 
 /** Resultado de uma consulta de CEP: o endereço achado ou o erro normalizado do service. */
 type CepLookup = { address: Address; error: null } | { address: null; error: AddressServiceError };
@@ -154,6 +157,8 @@ export class TripFormPage {
   private readonly addressService = inject(AddressService);
   private readonly routeService = inject(RouteService);
   private readonly errorHandler = inject(ErrorHandler);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly vehicles = this.vehicleService.vehicles;
   protected readonly hasVehicles = this.vehicleService.hasVehicles;
@@ -236,9 +241,14 @@ export class TripFormPage {
       : `${CAMPUS_NAME} → ${placeName}`;
   });
 
+  /** Enviando ou já publicada, "Publicar" fica bloqueado: sem clique duplo (CA7). */
+  private readonly publishStatus = signal<PublishStatus>('idle');
+  /** Mensagem da falha ao publicar (CA7); os campos e a rota ficam como estão. */
+  protected readonly publishError = signal<string | null>(null);
+
   protected readonly isPublishDisabled = computed<boolean>(() => {
     this.formEvents();
-    return this.tripForm.invalid || this.route() === null;
+    return this.tripForm.invalid || this.route() === null || this.publishStatus() !== 'idle';
   });
 
   /** Mensagem de cada campo, só depois que a pessoa passou por ele. */
@@ -320,6 +330,55 @@ export class TripFormPage {
       next: (route) => this.route.set(route),
       error: (error: unknown) => this.routeError.set(this.toRouteMessage(error)),
     });
+  }
+
+  /** "Publicar": salva a viagem e abre o detalhe dela (CA4); na falha, dá para tentar de novo (CA7). */
+  protected publish(): void {
+    const route = this.route();
+    if (this.publishStatus() !== 'idle' || route === null) {
+      return;
+    }
+    // O formulário pode ter ficado aberto até depois do horário escolhido: confere de novo (CA5).
+    this.tripForm.updateValueAndValidity();
+    if (this.tripForm.invalid) {
+      this.tripForm.markAllAsTouched();
+      return;
+    }
+    const { vehicleId, direction, street, number, neighborhood, city, date, time, offeredSeats } =
+      this.tripForm.getRawValue();
+    this.publishError.set(null);
+    this.publishStatus.set('sending');
+    this.tripService
+      .publishTrip({
+        vehicleId,
+        direction,
+        meetingAddress: { street, number, neighborhood, city },
+        route,
+        date,
+        time,
+        offeredSeats: offeredSeats ?? 0,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (trip) => {
+          // O formulário não é limpo: nenhuma mudança de valor descarta a rota durante a navegação.
+          this.publishStatus.set('published');
+          void this.router.navigateByUrl(`/trips/${encodeURIComponent(trip.id)}`);
+        },
+        error: (error: unknown) => {
+          this.publishStatus.set('idle');
+          this.publishError.set(this.toPublishMessage(error));
+        },
+      });
+  }
+
+  /** Mesmo critério de `toRouteMessage`: defeito interno vai para o `ErrorHandler`. */
+  private toPublishMessage(error: unknown): string {
+    if (isPublishFailedError(error)) {
+      return error.message;
+    }
+    this.errorHandler.handleError(error);
+    return UNEXPECTED_PUBLISH_ERROR_MESSAGE;
   }
 
   private resetRoute(): void {
