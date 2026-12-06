@@ -43,8 +43,9 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 | Horário vazio (único ou de um dia) | `"Informe o horário de saída."` / `"Informe o horário de <dia>."` |
 | "Começa em" no passado | `"A programação precisa começar hoje ou depois."` |
 | Publicação da programação falhou | `"Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em \"Publicar\" de novo."` |
+| Publicação falhou e o desfazer também falhou (sobraram viagens) | `"Não foi possível publicar a programação, e algumas viagens ficaram salvas. Não saia desta tela: verifique sua conexão e toque em \"Publicar\" de novo para concluir sem duplicar."` |
 | Publicação com defeito interno | `"Algo deu errado ao publicar a programação. Confira os dados e toque em \"Publicar\" de novo."` |
-| Programação publicada | `"Programação publicada: <N> viagens até <DD/MM/AAAA>."` (na busca) |
+| Programação publicada | `"Programação publicada: <N> viagens até <DD/MM/AAAA>."` (na busca); com uma só, `"Programação publicada: 1 viagem até <DD/MM/AAAA>."` |
 
 ## Critérios de aceite
 
@@ -55,7 +56,7 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 - [ ] **CA5 — Dado** que a programação gerou várias ocorrências, **quando** eu olhar as viagens criadas, **então** cada ocorrência é uma viagem separada, com as suas próprias vagas, e mudar as vagas de uma não muda as outras. (A prova com passageiro aceito fica para a US08.)
 - [ ] **CA6 — Dado** que falta dia, horário, "Começa em" ou outra informação obrigatória, ou "Começa em" está no passado, **quando** eu tentar publicar, **então** cada problema mostra sua mensagem e "Publicar" fica desabilitado.
 - [ ] **CA7 — Dado** uma programação válida, **quando** uma falha impedir salvar todas as ocorrências, **então** nenhuma viagem dessa programação fica publicada, vejo a mensagem de publicação, os campos continuam preenchidos, posso tentar de novo e o botão fica desabilitado enquanto envia.
-- [ ] **CA8 — Dado** que estou repetindo a publicação da mesma programação depois de uma falha, **quando** ela for concluída, **então** cada ocorrência existe uma única vez, sem viagens duplicadas.
+- [ ] **CA8 — Dado** que estou repetindo a publicação da mesma programação depois de uma falha, **quando** ela for concluída, **então** cada ocorrência existe uma única vez, sem viagens duplicadas; se eu mudei dias, horários, vagas, veículo ou trajeto antes de tentar de novo, as viagens que sobraram e não batem mais são apagadas, a programação salva passa a ter os dados novos e só ficam as ocorrências da programação atual.
 - [ ] **CA9 — Dado** que comecei a preencher a programação e saí da tela antes de publicar, **quando** a navegação ocorrer, **então** nenhuma viagem é criada.
 - [ ] **CA10 — Dado** que escolhi "Viagem Avulsa", **quando** eu usar a tela, **então** ela funciona exatamente como na US05 (os testes da US05 continuam passando).
 
@@ -73,6 +74,15 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 > Terceiro ajuste, escolhido por Gabriel em 2026-12-06: o json-server do MVP troca o id
 > enviado por um aleatório, então o "sem duplicar" compara as viagens pela data e hora
 > de saída dentro da mesma programação, em vez de um identificador fixo.
+>
+> Quarto ajuste, escolhido por Gabriel em 2026-12-06 na triagem da Tarefa 4: a nova
+> tentativa acerta a programação já salva com os dados atuais do formulário, apaga as
+> viagens que sobraram e não batem mais, e cria só as que faltam (CA8). Quando o próprio
+> desfazer falha, a mensagem não diz mais "Nenhuma viagem foi criada": avisa que
+> sobraram viagens e pede para tentar de novo sem sair da tela.
+>
+> Quinto ajuste, escolhido por Gabriel em 2026-12-06 na triagem da Tarefa 5: a mensagem
+> de sucesso usa o singular quando a programação tem uma só viagem.
 
 ## Fora de escopo
 
