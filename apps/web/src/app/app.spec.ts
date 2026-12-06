@@ -112,12 +112,13 @@ describe('App navigation and layout (AppShell)', () => {
 
 const DEMO_PASSWORD = 'senhaSegura123';
 const DEMO_SALT = 'sal-de-teste';
+const DEMO_CONFIRMED_AT = '2099-01-01T10:00:00.000Z';
 
 async function demoAccount(overrides: Partial<MockAuthAccount> = {}): Promise<MockAuthAccount> {
   return {
     id: 'auth-demo-driver',
     email: 'ana@exemplo.com',
-    emailConfirmedAt: '2099-01-01T10:00:00.000Z',
+    emailConfirmedAt: DEMO_CONFIRMED_AT,
     confirmationLinks: [],
     lastMessage: null,
     registrationId: 'registration-1',
@@ -481,5 +482,154 @@ describe('App', () => {
       }
       httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
     });
+  });
+
+  describe('US03 — redefinir a senha pelas telas (CA7, CA3)', () => {
+    const NEW_PASSWORD = 'novaSenha456';
+    const ACCOUNTS_URL = 'http://localhost:3000/mockAuthAccounts';
+
+    async function settle(fixture: ComponentFixture<App>): Promise<void> {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    function linkInMain(fixture: ComponentFixture<App>, text: string): HTMLAnchorElement {
+      const found = Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('main a'),
+      ).find((link) => link.textContent?.trim() === text);
+      if (!found) {
+        throw new Error(`link "${text}" não encontrado`);
+      }
+      return found;
+    }
+
+    async function fill(fixture: ComponentFixture<App>, id: string, value: string): Promise<void> {
+      const field = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+        `#${id}`,
+      );
+      if (!field) {
+        throw new Error(`campo #${id} não encontrado`);
+      }
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+      field.dispatchEvent(new Event('blur'));
+      await settle(fixture);
+    }
+
+    async function submitForm(fixture: ComponentFixture<App>, selector: string): Promise<void> {
+      const form = (fixture.nativeElement as HTMLElement).querySelector<HTMLFormElement>(selector);
+      if (!form) {
+        throw new Error(`formulário ${selector} não encontrado`);
+      }
+      form.requestSubmit();
+      await settle(fixture);
+    }
+
+    function mainText(fixture: ComponentFixture<App>): string {
+      return (
+        (fixture.nativeElement as HTMLElement)
+          .querySelector('main')
+          ?.textContent?.replace(/\s+/g, ' ') ?? ''
+      );
+    }
+
+    it.each<{ situation: string; overrides: Partial<MockAuthAccount>; notice: string }>([
+      {
+        situation: 'e-mail pendente',
+        overrides: { emailConfirmedAt: null },
+        notice:
+          'Confirme seu e-mail para solicitar ou oferecer caronas. Enquanto isso, você pode consultar viagens.',
+      },
+      {
+        situation: 'conta bloqueada',
+        overrides: { blockedUntil: new Date(2099, 1, 1, 13, 30).toISOString() },
+        notice:
+          'Sua conta está suspensa até 01/02/2099 13:30. Enquanto isso, você só pode consultar viagens.',
+      },
+    ])(
+      'should go from "Esqueci minha senha?" to a new password that signs in, refuse the old one and keep the $situation',
+      async ({ overrides, notice }) => {
+        const original = await demoAccount(overrides);
+        let account = original;
+        const fixture = TestBed.createComponent(App);
+        const router = TestBed.inject(Router);
+
+        // CA7: da tela de entrada para o pedido do link.
+        await router.navigateByUrl('/auth/sign-in');
+        await settle(fixture);
+        linkInMain(fixture, 'Esqueci minha senha?').click();
+        await settle(fixture);
+        expect(router.url).toBe('/auth/forgot-password');
+
+        // Pedir o link: o json-server simulado acha a conta e grava o link novo.
+        await fill(fixture, 'forgot-password-email', account.email);
+        await submitForm(fixture, 'form.forgot-password-form');
+        httpMock.expectOne(`${ACCOUNTS_URL}?email=${account.email}`).flush([account]);
+        const issue = httpMock.expectOne({ method: 'PATCH', url: `${ACCOUNTS_URL}/${account.id}` });
+        account = { ...account, ...(issue.request.body as Partial<MockAuthAccount>) };
+        issue.flush(account);
+        await settle(fixture);
+        expect(mainText(fixture)).toContain(
+          'Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.',
+        );
+
+        // Abrir o link da caixa de demonstração.
+        linkInMain(fixture, 'Criar nova senha').click();
+        await settle(fixture);
+        const token = account.passwordResetLinks?.[0]?.token;
+        expect(token).toBeTruthy();
+        expect(router.url).toBe(`/auth/reset-password?token=${token}`);
+        httpMock.expectOne({ method: 'GET', url: ACCOUNTS_URL }).flush([account]);
+        await settle(fixture);
+
+        // Salvar a nova senha.
+        await fill(fixture, 'reset-password-password', NEW_PASSWORD);
+        await fill(fixture, 'reset-password-confirm', NEW_PASSWORD);
+        await submitForm(fixture, 'form.reset-password-form');
+        httpMock.expectOne({ method: 'GET', url: ACCOUNTS_URL }).flush([account]);
+        const save = await vi.waitFor(() =>
+          httpMock.expectOne({ method: 'PATCH', url: `${ACCOUNTS_URL}/${account.id}` }),
+        );
+        account = { ...account, ...(save.request.body as Partial<MockAuthAccount>) };
+        save.flush(account);
+        await settle(fixture);
+        expect(mainText(fixture)).toContain('Senha alterada. Entre com a nova senha.');
+        expect(TestBed.inject(AuthService).isSignedIn()).toBe(false);
+
+        // CA3: de volta à entrada, a senha antiga é recusada...
+        linkInMain(fixture, 'Entrar').click();
+        await settle(fixture);
+        expect(router.url).toBe('/auth/sign-in');
+        await fill(fixture, 'sign-in-email', account.email);
+        await fill(fixture, 'sign-in-password', DEMO_PASSWORD);
+        await submitForm(fixture, 'form.sign-in-form');
+        httpMock.expectOne(`${ACCOUNTS_URL}?email=${account.email}`).flush([account]);
+        await vi.waitFor(async () => {
+          await settle(fixture);
+          expect(
+            (fixture.nativeElement as HTMLElement)
+              .querySelector('#sign-in-error')
+              ?.textContent?.trim(),
+          ).toBe('E-mail ou senha incorretos. Confira e tente de novo.');
+        });
+        httpMock.expectNone(`http://localhost:3000/users?authUserId=${account.id}`);
+        expect(router.url).toBe('/auth/sign-in');
+
+        // ...e a nova entra, com a situação da conta mantida.
+        await fill(fixture, 'sign-in-password', NEW_PASSWORD);
+        await submitForm(fixture, 'form.sign-in-form');
+        await answerSignIn(httpMock, account);
+        await vi.waitFor(() => expect(router.url).toBe('/trips'));
+        await settle(fixture);
+        httpMock.match('http://localhost:3000/places').forEach((request) => request.flush([]));
+        await settle(fixture);
+
+        expect(TestBed.inject(AuthService).isSignedIn()).toBe(true);
+        expect(account.emailConfirmedAt).toBe(original.emailConfirmedAt);
+        expect(account.blockedUntil).toBe(original.blockedUntil);
+        expect(mainText(fixture)).toContain(notice);
+      },
+    );
   });
 });

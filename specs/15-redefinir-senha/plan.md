@@ -48,7 +48,7 @@
   - Teste primeiro: `reset-password.spec.ts` prova que link inválido não mostra o formulário e leva a `/auth/forgot-password`; as mensagens dos campos (vazia, curta, confirmação diferente) e o botão desabilitado; o sucesso com "Senha alterada. Entre com a nova senha." e o link para a tela de entrada, sem conectar a pessoa; a falha com os campos mantidos e nova tentativa; a mensagem de resposta perdida; e o botão desabilitado durante o envio.
   - Arquivos previstos: `features/auth/reset-password/reset-password.ts`, `.html`, `.spec.ts`, `features/auth/auth.routes.ts`, `styles.css`.
 
-- [ ] **Tarefa 5 — "Esqueci minha senha?" na entrada, ponta a ponta**
+- [x] **Tarefa 5 — "Esqueci minha senha?" na entrada, ponta a ponta**
   - Cobre: CA7 e CA3 (inteiro, pelas telas).
   - Teste primeiro: `sign-in.spec.ts` prova o link "Esqueci minha senha?" para `/auth/forgot-password`; `app.spec.ts` prova o caminho inteiro pelo roteador: tocar no link, pedir o link, abrir o link da caixa de demonstração, salvar a nova senha e entrar com ela, com a senha antiga recusada.
   - Arquivos previstos: `features/auth/sign-in/sign-in.html`, `sign-in.spec.ts`, `app.spec.ts`.
