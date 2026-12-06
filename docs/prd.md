@@ -103,7 +103,7 @@ viagens.
 
 **Regras relacionadas:** RN03, RN18.
 
-### US03 — Redefinir a senha · `Must Have` · `S` · Status: `Ready`
+### US03 — Redefinir a senha · `Must Have` · `S` · Status: `Live`
 
 **Como** pessoa cadastrada que esqueceu a senha, **eu quero** receber um link no
 meu e-mail **para que** eu possa definir uma nova senha e recuperar o acesso.
