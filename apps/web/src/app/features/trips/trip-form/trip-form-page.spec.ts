@@ -221,6 +221,196 @@ describe('TripFormPage', () => {
     return formButton(compiled, 'Publicar');
   }
 
+  describe('frequency: one-off or recurring (CA2, CA3, CA10)', () => {
+    const WEEKDAY_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+    /** Botões alternáveis (`role="button"` com `aria-pressed`) de um grupo, pelo rótulo do grupo. */
+    function toggles(compiled: HTMLElement, groupLabel: string): HTMLElement[] {
+      const groups = Array.from(compiled.querySelectorAll<HTMLElement>('form [role="group"]'));
+      const group = groups.find((element) => {
+        const labelId = element.getAttribute('aria-labelledby') ?? '';
+        return compiled.querySelector(`#${labelId}`)?.textContent?.trim() === groupLabel;
+      });
+      return Array.from(group?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? []);
+    }
+
+    function toggle(compiled: HTMLElement, groupLabel: string, label: string): HTMLElement {
+      const button = toggles(compiled, groupLabel).find(
+        (element) => element.textContent?.trim() === label,
+      );
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    }
+
+    function pressed(buttons: HTMLElement[]): string[] {
+      return buttons
+        .filter((button) => button.getAttribute('aria-pressed') === 'true')
+        .map((button) => button.textContent?.trim() ?? '');
+    }
+
+    function labelOf(compiled: HTMLElement, id: string): string | undefined {
+      return compiled.querySelector(`label[for="${id}"]`)?.textContent?.trim();
+    }
+
+    /** Rótulos dos campos de horário por dia, na ordem da tela. */
+    function timesByDayLabels(compiled: HTMLElement): string[] {
+      return Array.from(compiled.querySelectorAll<HTMLInputElement>('input[id^="trip-form-time-"]'))
+        .filter((input) => input.type === 'time')
+        .map((input) => labelOf(compiled, input.id) ?? '');
+    }
+
+    async function chooseRecurring(fixture: ComponentFixture<TripFormPage>): Promise<HTMLElement> {
+      const compiled = await render(fixture);
+      return click(fixture, toggle(compiled, 'Frequência', 'Recorrente (Semestre)'));
+    }
+
+    /**
+     * O PrimeNG repassa a seleção a cada botão por `ngModel`, que só escreve o valor numa
+     * microtarefa: uma segunda passada de detecção mostra o `aria-pressed` atualizado.
+     */
+    async function click(
+      fixture: ComponentFixture<TripFormPage>,
+      element: HTMLElement,
+    ): Promise<HTMLElement> {
+      element.click();
+      await render(fixture);
+      return render(fixture);
+    }
+
+    it('should open in "Viagem Avulsa", like US05, without the recurring fields (CA10)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      const compiled = await render(fixture);
+
+      expect(page.scheduleForm.controls.frequency.value).toBe('once');
+      expect(toggles(compiled, 'Frequência').map((button) => button.textContent?.trim())).toEqual([
+        'Viagem Avulsa',
+        'Recorrente (Semestre)',
+      ]);
+      expect(pressed(toggles(compiled, 'Frequência'))).toEqual(['Viagem Avulsa']);
+      expect(labelOf(compiled, 'trip-form-date')).toBe('Data da viagem');
+      expect(labelOf(compiled, 'trip-form-time')).toBe('Horário de saída');
+      expect(toggles(compiled, 'Dias da semana')).toEqual([]);
+      expect(compiled.querySelector('#trip-form-same-time')).toBeNull();
+      expect(compiled.textContent).not.toContain('Válido até');
+
+      // Os controles da programação não deixam a viagem avulsa inválida.
+      page.tripForm.patchValue(VALID_VALUES);
+      expect(page.tripForm.valid).toBe(true);
+    });
+
+    it('should show the weekdays from Monday to Saturday, the single time and "Válido até" after choosing "Recorrente (Semestre)" (CA3)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+
+      let compiled = await chooseRecurring(fixture);
+
+      expect(page.scheduleForm.controls.frequency.value).toBe('weekly');
+      expect(pressed(toggles(compiled, 'Frequência'))).toEqual(['Recorrente (Semestre)']);
+      expect(labelOf(compiled, 'trip-form-date')).toBe('Começa em');
+      const weekdays = toggles(compiled, 'Dias da semana');
+      expect(weekdays.map((button) => button.textContent?.trim())).toEqual(WEEKDAY_LABELS);
+      expect(pressed(weekdays)).toEqual([]);
+      expect(labelOf(compiled, 'trip-form-same-time')).toBe('Mesmo horário para todos os dias');
+      expect(compiled.querySelector<HTMLInputElement>('#trip-form-same-time')?.checked).toBe(true);
+      expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
+      expect(timesByDayLabels(compiled)).toEqual([]);
+
+      // Sem dia marcado, o aviso não aparece.
+      page.tripForm.controls.date.setValue('2030-03-04');
+      compiled = await render(fixture);
+      expect(compiled.textContent).not.toContain('Válido até');
+
+      // Começa numa segunda; a primeira quarta é 06/03/2030, e a programação vale seis meses (RN11).
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
+      expect(pressed(toggles(compiled, 'Dias da semana'))).toEqual(['Qua']);
+      expect(page.scheduleForm.controls.weekdays.value).toEqual([3]);
+      expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+        'Válido até 06/09/2030',
+      );
+
+      // Começando numa quinta, a primeira quarta é a da semana seguinte.
+      page.tripForm.controls.date.setValue('2030-03-07');
+      compiled = await render(fixture);
+      expect(compiled.querySelector('.trip-form-valid-until')?.textContent?.trim()).toBe(
+        'Válido até 13/09/2030',
+      );
+
+      // Sem data, o aviso não aparece.
+      page.tripForm.controls.date.setValue('');
+      compiled = await render(fixture);
+      expect(compiled.textContent).not.toContain('Válido até');
+    });
+
+    it('should show one time for each marked day and hide the single time with "Horário diferente por dia" (CA2)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      let compiled = await chooseRecurring(fixture);
+
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
+      compiled = await click(
+        fixture,
+        compiled.querySelector<HTMLInputElement>('#trip-form-same-time') as HTMLInputElement,
+      );
+
+      expect(page.scheduleForm.controls.sameTime.value).toBe(false);
+      expect(compiled.textContent).toContain('Horário diferente por dia');
+      expect(compiled.querySelector('#trip-form-time')).toBeNull();
+      expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda', 'Horário de quarta']);
+      expect(page.tripForm.controls.time.disabled).toBe(true);
+
+      page.scheduleForm.controls.timesByDay.controls['1'].setValue('07:30');
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Qua'));
+      expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda']);
+      expect(compiled.querySelector<HTMLInputElement>('#trip-form-time-1')?.value).toBe('07:30');
+
+      // De volta ao horário único.
+      compiled = await click(
+        fixture,
+        compiled.querySelector<HTMLInputElement>('#trip-form-same-time') as HTMLInputElement,
+      );
+      expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
+      expect(timesByDayLabels(compiled)).toEqual([]);
+    });
+
+    it('should hide the recurring fields when going back to "Viagem Avulsa", which works as in US05 (CA10)', async () => {
+      const fixture = await setup(VEHICLES);
+      const page = fixture.componentInstance;
+      let compiled = await chooseRecurring(fixture);
+      page.tripForm.controls.date.setValue('2030-03-04');
+      compiled = await click(fixture, toggle(compiled, 'Dias da semana', 'Seg'));
+      compiled = await click(
+        fixture,
+        compiled.querySelector<HTMLInputElement>('#trip-form-same-time') as HTMLInputElement,
+      );
+      expect(timesByDayLabels(compiled)).toEqual(['Horário de segunda']);
+
+      compiled = await click(fixture, toggle(compiled, 'Frequência', 'Viagem Avulsa'));
+
+      expect(page.scheduleForm.controls.frequency.value).toBe('once');
+      expect(labelOf(compiled, 'trip-form-date')).toBe('Data da viagem');
+      expect(toggles(compiled, 'Dias da semana')).toEqual([]);
+      expect(compiled.querySelector('#trip-form-same-time')).toBeNull();
+      expect(timesByDayLabels(compiled)).toEqual([]);
+      expect(compiled.textContent).not.toContain('Válido até');
+      expect(compiled.textContent).not.toContain('Horário diferente por dia');
+      expect(compiled.querySelector('#trip-form-time')).toBeTruthy();
+
+      // Escondidos, os controles da programação ficam desabilitados e não bloqueiam a avulsa.
+      const { weekdays, sameTime, timesByDay } = page.scheduleForm.controls;
+      expect([weekdays.disabled, sameTime.disabled, timesByDay.disabled]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(page.tripForm.controls.time.enabled).toBe(true);
+      page.tripForm.patchValue(VALID_VALUES);
+      expect(page.tripForm.valid).toBe(true);
+      expect(page.scheduleForm.valid).toBe(true);
+    });
+  });
+
   describe('validation (CA3, CA5, CA10)', () => {
     function fieldErrors(compiled: HTMLElement): string[] {
       return Array.from(compiled.querySelectorAll('.trip-form-field-error')).map(

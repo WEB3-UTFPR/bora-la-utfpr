@@ -23,6 +23,18 @@
       (ngSubmit)="publish()"
     >
       <div class="trip-form-field">
+        <span id="trip-form-frequency-label" class="trip-form-label">Frequência</span>
+        <p-selectbutton
+          [formControl]="scheduleForm.controls.frequency"
+          [options]="frequencyOptions"
+          optionLabel="label"
+          optionValue="value"
+          [allowEmpty]="false"
+          ariaLabelledBy="trip-form-frequency-label"
+        />
+      </div>
+
+      <div class="trip-form-field">
         <span id="trip-form-direction-label" class="trip-form-label">Sentido</span>
         <p-selectbutton
           formControlName="direction"
@@ -145,20 +157,71 @@
       </div>
 
       <div class="trip-form-field">
-        <label for="trip-form-date" class="trip-form-label">Data da viagem</label>
+        <label for="trip-form-date" class="trip-form-label">
+          {{ isRecurring() ? 'Começa em' : 'Data da viagem' }}
+        </label>
         <input pInputText id="trip-form-date" type="date" formControlName="date" />
         @if (fieldErrors().date; as message) {
           <small class="trip-form-field-error" role="alert">{{ message }}</small>
         }
       </div>
 
-      <div class="trip-form-field">
-        <label for="trip-form-time" class="trip-form-label">Horário de saída</label>
-        <input pInputText id="trip-form-time" type="time" formControlName="time" />
-        @if (fieldErrors().time; as message) {
-          <small class="trip-form-field-error" role="alert">{{ message }}</small>
-        }
-      </div>
+      @if (isRecurring()) {
+        <div class="trip-form-field">
+          <span id="trip-form-weekdays-label" class="trip-form-label">Dias da semana</span>
+          <p-selectbutton
+            class="trip-form-weekdays"
+            [formControl]="scheduleForm.controls.weekdays"
+            [options]="weekdayOptions"
+            optionLabel="label"
+            optionValue="value"
+            [multiple]="true"
+            ariaLabelledBy="trip-form-weekdays-label"
+          />
+          @if (validUntil(); as until) {
+            <p class="trip-form-valid-until" role="status">
+              Válido até {{ until | date: 'dd/MM/yyyy' }}
+            </p>
+          }
+        </div>
+
+        <div class="trip-form-same-time">
+          <p-toggleswitch
+            inputId="trip-form-same-time"
+            [formControl]="scheduleForm.controls.sameTime"
+          />
+          <label for="trip-form-same-time" class="trip-form-label">
+            Mesmo horário para todos os dias
+          </label>
+        </div>
+      }
+
+      @if (!isRecurring() || sameTime()) {
+        <div class="trip-form-field">
+          <label for="trip-form-time" class="trip-form-label">Horário de saída</label>
+          <input pInputText id="trip-form-time" type="time" formControlName="time" />
+          @if (fieldErrors().time; as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
+        </div>
+      } @else {
+        <fieldset class="trip-form-times-by-day">
+          <legend class="trip-form-label">Horário diferente por dia</legend>
+          @for (day of markedWeekdays(); track day.value) {
+            <div class="trip-form-field">
+              <label [for]="'trip-form-time-' + day.value" class="trip-form-label">
+                Horário de {{ day.name }}
+              </label>
+              <input
+                pInputText
+                [id]="'trip-form-time-' + day.value"
+                type="time"
+                [formControl]="day.time"
+              />
+            </div>
+          }
+        </fieldset>
+      }
 
       @if (departureError(); as message) {
         <small class="trip-form-field-error" role="alert">{{ message }}</small>

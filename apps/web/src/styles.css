@@ -351,6 +351,52 @@ main,
   justify-content: flex-end;
 }
 
+/* US06: dias da semana como botões alternáveis (aria-pressed), lado a lado. */
+.trip-form-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.trip-form-weekdays .p-togglebutton[aria-pressed='true'],
+.trip-form-weekdays .p-togglebutton[aria-pressed='true'] .p-togglebutton-content {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.trip-form-weekdays .p-togglebutton:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.trip-form-valid-until {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.trip-form-same-time {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.trip-form-times-by-day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.trip-form-times-by-day legend {
+  margin-bottom: var(--space-sm);
+  padding: 0;
+}
+
 .vehicles-page {
   display: flex;
   flex-direction: column;

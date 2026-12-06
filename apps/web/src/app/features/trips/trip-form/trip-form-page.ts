@@ -1,9 +1,11 @@
 import { Component, computed, DestroyRef, ErrorHandler, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   FormControl,
   FormGroup,
+  FormRecord,
   ReactiveFormsModule,
   ValidationErrors,
   ValidatorFn,
@@ -29,6 +31,7 @@ import { InputText } from 'primeng/inputtext';
 import { Message } from 'primeng/message';
 import { Select } from 'primeng/select';
 import { SelectButton } from 'primeng/selectbutton';
+import { ToggleSwitch } from 'primeng/toggleswitch';
 import {
   AddressService,
   isAddressServiceError,
@@ -90,6 +93,58 @@ export const REQUIRED_MESSAGES = {
   offeredSeats: 'Informe as vagas.',
 } as const;
 
+/** "Viagem Avulsa" (US05) ou "Recorrente (Semestre)" (US06). */
+export type TripFrequency = 'once' | 'weekly';
+
+/** Dias da semana da programação, de segunda (1) a sábado (6), como `Date.getDay()`. */
+export type Weekday = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** Rótulos do protótipo; `name` completa os textos de cada dia ("Horário de segunda"). */
+export const WEEKDAYS: { value: Weekday; label: string; name: string }[] = [
+  { value: 1, label: 'Seg', name: 'segunda' },
+  { value: 2, label: 'Ter', name: 'terça' },
+  { value: 3, label: 'Qua', name: 'quarta' },
+  { value: 4, label: 'Qui', name: 'quinta' },
+  { value: 5, label: 'Sex', name: 'sexta' },
+  { value: 6, label: 'Sáb', name: 'sábado' },
+];
+
+/** Rótulos do protótipo do Stitch para a escolha no topo da tela. */
+export const FREQUENCY_OPTIONS: { label: string; value: TripFrequency }[] = [
+  { label: 'Viagem Avulsa', value: 'once' },
+  { label: 'Recorrente (Semestre)', value: 'weekly' },
+];
+
+/**
+ * "Válido até": a primeira ocorrência é o primeiro dia marcado a partir de "Começa em", e a
+ * programação vale até seis meses depois dela (RN11). Sem data ou sem dia marcado, não há aviso.
+ * TODO #8: aproximação provisória; a Tarefa 3 a troca pela última ocorrência de
+ * `buildOccurrences` (`core/trips/recurrence.ts`).
+ */
+export function approximateValidUntil(
+  startDate: string,
+  weekdays: readonly Weekday[],
+): Date | null {
+  const first = new Date(`${startDate}T00:00`);
+  if (!startDate || weekdays.length === 0 || Number.isNaN(first.getTime())) {
+    return null;
+  }
+  while (!weekdays.some((weekday) => weekday === first.getDay())) {
+    first.setDate(first.getDate() + 1);
+  }
+  first.setMonth(first.getMonth() + 6);
+  return first;
+}
+
+/** Habilita ou desabilita só quando muda, para não emitir eventos à toa. */
+function setEnabled(control: AbstractControl, enabled: boolean): void {
+  if (enabled && control.disabled) {
+    control.enable();
+  } else if (!enabled && control.enabled) {
+    control.disable();
+  }
+}
+
 export type TripFormField = keyof typeof REQUIRED_MESSAGES;
 
 export function seatsOutOfRangeMessage(capacity: number): string {
@@ -108,6 +163,21 @@ export interface TripFormGroup {
   time: FormControl<string>;
   vehicleId: FormControl<string>;
   offeredSeats: FormControl<number | null>;
+}
+
+/**
+ * Escolha avulsa/recorrente e o que só a programação tem (US06). Fica fora do `tripForm` para
+ * que a viagem avulsa continue exatamente como na US05 (CA10); o `time` do `tripForm` é o
+ * horário único da programação.
+ */
+export interface ScheduleFormGroup {
+  frequency: FormControl<TripFrequency>;
+  /** Dias marcados. */
+  weekdays: FormControl<Weekday[]>;
+  /** O `time` vale para todos os dias marcados ("Mesmo horário para todos os dias"). */
+  sameTime: FormControl<boolean>;
+  /** "Horário diferente por dia": um horário por dia, pela chave do dia ('1' a '6'). */
+  timesByDay: FormRecord<FormControl<string>>;
 }
 
 /** Texto só com espaços conta como vazio. */
@@ -159,6 +229,8 @@ function departureInFuture(group: AbstractControl): ValidationErrors | null {
     Message,
     Select,
     SelectButton,
+    ToggleSwitch,
+    DatePipe,
     LicensePlatePipe,
   ],
   templateUrl: './trip-form-page.html',
@@ -180,6 +252,8 @@ export class TripFormPage {
 
   protected readonly directionOptions = DIRECTION_OPTIONS;
   protected readonly noVehicleMessage = NO_VEHICLE_MESSAGE;
+  protected readonly frequencyOptions = FREQUENCY_OPTIONS;
+  protected readonly weekdayOptions = WEEKDAYS;
 
   readonly tripForm = new FormGroup<TripFormGroup>(
     {
@@ -205,6 +279,21 @@ export class TripFormPage {
     },
     { validators: [departureInFuture] },
   );
+
+  /** Escondidos na viagem avulsa, os controles da programação ficam desabilitados. */
+  readonly scheduleForm = new FormGroup<ScheduleFormGroup>({
+    frequency: new FormControl<TripFrequency>('once', { nonNullable: true }),
+    weekdays: new FormControl<Weekday[]>({ value: [], disabled: true }, { nonNullable: true }),
+    sameTime: new FormControl<boolean>({ value: true, disabled: true }, { nonNullable: true }),
+    timesByDay: new FormRecord<FormControl<string>>(
+      Object.fromEntries(
+        WEEKDAYS.map(({ value }) => [
+          String(value),
+          new FormControl<string>({ value: '', disabled: true }, { nonNullable: true }),
+        ]),
+      ),
+    ),
+  });
 
   /**
    * Pontos de referência (lista `places` da US07), sem o campus: ele é a outra ponta (RN06).
@@ -237,6 +326,42 @@ export class TripFormPage {
   /** Qualquer mudança de valor, status ou "tocado" do formulário notifica a tela (zoneless). */
   private readonly formEvents = toSignal(this.tripForm.events.pipe(startWith(null)), {
     initialValue: null,
+  });
+
+  /** Mesmo papel do `formEvents`, para a escolha avulsa/recorrente e os dias. */
+  private readonly scheduleEvents = toSignal(this.scheduleForm.events.pipe(startWith(null)), {
+    initialValue: null,
+  });
+
+  protected readonly isRecurring = computed<boolean>(() => {
+    this.scheduleEvents();
+    return this.scheduleForm.controls.frequency.value === 'weekly';
+  });
+
+  protected readonly sameTime = computed<boolean>(() => {
+    this.scheduleEvents();
+    return this.scheduleForm.controls.sameTime.value;
+  });
+
+  /** Dias marcados, na ordem da semana, cada um com o seu campo de horário (CA2). */
+  protected readonly markedWeekdays = computed(() => {
+    this.scheduleEvents();
+    const marked = this.scheduleForm.controls.weekdays.value;
+    const { timesByDay } = this.scheduleForm.controls;
+    return WEEKDAYS.filter((day) => marked.includes(day.value)).map((day) => ({
+      ...day,
+      time: timesByDay.controls[String(day.value)],
+    }));
+  });
+
+  /** Data da última ocorrência, mostrada como "Válido até <DD/MM/AAAA>". */
+  protected readonly validUntil = computed<Date | null>(() => {
+    this.formEvents();
+    this.scheduleEvents();
+    return approximateValidUntil(
+      this.tripForm.controls.date.value,
+      this.scheduleForm.controls.weekdays.value,
+    );
   });
 
   /** Rota calculada para o sentido e o ponto atuais; mudar um dos dois a descarta (CA1). */
@@ -306,6 +431,15 @@ export class TripFormPage {
   });
 
   constructor() {
+    // Campo escondido fica desabilitado: não bloqueia nem entra na validação do outro modo (CA10).
+    merge(
+      this.scheduleForm.controls.frequency.valueChanges,
+      this.scheduleForm.controls.weekdays.valueChanges,
+      this.scheduleForm.controls.sameTime.valueChanges,
+    )
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.syncScheduleControls());
+
     // A rota vale só para o sentido e o ponto em que foi calculada (CA1): mudar um deles a
     // descarta, inclusive a que ainda está sendo calculada.
     merge(
@@ -342,6 +476,19 @@ export class TripFormPage {
         // Os campos continuam editáveis: a pessoa corrige ou completa à mão.
         this.tripForm.patchValue({ street, neighborhood, city });
       });
+  }
+
+  private syncScheduleControls(): void {
+    const { frequency, weekdays, sameTime, timesByDay } = this.scheduleForm.controls;
+    const recurring = frequency.value === 'weekly';
+    const timePerDay = recurring && !sameTime.value;
+    setEnabled(weekdays, recurring);
+    setEnabled(sameTime, recurring);
+    setEnabled(this.tripForm.controls.time, !timePerDay);
+    for (const day of WEEKDAYS) {
+      const control = timesByDay.controls[String(day.value)];
+      setEnabled(control, timePerDay && weekdays.value.includes(day.value));
+    }
   }
 
   /** "Carregar pontos de novo": refaz a busca dos pontos de referência. */

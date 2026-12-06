@@ -17,7 +17,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Escolher entre viagem avulsa e recorrente, com dias e horários**
+- [x] **Tarefa 1 — Escolher entre viagem avulsa e recorrente, com dias e horários**
   - Cobre: CA10, CA2 e CA3 (parte da tela).
   - Teste primeiro: `trip-form-page.spec.ts` prova que a tela abre em "Viagem Avulsa" igual à US05; que ao escolher "Recorrente (Semestre)" aparecem os dias de segunda a sábado, o horário único e o aviso "Válido até <DD/MM/AAAA>"; que "Horário diferente por dia" mostra um horário para cada dia marcado e esconde o único; e que voltar para "Viagem Avulsa" esconde tudo isso.
   - Arquivos previstos: `trip-form-page.ts`, `.html`, `.spec.ts`, `styles.css`.
