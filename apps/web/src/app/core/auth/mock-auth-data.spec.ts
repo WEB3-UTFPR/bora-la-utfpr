@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AUTH_CLOCK } from './auth-clock';
 import {
@@ -145,6 +145,65 @@ describe('MockAuthData', () => {
         .flush([]);
 
       expect(found).toBeNull();
+    });
+  });
+
+  describe('findAccountById (US02 — retomar a sessão)', () => {
+    const account: MockAuthAccount = {
+      id: 'auth-demo-driver',
+      email: 'motorista@demo.boralautfpr.com.br',
+      emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'reg-auth-demo-driver',
+    };
+
+    it('should GET mockAuthAccounts/:id and return the account', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountById('auth-demo-driver').subscribe((result) => {
+        found = result;
+      });
+
+      const req = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/auth-demo-driver`);
+      expect(req.request.method).toBe('GET');
+      req.flush(account);
+
+      expect(found).toEqual(account);
+    });
+
+    it('should return null when the account does not exist (404)', () => {
+      let found: MockAuthAccount | null | undefined;
+      service.findAccountById('auth-apagada').subscribe((result) => {
+        found = result;
+      });
+
+      httpMock
+        .expectOne(`${baseUrl}/mockAuthAccounts/auth-apagada`)
+        .flush('Not Found', { status: 404, statusText: 'Not Found' });
+
+      expect(found).toBeNull();
+    });
+
+    it('should let other errors through', () => {
+      let caught: unknown;
+      service.findAccountById('auth-demo-driver').subscribe({
+        error: (error: unknown) => (caught = error),
+      });
+
+      httpMock
+        .expectOne(`${baseUrl}/mockAuthAccounts/auth-demo-driver`)
+        .flush('Erro', { status: 500, statusText: 'Internal Server Error' });
+
+      expect(caught).toBeInstanceOf(HttpErrorResponse);
+      expect((caught as HttpErrorResponse).status).toBe(500);
+    });
+
+    it('should encode the id so a stored value cannot point to another resource', () => {
+      service.findAccountById('../users').subscribe();
+
+      httpMock
+        .expectOne(`${baseUrl}/mockAuthAccounts/..%2Fusers`)
+        .flush('Not Found', { status: 404, statusText: 'Not Found' });
     });
   });
 

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { ErrorHandler } from '@angular/core';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, NEVER, Observable, of, throwError } from 'rxjs';
@@ -6,6 +7,7 @@ import { AccountPermissions, AuthService, deriveAccountPermissions, ResendResult
 import { AUTH_CLOCK } from './auth-clock';
 import { AUTH_API_URL, MockAuthData } from './mock-auth-data';
 import { hashPassword } from './password-hash';
+import { SESSION_KEY } from './session-store';
 import {
   AuthError,
   ConfirmationLink,
@@ -44,6 +46,11 @@ describe('AuthService', () => {
     });
 
     service = TestBed.inject(AuthService);
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY);
   });
 
   describe('CA1 — Cadastro de conta como passageiro com e-mail pendente', () => {
@@ -1309,6 +1316,314 @@ describe('AuthService', () => {
           expect(service.isSignedIn()).toBe(false);
           expect(service.canDrive()).toBe(false);
         }
+      });
+    });
+  });
+  describe('US02 — Lembrar ou esquecer a sessão, e sair (CA2, CA3, CA4)', () => {
+    const password = 'demo1234';
+    const salt = 'sal-demo-motorista';
+    const driverUser: User = {
+      id: 'user-demo-1',
+      firstName: 'Marina',
+      lastName: 'Demo',
+      authUserId: 'auth-demo-driver',
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
+    const storedSession = { accountId: 'auth-demo-driver', userId: 'user-demo-1' };
+
+    let account: MockAuthAccount;
+    let sessionData: {
+      findAccountByEmail: ReturnType<typeof vi.fn>;
+      findAccountById: ReturnType<typeof vi.fn>;
+      findUserByAuthUserId: ReturnType<typeof vi.fn>;
+      registerOrReconcileAccount: ReturnType<typeof vi.fn>;
+      sendConfirmationMessage: ReturnType<typeof vi.fn>;
+    };
+    let errorHandler: { handleError: ReturnType<typeof vi.fn> };
+
+    beforeAll(async () => {
+      account = {
+        id: 'auth-demo-driver',
+        email: 'motorista@demo.boralautfpr.com.br',
+        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-auth-demo-driver',
+        passwordSalt: salt,
+        passwordHash: await hashPassword(password, salt),
+        blockedUntil: null,
+      };
+    });
+
+    beforeEach(() => {
+      sessionData = {
+        findAccountByEmail: vi.fn(),
+        findAccountById: vi.fn(),
+        findUserByAuthUserId: vi.fn(),
+        registerOrReconcileAccount: vi.fn(),
+        sendConfirmationMessage: vi.fn(),
+      };
+      errorHandler = { handleError: vi.fn() };
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          { provide: MockAuthData, useValue: sessionData },
+          { provide: ErrorHandler, useValue: errorHandler },
+        ],
+      });
+
+      service = TestBed.inject(AuthService);
+    });
+
+    function rawSession(storage: Storage): string | null {
+      return storage.getItem(SESSION_KEY);
+    }
+
+    async function signIn(rememberMe: boolean): Promise<void> {
+      sessionData.findAccountByEmail.mockReturnValueOnce(of(account));
+      sessionData.findUserByAuthUserId.mockReturnValueOnce(of(driverUser));
+      await firstValueFrom(service.signIn({ email: account.email, password, rememberMe }));
+    }
+
+    function expectSignedOut(): void {
+      expect(service.currentAccount()).toBeNull();
+      expect(service.currentUser()).toBeNull();
+      expect(service.isSignedIn()).toBe(false);
+    }
+
+    function expectNoSessionStored(): void {
+      expect(rawSession(localStorage)).toBeNull();
+      expect(rawSession(sessionStorage)).toBeNull();
+    }
+
+    describe('signIn grava a sessão conforme "Lembrar de mim"', () => {
+      it('should keep the session in localStorage when "remember me" is checked (CA2)', async () => {
+        await signIn(true);
+
+        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
+        expect(rawSession(sessionStorage)).toBeNull();
+      });
+
+      it('should keep the session in sessionStorage when "remember me" is unchecked (CA3)', async () => {
+        await signIn(false);
+
+        expect(JSON.parse(rawSession(sessionStorage) ?? 'null')).toEqual(storedSession);
+        expect(rawSession(localStorage)).toBeNull();
+      });
+
+      it('should store neither the password nor its digest or salt (CA10)', async () => {
+        await signIn(true);
+
+        const raw = rawSession(localStorage) ?? '';
+        expect(Object.keys(JSON.parse(raw)).sort()).toEqual(['accountId', 'userId']);
+        expect(raw).not.toContain(password);
+        expect(raw).not.toContain(account.passwordHash);
+        expect(raw).not.toContain(salt);
+      });
+
+      it('should store nothing when the sign-in fails', async () => {
+        sessionData.findAccountByEmail.mockReturnValueOnce(of(null));
+
+        await expect(
+          firstValueFrom(service.signIn({ email: account.email, password, rememberMe: true })),
+        ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+
+        expectNoSessionStored();
+      });
+
+      it('should not store a session when the person creates her account', async () => {
+        sessionData.registerOrReconcileAccount.mockReturnValue(
+          of({ status: 'created', authAccount: account, user: driverUser }),
+        );
+        sessionData.sendConfirmationMessage.mockReturnValue(of(account));
+
+        await firstValueFrom(
+          service.signUp({ firstName: 'Marina', lastName: 'Demo', email: account.email, password }),
+        );
+
+        expect(service.isSignedIn()).toBe(true);
+        expectNoSessionStored();
+      });
+    });
+
+    describe('restoreSession retoma a pessoa ao abrir o app', () => {
+      it('should bring back the remembered person after reopening the app (CA2)', async () => {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        sessionData.findAccountById.mockReturnValue(of(account));
+        sessionData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+
+        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+        expect(sessionData.findAccountById).toHaveBeenCalledWith('auth-demo-driver');
+        expect(sessionData.findUserByAuthUserId).toHaveBeenCalledWith('auth-demo-driver');
+        expect(service.currentAccount()).toEqual(account);
+        expect(service.currentUser()).toEqual(driverUser);
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.canDrive()).toBe(true);
+        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
+      });
+
+      it('should keep the person connected after reloading the tab without "remember me" (CA3)', async () => {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        sessionData.findAccountById.mockReturnValue(of(account));
+        sessionData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+
+        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+        expect(service.isSignedIn()).toBe(true);
+        expect(JSON.parse(rawSession(sessionStorage) ?? 'null')).toEqual(storedSession);
+      });
+
+      it('should stay signed out without asking the server when there is no session', async () => {
+        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+        expect(sessionData.findAccountById).not.toHaveBeenCalled();
+        expectSignedOut();
+      });
+
+      it('should discard a damaged session without error and stay signed out', async () => {
+        for (const damaged of ['{nao-e-json', JSON.stringify({ accountId: 'auth-demo-driver' })]) {
+          localStorage.setItem(SESSION_KEY, damaged);
+          sessionStorage.setItem(SESSION_KEY, damaged);
+
+          await expect(
+            firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
+          ).resolves.toBeUndefined();
+
+          expect(sessionData.findAccountById).not.toHaveBeenCalled();
+          expectNoSessionStored();
+          expectSignedOut();
+        }
+      });
+
+      it('should discard the session of a deleted account without error and stay signed out', async () => {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        sessionData.findAccountById.mockReturnValue(of(null));
+
+        await expect(
+          firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
+        ).resolves.toBeUndefined();
+
+        expect(sessionData.findUserByAuthUserId).not.toHaveBeenCalled();
+        expectNoSessionStored();
+        expectSignedOut();
+      });
+
+      it('should discard the session when the profile is missing or belongs to someone else', async () => {
+        for (const user of [
+          null,
+          { ...driverUser, id: 'user-outro' },
+          { ...driverUser, authUserId: 'auth-outro' },
+        ]) {
+          localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+          sessionData.findAccountById.mockReturnValueOnce(of(account));
+          sessionData.findUserByAuthUserId.mockReturnValueOnce(of(user));
+
+          await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+          expectNoSessionStored();
+          expectSignedOut();
+        }
+      });
+
+      it('should keep the session but stay signed out, without error, on a network or server failure', async () => {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        sessionData.findAccountById.mockReturnValueOnce(
+          throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
+        );
+        sessionData.findAccountById.mockReturnValueOnce(of(account));
+        sessionData.findUserByAuthUserId.mockReturnValueOnce(
+          throwError(() => new HttpErrorResponse({ status: 500 })),
+        );
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await expect(
+            firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
+          ).resolves.toBeUndefined();
+
+          expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
+          expectSignedOut();
+        }
+        expect(errorHandler.handleError).not.toHaveBeenCalled();
+      });
+
+      it('should give up after 5 seconds without blocking the start of the app, keeping the session', () => {
+        vi.useFakeTimers();
+        try {
+          localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+          sessionData.findAccountById.mockReturnValue(NEVER);
+
+          let completed = false;
+          let caught: unknown;
+          service.restoreSession().subscribe({
+            complete: () => (completed = true),
+            error: (error: unknown) => (caught = error),
+          });
+
+          vi.advanceTimersByTime(4_999);
+          expect(completed).toBe(false);
+
+          vi.advanceTimersByTime(1);
+          expect(completed).toBe(true);
+          expect(caught).toBeUndefined();
+          expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
+          expectSignedOut();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('should report an internal defect to the ErrorHandler without breaking the start of the app', async () => {
+        const defect = new TypeError('defeito interno');
+        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        sessionData.findAccountById.mockReturnValue(throwError(() => defect));
+
+        await expect(
+          firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
+        ).resolves.toBeUndefined();
+
+        expect(errorHandler.handleError).toHaveBeenCalledWith(defect);
+        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
+        expectSignedOut();
+      });
+    });
+
+    describe('signOut encerra a sessão', () => {
+      it('should empty both drawers and the signals even with "remember me" (CA4)', async () => {
+        await signIn(true);
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+        expect(service.isSignedIn()).toBe(true);
+
+        service.signOut();
+
+        expectNoSessionStored();
+        expectSignedOut();
+        expect(service.canDrive()).toBe(false);
+      });
+
+      it('should not come back after signing out and reopening the app (CA4)', async () => {
+        await signIn(true);
+
+        service.signOut();
+        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
+
+        expect(sessionData.findAccountById).not.toHaveBeenCalled();
+        expectSignedOut();
+      });
+
+      it('should not leave the person signed in when the same account and profile are set again', async () => {
+        await signIn(false);
+
+        service.signOut();
+        // Os fluxos da US01 ainda podem pôr conta e perfil nos sinais; sem o crachá, ninguém entra.
+        service.currentAccount.set(account);
+        service.currentUser.set(driverUser);
+
+        expect(service.isSignedIn()).toBe(false);
       });
     });
   });

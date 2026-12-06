@@ -1,5 +1,5 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { catchError, defer, from, map, Observable, of, switchMap, throwError } from 'rxjs';
 import {
   AuthError,
@@ -88,6 +88,20 @@ export class MockAuthData {
     return this.http
       .get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`, { params })
       .pipe(map((accounts) => accounts[0] ?? null));
+  }
+
+  // TODO #22: retomada da sessão simulada; na E3 o Supabase Auth devolve a sessão e a conta.
+  /** Conta pelo id guardado na sessão; conta inexistente (404) volta como `null`. */
+  findAccountById(id: string): Observable<MockAuthAccount | null> {
+    return this.http
+      .get<MockAuthAccount>(`${this.apiUrl}/mockAuthAccounts/${encodeURIComponent(id)}`)
+      .pipe(
+        catchError((error: unknown) =>
+          error instanceof HttpErrorResponse && error.status === 404
+            ? of(null)
+            : throwError(() => error),
+        ),
+      );
   }
 
   findUserByAuthUserId(authUserId: string): Observable<User | null> {

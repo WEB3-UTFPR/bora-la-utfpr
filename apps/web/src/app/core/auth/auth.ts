@@ -1,8 +1,10 @@
 import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, ErrorHandler, inject, Injectable, signal } from '@angular/core';
 import {
   catchError,
+  defer,
+  EMPTY,
   from,
   map,
   Observable,
@@ -27,6 +29,7 @@ import { AUTH_CLOCK } from './auth-clock';
 import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
 import { normalizeEmail } from './normalize-email';
 import { hashPassword } from './password-hash';
+import { SessionStore, StoredSession } from './session-store';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
@@ -38,6 +41,8 @@ const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
 const SIGN_UP_TIMEOUT_MS = 15_000;
 const SIGN_IN_TIMEOUT_MS = 15_000;
+// Mais curto que os outros: a retomada roda antes da primeira tela (provideAppInitializer).
+const RESTORE_SESSION_TIMEOUT_MS = 5_000;
 
 function createInvalidCredentialsError(): AuthError {
   return {
@@ -171,6 +176,8 @@ export function deriveAccountPermissions(
 export class AuthService {
   private readonly mockAuthData = inject(MockAuthData);
   private readonly clock = inject(AUTH_CLOCK);
+  private readonly sessionStore = inject(SessionStore);
+  private readonly errorHandler = inject(ErrorHandler);
 
   readonly currentUser = signal<User | null>(null);
   readonly currentAccount = signal<MockAuthAccount | null>(null);
@@ -219,7 +226,7 @@ export class AuthService {
   );
 
   signIn(payload: SignInPayload): Observable<User> {
-    const { password } = payload;
+    const { password, rememberMe } = payload;
     const normalizedEmail = normalizeEmail(payload.email);
 
     return this.mockAuthData.findAccountByEmail(normalizedEmail).pipe(
@@ -246,14 +253,86 @@ export class AuthService {
       ),
       timeout(SIGN_IN_TIMEOUT_MS),
       tap(({ account, user }) => {
-        this.signedInAccountId.set(account.id);
-        this.currentAccount.set(account);
-        this.currentUser.set(user);
+        this.startSession(account, user);
+        this.sessionStore.save({ accountId: account.id, userId: user.id }, rememberMe);
       }),
       // A tela recebe só o perfil; a conta simulada (resumo, sal, links) fica no serviço.
       map(({ user }) => user),
       catchError((error: unknown) => throwError(() => normalizeSignInError(error))),
     );
+  }
+
+  /**
+   * Retoma, ao abrir o app, a sessão guardada no navegador (CA2, CA3). Nunca falha:
+   * - bilhete estragado, conta apagada ou perfil de outra pessoa: descarta o bilhete;
+   * - falha de rede ou tempo esgotado: mantém o bilhete para a próxima abertura;
+   * - defeito interno: vai ao ErrorHandler e também mantém o bilhete.
+   * Em todos esses casos a pessoa segue desconectada.
+   */
+  restoreSession(): Observable<void> {
+    return defer(() => {
+      const session = this.sessionStore.read();
+      if (!session) {
+        this.sessionStore.clear();
+        return EMPTY;
+      }
+
+      return this.loadSession(session).pipe(
+        timeout(RESTORE_SESSION_TIMEOUT_MS),
+        map((found) => {
+          if (found) {
+            this.startSession(found.account, found.user);
+          } else {
+            this.sessionStore.clear();
+          }
+        }),
+      );
+    }).pipe(
+      catchError((error: unknown) => {
+        if (!(error instanceof HttpErrorResponse || error instanceof TimeoutError)) {
+          this.errorHandler.handleError(error);
+        }
+        return EMPTY;
+      }),
+    );
+  }
+
+  /** "Sair": esvazia as duas gavetas, mesmo com "Lembrar de mim" (CA4), e os sinais. */
+  signOut(): void {
+    this.sessionStore.clear();
+    this.signedInAccountId.set(null);
+    this.currentAccount.set(null);
+    this.currentUser.set(null);
+  }
+
+  // Conta e perfil do bilhete, ou null quando não existem mais ou não são da mesma pessoa.
+  private loadSession(
+    session: StoredSession,
+  ): Observable<{ account: MockAuthAccount; user: User } | null> {
+    return this.mockAuthData.findAccountById(session.accountId).pipe(
+      switchMap((account) => {
+        if (!account || account.id !== session.accountId) {
+          return of(null);
+        }
+
+        return this.mockAuthData
+          .findUserByAuthUserId(account.id)
+          .pipe(
+            map((user) =>
+              user && user.authUserId === account.id && user.id === session.userId
+                ? { account, user }
+                : null,
+            ),
+          );
+      }),
+    );
+  }
+
+  // Único ponto que conecta alguém: crachá, conta e perfil da mesma pessoa, juntos.
+  private startSession(account: MockAuthAccount, user: User): void {
+    this.signedInAccountId.set(account.id);
+    this.currentAccount.set(account);
+    this.currentUser.set(user);
   }
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {
@@ -364,14 +443,13 @@ export class AuthService {
             return throwError(() => pendingError);
           }
 
+          // Ramo "created": a pessoa acabou de criar a própria conta com a própria senha,
+          // então entra; o cadastro não grava bilhete de sessão no navegador.
           const { authAccount, user } = registration;
-          // Ramo "created": a pessoa acabou de criar a própria conta com a própria senha.
-          this.signedInAccountId.set(authAccount.id);
 
           if (this.simulateDeliveryFailure()) {
             this.pendingRegistration = null;
-            this.currentUser.set(user);
-            this.currentAccount.set(authAccount);
+            this.startSession(authAccount, user);
             this.lastDeliveryStatus.set('failed');
 
             const failedResult: SignUpResult = {
@@ -385,8 +463,7 @@ export class AuthService {
           return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
             map((updatedAccount) => {
               this.pendingRegistration = null;
-              this.currentUser.set(user);
-              this.currentAccount.set(updatedAccount);
+              this.startSession(updatedAccount, user);
               this.lastDeliveryStatus.set('delivered');
 
               const result: SignUpResult = {
@@ -398,8 +475,7 @@ export class AuthService {
             }),
             catchError(() => {
               this.pendingRegistration = null;
-              this.currentUser.set(user);
-              this.currentAccount.set(authAccount);
+              this.startSession(authAccount, user);
               this.lastDeliveryStatus.set('failed');
 
               const failedResult: SignUpResult = {
