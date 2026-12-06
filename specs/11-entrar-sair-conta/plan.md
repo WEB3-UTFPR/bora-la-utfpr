@@ -58,7 +58,7 @@
   - Teste primeiro: `navigation.spec.ts` prova "Entrar" e "Criar conta" para quem está desconectado, e o primeiro nome com "Sair" para quem está conectado; `app.spec.ts` prova que "Sair" encerra a sessão, mostra "Você saiu da sua conta." e volta o menu.
   - Arquivos previstos: `shared/layout/navigation/navigation.ts`, `.html`, `.spec.ts`, `app.spec.ts`, `features/trips/trips-page.ts`, `.html`, `.spec.ts`.
 
-- [ ] **Tarefa 6 — Portões das telas de motorista**
+- [x] **Tarefa 6 — Portões das telas de motorista**
   - Cobre: CA8 e CA6 (tela).
   - Teste primeiro: `auth.guards.spec.ts` prova o desvio para `/auth/sign-in?returnUrl=...` sem sessão e para `/trips` com aviso quando pendente ou bloqueado; `app.spec.ts` prova, pela URL, que `/vehicles` e `/trips/new` pedem login e voltam ao destino depois de entrar; `trips-page.spec.ts` prova os avisos de pendente (com "Reenviar link de confirmação") e de bloqueado.
   - Arquivos previstos: `core/auth/auth.guards.ts`, `.spec.ts`, `app.routes.ts`, `features/trips/trips.routes.ts`, `features/trips/trips-page.ts`, `.html`, `.spec.ts`, `app.spec.ts`.

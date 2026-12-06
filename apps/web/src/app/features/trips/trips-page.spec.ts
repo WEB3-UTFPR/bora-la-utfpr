@@ -11,6 +11,11 @@ import { Place } from '../../core/trips/trip.model';
 import { TripSearchForm } from './trip-search-form/trip-search-form';
 import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../core/trips/trip-search.store';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { firstValueFrom, Observable, of } from 'rxjs';
+import { AuthService, ResendResult } from '../../core/auth/auth';
+import { MockAuthAccount, User } from '../../core/auth/auth.model';
+import { MockAuthData } from '../../core/auth/mock-auth-data';
+import { hashPassword } from '../../core/auth/password-hash';
 
 const EMPTY_SEARCH_MESSAGE =
   'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
@@ -627,6 +632,175 @@ describe('TripsPage', () => {
       const root = await openSearch();
 
       expect(root.textContent).not.toContain(SIGNED_OUT_MESSAGE);
+    });
+  });
+  describe('pending or blocked account notices (US02 CA6)', () => {
+    const PENDING_MESSAGE =
+      'Confirme seu e-mail para solicitar ou oferecer caronas. Enquanto isso, você pode consultar viagens.';
+
+    interface AuthState {
+      isSignedIn?: boolean;
+      emailConfirmed?: boolean;
+      blockedUntil?: string | null;
+      resend?: () => Observable<ResendResult>;
+    }
+
+    const PASSWORD = 'demo1234';
+    const SALT = 'sal-trips-page';
+
+    /**
+     * Usa o `AuthService` de verdade (só os dados simulados são dublê), para que o aviso
+     * exibido seja o que o serviço monta, e não uma cópia da tela.
+     */
+    async function provideAuthState(state: AuthState): Promise<{
+      authService: AuthService;
+      resendConfirmation: ReturnType<typeof vi.fn>;
+    }> {
+      const account: MockAuthAccount = {
+        id: 'auth-1',
+        email: 'ana@exemplo.com',
+        emailConfirmedAt: state.emailConfirmed === false ? null : '2099-01-01T10:00:00.000Z',
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'registration-1',
+        passwordSalt: SALT,
+        passwordHash: await hashPassword(PASSWORD, SALT),
+        blockedUntil: state.blockedUntil ?? null,
+      };
+      const user: User = {
+        id: 'user-1',
+        firstName: 'Ana',
+        lastName: 'Souza',
+        authUserId: account.id,
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+      // O módulo do `beforeEach` já foi instanciado; refaz o mesmo, trocando só os dados simulados.
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        imports: [TripsPage],
+        providers: [
+          provideRouter([{ path: 'trips', component: TripsPage }]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          {
+            provide: MockAuthData,
+            useValue: {
+              findAccountByEmail: vi.fn(() => of(account)),
+              findUserByAuthUserId: vi.fn(() => of(user)),
+            },
+          },
+        ],
+      });
+      httpMock = TestBed.inject(HttpTestingController);
+      const authService = TestBed.inject(AuthService);
+      if (state.isSignedIn ?? true) {
+        await firstValueFrom(
+          authService.signIn({ email: account.email, password: PASSWORD, rememberMe: false }),
+        );
+      }
+      const resendConfirmation = vi
+        .spyOn(authService, 'resendConfirmation')
+        .mockImplementation(state.resend ?? (() => of<ResendResult>({ status: 'sent', account })));
+      return { authService, resendConfirmation };
+    }
+
+    async function openPage(): Promise<{
+      root: HTMLElement;
+      fixture: ComponentFixture<TripsPage>;
+    }> {
+      const fixture = TestBed.createComponent(TripsPage);
+      fixture.detectChanges();
+      httpMock.expectOne('http://localhost:3000/places').flush(PLACES);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return { root: fixture.nativeElement as HTMLElement, fixture };
+    }
+
+    function resendButton(root: HTMLElement): HTMLButtonElement | undefined {
+      return Array.from(root.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Reenviar link de confirmação',
+      );
+    }
+
+    it('should show the pending e-mail notice with "Reenviar link de confirmação" (RN03)', async () => {
+      await provideAuthState({ emailConfirmed: false });
+      const { root } = await openPage();
+
+      const notice = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
+        element.textContent?.includes(PENDING_MESSAGE),
+      );
+      expect(notice).toBeTruthy();
+      expect(resendButton(root)).toBeTruthy();
+    });
+
+    it('should resend the confirmation link of US01 and say it was sent', async () => {
+      const { resendConfirmation } = await provideAuthState({ emailConfirmed: false });
+      const { root, fixture } = await openPage();
+
+      resendButton(root)?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(resendConfirmation).toHaveBeenCalledOnce();
+      expect(resendConfirmation).toHaveBeenCalledWith();
+      expect(root.textContent).toContain('Novo link de confirmação enviado.');
+    });
+
+    it('should show the resend failure message and let me try again', async () => {
+      const failure = 'Não foi possível reenviar o link de confirmação. Tente novamente.';
+      await provideAuthState({
+        emailConfirmed: false,
+        resend: () => throwError(() => ({ code: 'DELIVERY_FAILED', message: failure })),
+      });
+      const { root, fixture } = await openPage();
+
+      resendButton(root)?.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const alert = Array.from(root.querySelectorAll('[role="alert"]')).find((element) =>
+        element.textContent?.includes(failure),
+      );
+      expect(alert).toBeTruthy();
+      expect(resendButton(root)?.disabled).toBe(false);
+    });
+
+    it('should show the blocked notice with the end of the block as DD/MM/AAAA HH:mm (RN18)', async () => {
+      const { authService } = await provideAuthState({
+        blockedUntil: localIso(2099, 1, 1, 13, 30),
+      });
+      const { root } = await openPage();
+
+      // O texto vem do serviço (o mesmo motivo de "Oferecer carona"), não de uma cópia na tela.
+      expect(authService.accountNotice()?.message).toBe(authService.permissions().offerRide.reason);
+
+      const notice = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
+        element.textContent?.includes(
+          'Sua conta está suspensa até 01/02/2099 13:30. Enquanto isso, você só pode consultar viagens.',
+        ),
+      );
+      expect(notice).toBeTruthy();
+      expect(root.textContent).not.toContain(PENDING_MESSAGE);
+      expect(resendButton(root)).toBeUndefined();
+    });
+
+    it('should show only the blocked notice when the account is both pending and blocked', async () => {
+      await provideAuthState({ emailConfirmed: false, blockedUntil: localIso(2099, 1, 1, 13, 30) });
+      const { root } = await openPage();
+
+      expect(root.textContent).toContain('Sua conta está suspensa até 01/02/2099 13:30.');
+      expect(root.textContent).not.toContain(PENDING_MESSAGE);
+    });
+
+    it('should not show any notice to a confirmed, unblocked person or to who has not signed in', async () => {
+      await provideAuthState({ isSignedIn: false, emailConfirmed: false });
+      const { root } = await openPage();
+
+      expect(root.textContent).not.toContain(PENDING_MESSAGE);
+      expect(root.textContent).not.toContain('Sua conta está suspensa');
+      expect(resendButton(root)).toBeUndefined();
     });
   });
 });

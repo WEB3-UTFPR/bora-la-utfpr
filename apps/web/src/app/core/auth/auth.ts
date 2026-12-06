@@ -141,6 +141,20 @@ export interface AccountPermissions {
   readonly offerRide: AccountPermission;
 }
 
+/** Aviso da conta conectada que ainda não pode oferecer nem solicitar caronas (US02 CA6). */
+export interface AccountNotice {
+  readonly kind: 'blocked' | 'email-pending';
+  readonly message: string;
+}
+
+/** Aviso de e-mail pendente (RN03) exibido na busca, conforme a spec da US02. */
+export const PENDING_EMAIL_NOTICE =
+  'Confirme seu e-mail para solicitar ou oferecer caronas. Enquanto isso, você pode consultar viagens.';
+
+function describeBlock(blockedUntil: Date): string {
+  return `Sua conta está suspensa até ${formatDate(blockedUntil, 'dd/MM/yyyy HH:mm', 'en-US')}. Enquanto isso, você só pode consultar viagens.`;
+}
+
 /**
  * @param blockedUntil fim de um bloqueio ainda em vigor (RN18), ou `null` sem bloqueio.
  * O bloqueio prevalece sobre o e-mail pendente no motivo exibido.
@@ -150,9 +164,7 @@ export function deriveAccountPermissions(
   blockedUntil: Date | null = null,
 ): AccountPermissions {
   const allowed = emailConfirmed && !blockedUntil;
-  const blockedReason = blockedUntil
-    ? `Sua conta está suspensa até ${formatDate(blockedUntil, 'dd/MM/yyyy HH:mm', 'en-US')}. Enquanto isso, você só pode consultar viagens.`
-    : null;
+  const blockedReason = blockedUntil ? describeBlock(blockedUntil) : null;
 
   return {
     // TODO #9: a consulta de viagens será implementada na US07; aqui só a permissão.
@@ -224,6 +236,25 @@ export class AuthService {
   readonly canDrive = computed(
     () => this.isSignedIn() && this.isEmailConfirmed() && !this.isBlocked(),
   );
+
+  /**
+   * Aviso da conta conectada que está bloqueada (RN18) ou com o e-mail pendente (RN03);
+   * o bloqueio prevalece. `null` para quem não entrou ou pode dirigir.
+   */
+  readonly accountNotice = computed<AccountNotice | null>(() => {
+    if (!this.isSignedIn()) {
+      return null;
+    }
+
+    const blockEnd = this.activeBlockEnd();
+    if (blockEnd) {
+      return { kind: 'blocked', message: describeBlock(blockEnd) };
+    }
+
+    return this.isEmailConfirmed()
+      ? null
+      : { kind: 'email-pending', message: PENDING_EMAIL_NOTICE };
+  });
 
   signIn(payload: SignInPayload): Observable<User> {
     const { password, rememberMe } = payload;
