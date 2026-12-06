@@ -36,7 +36,7 @@
   - Arquivos previstos: `core/auth/password-hash.ts`, `.spec.ts`, `core/auth/auth.model.ts`, `mock-auth-data.ts`, `.spec.ts`, `auth.ts`, `auth.spec.ts`, `db.json`.
   - Ajuste técnico registrado na execução (2026-12-06): `passwordSalt` e `passwordHash` são opcionais no contrato, porque contas antigas da US01 não os têm (a spec já diz que elas não conseguem entrar; a Tarefa 2 trata a falta como credencial inválida). Como o resumo é calculado de forma assíncrona (Web Crypto), `features/auth/sign-up/sign-up.spec.ts` entra na lista só para esperar o `POST` do cadastro.
 
-- [ ] **Tarefa 2 — Entrar com e-mail e senha no serviço**
+- [x] **Tarefa 2 — Entrar com e-mail e senha no serviço**
   - Cobre: CA1, CA5, CA7 (parte do serviço) e CA6 (permissões).
   - Teste primeiro: `auth.spec.ts` prova a entrada certa (sinais preenchidos), a mesma `INVALID_CREDENTIALS` para e-mail desconhecido e para senha errada, `SIGN_IN_FAILED` para falha de rede, 500 e tempo esgotado, e as permissões de conta pendente e bloqueada só com consulta de viagens.
   - Arquivos previstos: `core/auth/auth.ts`, `auth.spec.ts`, `auth.model.ts`.

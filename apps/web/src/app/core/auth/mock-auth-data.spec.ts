@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AUTH_CLOCK } from './auth-clock';
 import {
   AUTH_API_URL,
-  AUTH_CLOCK,
   AUTH_TOKEN_GENERATOR,
   MockAuthData,
   RegisterAccountResult,

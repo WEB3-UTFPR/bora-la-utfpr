@@ -6,9 +6,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { of, Subject, throwError } from 'rxjs';
 import { SignUp } from './sign-up';
 import { AuthService, ResendResult } from '../../../core/auth/auth';
+import { AUTH_CLOCK } from '../../../core/auth/auth-clock';
 import {
   AUTH_API_URL,
-  AUTH_CLOCK,
   AUTH_TOKEN_GENERATOR,
   MockAuthData,
 } from '../../../core/auth/mock-auth-data';

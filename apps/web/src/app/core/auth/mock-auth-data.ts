@@ -9,6 +9,8 @@ import {
   MockAuthMessage,
   User,
 } from './auth.model';
+import { AUTH_CLOCK } from './auth-clock';
+import { normalizeEmail } from './normalize-email';
 import { hashPassword } from './password-hash';
 
 // TODO #22: Mock de dados para autenticação e confirmação no MVP via json-server.
@@ -19,11 +21,6 @@ const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 export const AUTH_API_URL = new InjectionToken<string>('AUTH_API_URL', {
   providedIn: 'root',
   factory: () => 'http://localhost:3000',
-});
-
-export const AUTH_CLOCK = new InjectionToken<() => Date>('AUTH_CLOCK', {
-  providedIn: 'root',
-  factory: () => () => new Date(),
 });
 
 export const AUTH_TOKEN_GENERATOR = new InjectionToken<() => string>('AUTH_TOKEN_GENERATOR', {
@@ -61,7 +58,7 @@ export class MockAuthData {
     password: string;
     registrationId?: string;
   }): Observable<MockAuthAccount> {
-    const normalizedEmail = data.email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(data.email);
     const id = crypto.randomUUID();
     const registrationId = data.registrationId ?? crypto.randomUUID();
     // TODO #22: sal e resumo da senha simulados; na E3 o Supabase Auth guarda a senha.
@@ -86,7 +83,7 @@ export class MockAuthData {
   }
 
   findAccountByEmail(email: string): Observable<MockAuthAccount | null> {
-    const params = new HttpParams().set('email', email.trim().toLowerCase());
+    const params = new HttpParams().set('email', normalizeEmail(email));
 
     return this.http
       .get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`, { params })
@@ -123,13 +120,13 @@ export class MockAuthData {
     password: string;
     registrationId?: string;
   }): Observable<RegisterAccountResult> {
-    const normalizedEmail = data.email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(data.email);
 
     return this.http.get<MockAuthAccount[]>(`${this.apiUrl}/mockAuthAccounts`).pipe(
       switchMap((accounts) => {
         const existingAccount = accounts.find(
           (account) =>
-            account.email.trim().toLowerCase() === normalizedEmail ||
+            normalizeEmail(account.email) === normalizedEmail ||
             (!!data.registrationId && account.registrationId === data.registrationId),
         );
 

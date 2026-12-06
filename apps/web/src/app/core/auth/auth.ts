@@ -1,3 +1,4 @@
+import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import {
@@ -17,13 +18,14 @@ import {
   ConfirmationResult,
   MockAuthAccount,
   SignInPayload,
-  SignInResult,
   SignUpDeliveryStatus,
   SignUpPayload,
   SignUpResult,
   User,
 } from './auth.model';
-import { AUTH_CLOCK, createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { AUTH_CLOCK } from './auth-clock';
+import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { normalizeEmail } from './normalize-email';
 import { hashPassword } from './password-hash';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
@@ -72,20 +74,6 @@ async function matchesPassword(
   }
 
   return (await hashPassword(password, account.passwordSalt)) === account.passwordHash;
-}
-
-function padTwoDigits(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-/** DD/MM/AAAA HH:mm no horário local. */
-function formatLocalDateTime(date: Date): string {
-  const day = padTwoDigits(date.getDate());
-  const month = padTwoDigits(date.getMonth() + 1);
-  const hours = padTwoDigits(date.getHours());
-  const minutes = padTwoDigits(date.getMinutes());
-
-  return `${day}/${month}/${date.getFullYear()} ${hours}:${minutes}`;
 }
 
 function normalizeConfirmationError(error: unknown): AuthError {
@@ -158,7 +146,7 @@ export function deriveAccountPermissions(
 ): AccountPermissions {
   const allowed = emailConfirmed && !blockedUntil;
   const blockedReason = blockedUntil
-    ? `Sua conta está suspensa até ${formatLocalDateTime(blockedUntil)}. Enquanto isso, você só pode consultar viagens.`
+    ? `Sua conta está suspensa até ${formatDate(blockedUntil, 'dd/MM/yyyy HH:mm', 'en-US')}. Enquanto isso, você só pode consultar viagens.`
     : null;
 
   return {
@@ -193,9 +181,16 @@ export class AuthService {
   // para que a nova tentativa não repita cegamente as gravações (CA12).
   private pendingRegistration: { email: string; registrationId: string } | null = null;
 
+  // Conta cuja senha foi conferida por signIn, ou recém-criada pela própria pessoa.
+  // currentAccount também serve ao cadastro e à confirmação da US01 (caixa de
+  // demonstração e reenvio) e pode guardar a conta de outra pessoa; por isso não
+  // basta para dizer quem está conectado.
+  private readonly signedInAccountId = signal<string | null>(null);
+
   readonly isEmailConfirmed = computed(() => !!this.currentAccount()?.emailConfirmedAt);
-  // O relógio é lido quando a conta muda; um bloqueio que vence com a pessoa
-  // conectada só é reavaliado na próxima mudança de conta.
+  // O relógio não é um sinal: o bloqueio é avaliado na primeira leitura depois da
+  // troca de conta. Um bloqueio que vence com a aba aberta só some quando a conta
+  // muda ou a página recarrega.
   private readonly activeBlockEnd = computed<Date | null>(() => {
     const blockedUntil = this.currentAccount()?.blockedUntil;
     if (!blockedUntil) {
@@ -209,15 +204,23 @@ export class AuthService {
   readonly permissions = computed(() =>
     deriveAccountPermissions(this.isEmailConfirmed(), this.activeBlockEnd()),
   );
-  readonly isSignedIn = computed(() => !!this.currentAccount() && !!this.currentUser());
+  // Conta e perfil precisam ser da mesma pessoa que passou pela conferência.
+  readonly isSignedIn = computed(() => {
+    const accountId = this.signedInAccountId();
+    return (
+      accountId !== null &&
+      this.currentAccount()?.id === accountId &&
+      this.currentUser()?.authUserId === accountId
+    );
+  });
   readonly isBlocked = computed(() => this.activeBlockEnd() !== null);
   readonly canDrive = computed(
     () => this.isSignedIn() && this.isEmailConfirmed() && !this.isBlocked(),
   );
 
-  signIn(payload: SignInPayload): Observable<SignInResult> {
-    const { password, rememberMe } = payload;
-    const normalizedEmail = payload.email.trim().toLowerCase();
+  signIn(payload: SignInPayload): Observable<User> {
+    const { password } = payload;
+    const normalizedEmail = normalizeEmail(payload.email);
 
     return this.mockAuthData.findAccountByEmail(normalizedEmail).pipe(
       switchMap((account) =>
@@ -232,20 +235,23 @@ export class AuthService {
       ),
       switchMap((account) =>
         this.mockAuthData.findUserByAuthUserId(account.id).pipe(
-          map((user): SignInResult => {
+          map((user) => {
             // Conta sem perfil é dado inconsistente no serviço, não credencial errada.
             if (!user) {
               throw createSignInFailedError();
             }
-            return { account, user, rememberMe };
+            return { account, user };
           }),
         ),
       ),
       timeout(SIGN_IN_TIMEOUT_MS),
       tap(({ account, user }) => {
+        this.signedInAccountId.set(account.id);
         this.currentAccount.set(account);
         this.currentUser.set(user);
       }),
+      // A tela recebe só o perfil; a conta simulada (resumo, sal, links) fica no serviço.
+      map(({ user }) => user),
       catchError((error: unknown) => throwError(() => normalizeSignInError(error))),
     );
   }
@@ -322,7 +328,7 @@ export class AuthService {
 
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
     const { firstName, lastName, email, password } = payload;
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     const registrationId = this.registrationIdFor(normalizedEmail);
 
     this.pendingRegistration = { email: normalizedEmail, registrationId };
@@ -359,6 +365,8 @@ export class AuthService {
           }
 
           const { authAccount, user } = registration;
+          // Ramo "created": a pessoa acabou de criar a própria conta com a própria senha.
+          this.signedInAccountId.set(authAccount.id);
 
           if (this.simulateDeliveryFailure()) {
             this.pendingRegistration = null;

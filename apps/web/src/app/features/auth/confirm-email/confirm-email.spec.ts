@@ -4,7 +4,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { ConfirmEmail } from './confirm-email';
 import { AccountPermissions, AuthService } from '../../../core/auth/auth';
-import { AUTH_CLOCK, AUTH_TOKEN_GENERATOR } from '../../../core/auth/mock-auth-data';
+import { AUTH_CLOCK } from '../../../core/auth/auth-clock';
+import { AUTH_TOKEN_GENERATOR } from '../../../core/auth/mock-auth-data';
 import { ConfirmationLink, MockAuthAccount } from '../../../core/auth/auth.model';
 
 describe('ConfirmEmail (Tarefa 7 — Interpretar o estado do link)', () => {

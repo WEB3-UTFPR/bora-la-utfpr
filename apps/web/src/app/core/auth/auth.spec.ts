@@ -3,14 +3,14 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, NEVER, Observable, of, throwError } from 'rxjs';
 import { AccountPermissions, AuthService, deriveAccountPermissions, ResendResult } from './auth';
-import { AUTH_API_URL, AUTH_CLOCK, MockAuthData } from './mock-auth-data';
+import { AUTH_CLOCK } from './auth-clock';
+import { AUTH_API_URL, MockAuthData } from './mock-auth-data';
 import { hashPassword } from './password-hash';
 import {
   AuthError,
   ConfirmationLink,
   ConfirmationResult,
   MockAuthAccount,
-  SignInResult,
   SignUpPayload,
   SignUpResult,
   User,
@@ -885,6 +885,10 @@ describe('AuthService', () => {
     let signInData: {
       findAccountByEmail: ReturnType<typeof vi.fn>;
       findUserByAuthUserId: ReturnType<typeof vi.fn>;
+      registerOrReconcileAccount: ReturnType<typeof vi.fn>;
+      sendConfirmationMessage: ReturnType<typeof vi.fn>;
+      confirmEmail: ReturnType<typeof vi.fn>;
+      resendConfirmationByToken: ReturnType<typeof vi.fn>;
     };
 
     beforeAll(async () => {
@@ -905,6 +909,10 @@ describe('AuthService', () => {
       signInData = {
         findAccountByEmail: vi.fn(),
         findUserByAuthUserId: vi.fn(),
+        registerOrReconcileAccount: vi.fn(),
+        sendConfirmationMessage: vi.fn(),
+        confirmEmail: vi.fn(),
+        resendConfirmationByToken: vi.fn(),
       };
 
       TestBed.resetTestingModule();
@@ -928,6 +936,12 @@ describe('AuthService', () => {
       throw new Error('A entrada deveria ter falhado.');
     }
 
+    async function signInAs(account: MockAuthAccount, user: User): Promise<void> {
+      signInData.findAccountByEmail.mockReturnValueOnce(of(account));
+      signInData.findUserByAuthUserId.mockReturnValueOnce(of(user));
+      await firstValueFrom(service.signIn({ email: account.email, password, rememberMe: false }));
+    }
+
     function expectSignedOut(): void {
       expect(service.currentAccount()).toBeNull();
       expect(service.currentUser()).toBeNull();
@@ -938,7 +952,7 @@ describe('AuthService', () => {
       signInData.findAccountByEmail.mockReturnValue(of(confirmedAccount));
       signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
 
-      const result: SignInResult = await firstValueFrom(
+      const result: User = await firstValueFrom(
         service.signIn({
           email: '  Motorista@Demo.BoraLaUTFPR.com.br ',
           password,
@@ -950,7 +964,10 @@ describe('AuthService', () => {
         'motorista@demo.boralautfpr.com.br',
       );
       expect(signInData.findUserByAuthUserId).toHaveBeenCalledWith('auth-demo-driver');
-      expect(result).toEqual({ account: confirmedAccount, user: driverUser, rememberMe: true });
+      // A tela recebe só o perfil: nada da conta (resumo, sal, links) sai do serviço.
+      expect(result).toEqual(driverUser);
+      expect(JSON.stringify(result)).not.toContain(confirmedAccount.passwordHash);
+      expect(JSON.stringify(result)).not.toContain(salt);
       expect(service.currentAccount()).toEqual(confirmedAccount);
       expect(service.currentUser()).toEqual(driverUser);
       expect(service.isSignedIn()).toBe(true);
@@ -1121,7 +1138,7 @@ describe('AuthService', () => {
       expect(service.permissions().requestRide.reason).toContain('Sua conta está suspensa até');
     });
 
-    it('should allow requesting and offering again once the block has expired, and when it is absent or null (CA6)', () => {
+    it('should allow requesting and offering again once the block has expired, and when it is absent or null (CA6)', async () => {
       const allAllowed: AccountPermissions = {
         searchTrips: { allowed: true, reason: null },
         requestRide: { allowed: true, reason: null },
@@ -1129,7 +1146,7 @@ describe('AuthService', () => {
       };
       const withoutBlock: MockAuthAccount = { ...confirmedAccount };
       delete withoutBlock.blockedUntil;
-      service.currentUser.set(driverUser);
+      await signInAs(confirmedAccount, driverUser);
 
       for (const account of [
         { ...confirmedAccount, blockedUntil: '2026-12-06T11:59:59.000Z' },
@@ -1159,6 +1176,140 @@ describe('AuthService', () => {
       );
       expect(permissions.offerRide.allowed).toBe(false);
       expect(permissions.searchTrips).toEqual({ allowed: true, reason: null });
+    });
+
+    describe('só conta como conectado quem conferiu a senha ou acabou de criar a própria conta', () => {
+      const otherUser: User = {
+        id: 'user-other',
+        firstName: 'Bruno',
+        lastName: 'Outro',
+        authUserId: 'auth-other',
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+      const otherPendingAccount: MockAuthAccount = {
+        id: 'auth-other',
+        email: 'bruno@exemplo.com',
+        emailConfirmedAt: null,
+        confirmationLinks: [],
+        lastMessage: null,
+        registrationId: 'reg-auth-other',
+      };
+      const otherConfirmedAccount: MockAuthAccount = {
+        ...otherPendingAccount,
+        emailConfirmedAt: '2026-12-06T11:00:00.000Z',
+      };
+      const signUpPayload: SignUpPayload = {
+        firstName: 'Bruno',
+        lastName: 'Outro',
+        email: 'bruno@exemplo.com',
+        password: 'qualquerSenha1',
+      };
+
+      it('should not sign in when the sign-up falls on a pending e-mail, whatever the password', async () => {
+        signInData.registerOrReconcileAccount.mockReturnValue(
+          of({ status: 'existing-pending', authAccount: otherPendingAccount, user: otherUser }),
+        );
+
+        const error = await captureError(service.signUp(signUpPayload));
+
+        expect((error as AuthError).code).toBe('EMAIL_ALREADY_EXISTS_PENDING');
+        // O fluxo da US01 (caixa de demonstração e reenvio) ainda enxerga a conta.
+        expect(service.currentAccount()).toEqual(otherPendingAccount);
+        expect(service.isSignedIn()).toBe(false);
+        expect(service.canDrive()).toBe(false);
+      });
+
+      it('should leave the signed-in person when the sign-up falls on someone else pending e-mail', async () => {
+        await signInAs(confirmedAccount, driverUser);
+        signInData.registerOrReconcileAccount.mockReturnValue(
+          of({ status: 'existing-pending', authAccount: otherPendingAccount, user: otherUser }),
+        );
+
+        await captureError(service.signUp(signUpPayload));
+
+        expect(service.isSignedIn()).toBe(false);
+        expect(service.canDrive()).toBe(false);
+      });
+
+      it('should sign in right after creating one own account', async () => {
+        signInData.registerOrReconcileAccount.mockReturnValue(
+          of({ status: 'created', authAccount: otherPendingAccount, user: otherUser }),
+        );
+        signInData.sendConfirmationMessage.mockReturnValue(of(otherPendingAccount));
+
+        await firstValueFrom(service.signUp(signUpPayload));
+
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.canDrive()).toBe(false);
+      });
+
+      it('should sign in right after creating one own account even when the delivery fails', async () => {
+        signInData.registerOrReconcileAccount.mockReturnValue(
+          of({ status: 'created', authAccount: otherPendingAccount, user: otherUser }),
+        );
+        signInData.sendConfirmationMessage.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 500 })),
+        );
+
+        await firstValueFrom(service.signUp(signUpPayload));
+
+        expect(service.lastDeliveryStatus()).toBe('failed');
+        expect(service.isSignedIn()).toBe(true);
+      });
+
+      it('should not connect anyone by confirming an e-mail without signing in', async () => {
+        signInData.confirmEmail.mockReturnValue(
+          of({ status: 'confirmed', account: otherConfirmedAccount }),
+        );
+
+        await firstValueFrom(service.confirmEmail('tok-other'));
+
+        expect(service.currentAccount()).toEqual(otherConfirmedAccount);
+        expect(service.isSignedIn()).toBe(false);
+        expect(service.canDrive()).toBe(false);
+      });
+
+      it('should not mix the signed-in profile with another account confirmed by token', async () => {
+        await signInAs(confirmedAccount, driverUser);
+        signInData.confirmEmail.mockReturnValue(
+          of({ status: 'confirmed', account: otherConfirmedAccount }),
+        );
+
+        await firstValueFrom(service.confirmEmail('tok-other'));
+
+        expect(service.isSignedIn()).toBe(false);
+        expect(service.canDrive()).toBe(false);
+      });
+
+      it('should keep the person signed in and let her drive after confirming her own e-mail', async () => {
+        const ownPendingAccount: MockAuthAccount = { ...confirmedAccount, emailConfirmedAt: null };
+        await signInAs(ownPendingAccount, driverUser);
+        expect(service.canDrive()).toBe(false);
+        signInData.confirmEmail.mockReturnValue(
+          of({ status: 'confirmed', account: confirmedAccount }),
+        );
+
+        await firstValueFrom(service.confirmEmail('tok-own'));
+
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.canDrive()).toBe(true);
+      });
+
+      it('should not mix the signed-in profile with another account resent by token', async () => {
+        await signInAs(confirmedAccount, driverUser);
+
+        for (const account of [otherPendingAccount, otherConfirmedAccount]) {
+          signInData.resendConfirmationByToken.mockReturnValueOnce(of(account));
+
+          await firstValueFrom(service.resendConfirmation('tok-other'));
+
+          expect(service.currentAccount()).toEqual(account);
+          expect(service.isSignedIn()).toBe(false);
+          expect(service.canDrive()).toBe(false);
+        }
+      });
     });
   });
 });

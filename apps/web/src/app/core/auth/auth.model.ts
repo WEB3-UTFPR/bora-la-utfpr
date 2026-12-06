@@ -74,9 +74,3 @@ export interface SignInPayload {
   password: string;
   rememberMe: boolean;
 }
-
-export interface SignInResult {
-  account: MockAuthAccount;
-  user: User;
-  rememberMe: boolean;
-}
