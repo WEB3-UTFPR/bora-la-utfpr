@@ -61,6 +61,7 @@ aparece: aparece a orientação e um link para `/auth/forgot-password`.
 | Link inválido, expirado ou usado    | `"Este link não vale mais. Peça um novo link para criar sua senha."`                                                     |
 | Falha ao salvar a nova senha        | `"Não foi possível salvar a nova senha. Sua senha anterior continua valendo. Toque em \"Salvar nova senha\" de novo."`   |
 | Resposta da troca não chegou        | `"Não conseguimos confirmar se a senha foi alterada. Tente entrar com a nova senha. Se não funcionar, peça outro link."` |
+| Se o servidor der erro ou cair      | `"Não foi possível conferir o link agora…"` |
 
 ## Critérios de aceite
 
