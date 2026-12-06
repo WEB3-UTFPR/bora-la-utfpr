@@ -756,6 +756,67 @@ button:focus-visible {
   font-weight: 600;
 }
 
+/* US03: tela "Criar nova senha" (/auth/reset-password), mobile-first. */
+.reset-password-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.reset-password-page h1 {
+  margin: 0;
+}
+
+.reset-password-checking {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.reset-password-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.reset-password-panel a {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.reset-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.reset-password-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.reset-password-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.reset-password-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.reset-password-submit {
+  width: 100%;
+}
+
 /* Mobile-first: md starts at 768px; lg starts at 1024px. */
 @media (min-width: 768px) {
   .forgot-password-layout {

@@ -56,12 +56,13 @@ aparece: aparece a orientação e um link para `/auth/forgot-password`.
 | Falha no envio do link              | `"Não foi possível enviar o link agora. Verifique sua conexão e toque em \"Enviar link\" de novo."`                      |
 | Nova senha vazia                    | `"Informe a nova senha."`                                                                                                |
 | Nova senha curta                    | `"A senha deve ter no mínimo 8 caracteres."`                                                                             |
+| Confirmação vazia                   | `"Confirme a nova senha."`                                                                                               |
 | Confirmação diferente               | `"As senhas não conferem."`                                                                                              |
 | Senha alterada                      | `"Senha alterada. Entre com a nova senha."`                                                                              |
 | Link inválido, expirado ou usado    | `"Este link não vale mais. Peça um novo link para criar sua senha."`                                                     |
 | Falha ao salvar a nova senha        | `"Não foi possível salvar a nova senha. Sua senha anterior continua valendo. Toque em \"Salvar nova senha\" de novo."`   |
 | Resposta da troca não chegou        | `"Não conseguimos confirmar se a senha foi alterada. Tente entrar com a nova senha. Se não funcionar, peça outro link."` |
-| Se o servidor der erro ou cair      | `"Não foi possível conferir o link agora…"` |
+| Se o servidor der erro ou cair      | `"Não foi possível conferir o link agora…"`                                                                              |
 
 ## Critérios de aceite
 

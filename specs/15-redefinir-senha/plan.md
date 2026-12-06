@@ -43,7 +43,7 @@
   - Arquivos previstos: `features/auth/forgot-password/forgot-password.ts`, `.html`, `.spec.ts`, `features/auth/auth.routes.ts`, `styles.css`.
   - Ajuste técnico registrado na triagem da rodada 1 (2026-12-06, decisão de Gabriel, `reviews/tarefa-03-decisoes-r1.md`): a leitura do token de dentro do link simulado vira uma função única em `core/auth/` (com teste próprio), usada pela tela de pedido e pela caixa de demonstração da US01. Por isso `features/auth/components/demo-mailbox/demo-mailbox.ts` (e seu teste, se preciso) entra na lista de arquivos.
 
-- [ ] **Tarefa 4 — Tela "Criar nova senha"**
+- [x] **Tarefa 4 — Tela "Criar nova senha"**
   - Cobre: CA2, CA4, CA6 (tela de troca), CA8 (campos de senha) e CA9 (tela).
   - Teste primeiro: `reset-password.spec.ts` prova que link inválido não mostra o formulário e leva a `/auth/forgot-password`; as mensagens dos campos (vazia, curta, confirmação diferente) e o botão desabilitado; o sucesso com "Senha alterada. Entre com a nova senha." e o link para a tela de entrada, sem conectar a pessoa; a falha com os campos mantidos e nova tentativa; a mensagem de resposta perdida; e o botão desabilitado durante o envio.
   - Arquivos previstos: `features/auth/reset-password/reset-password.ts`, `.html`, `.spec.ts`, `features/auth/auth.routes.ts`, `styles.css`.
