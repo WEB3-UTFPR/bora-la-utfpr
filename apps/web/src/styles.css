@@ -253,6 +253,79 @@ main,
   border: 1px solid var(--color-disabled);
 }
 
+.trip-form-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.trip-form-page h1 {
+  margin: 0;
+}
+
+.trip-form-status {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.trip-form-no-vehicle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-no-vehicle p {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.trip-form-no-vehicle-link {
+  text-decoration: none;
+}
+
+.trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.trip-form-label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.trip-form-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.trip-form-endpoint dt {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.trip-form-endpoint dd {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text);
+}
+
 .vehicles-page {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,61 @@
+<section class="trip-form-page" aria-labelledby="trip-form-heading">
+  <h1 id="trip-form-heading">Oferecer carona</h1>
+
+  @if (isLoading()) {
+    <p class="trip-form-status" role="status">Carregando seus veículos...</p>
+  } @else if (error(); as serviceError) {
+    <div class="trip-form-alert" role="alert">
+      <p-message severity="error" [text]="serviceError.message" />
+    </div>
+  } @else if (!hasVehicles()) {
+    <section class="trip-form-no-vehicle" aria-label="Nenhum veículo cadastrado">
+      <p>{{ noVehicleMessage }}</p>
+      <a routerLink="/vehicles/new" class="trip-form-no-vehicle-link">
+        <p-button type="button" label="Cadastrar veículo" />
+      </a>
+    </section>
+  } @else {
+    <form [formGroup]="tripForm" class="trip-form" aria-label="Oferecer carona" novalidate>
+      <div class="trip-form-field">
+        <span id="trip-form-direction-label" class="trip-form-label">Sentido</span>
+        <p-selectbutton
+          formControlName="direction"
+          [options]="directionOptions"
+          optionLabel="label"
+          optionValue="value"
+          [allowEmpty]="false"
+          ariaLabelledBy="trip-form-direction-label"
+        />
+      </div>
+
+      <dl class="trip-form-endpoints">
+        <div class="trip-form-endpoint">
+          <dt>Origem</dt>
+          <dd>{{ origin() }}</dd>
+        </div>
+        <div class="trip-form-endpoint">
+          <dt>Destino</dt>
+          <dd>{{ destination() }}</dd>
+        </div>
+      </dl>
+
+      <div class="trip-form-field">
+        <label for="trip-form-vehicle" class="trip-form-label">Veículo</label>
+        <p-select
+          inputId="trip-form-vehicle"
+          formControlName="vehicleId"
+          [options]="vehicles()"
+          optionValue="id"
+          placeholder="Escolha um dos seus veículos"
+        >
+          <ng-template #selectedItem let-vehicle>
+            {{ vehicle.licensePlate | licensePlate }} · {{ vehicle.color }}
+          </ng-template>
+          <ng-template #item let-vehicle>
+            {{ vehicle.licensePlate | licensePlate }} · {{ vehicle.color }}
+          </ng-template>
+        </p-select>
+      </div>
+    </form>
+  }
+</section>

@@ -13,7 +13,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Abrir a tela de oferecer carona com os veículos da pessoa**
+- [x] **Tarefa 1 — Abrir a tela de oferecer carona com os veículos da pessoa**
   - Cobre: CA9, CA2 (campus fixo pelo sentido).
   - Teste primeiro: `trip-form-page.spec.ts` prova que, sem veículos, aparece "Cadastre um veículo antes de oferecer uma carona." com link para `/vehicles/new` e sem formulário; com veículos, o seletor só mostra os da pessoa, e o campus aparece como destino na ida e origem na volta, sem campo editável; `app.spec.ts` prova o link "Oferecer carona" no cabeçalho.
   - Arquivos previstos: `trips.routes.ts`, `layout/app-shell.html`, `app.spec.ts`, `features/trips/trip-form/trip-form-page.ts`, `.html`, `.spec.ts`, `styles.css`.
