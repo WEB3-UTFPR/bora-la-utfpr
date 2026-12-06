@@ -1,6 +1,6 @@
 ---
 issue: 15
-status: rascunho
+status: aprovada
 ---
 
 # US03 — Redefinir a senha
