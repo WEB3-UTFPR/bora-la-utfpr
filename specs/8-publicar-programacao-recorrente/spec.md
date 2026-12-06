@@ -29,7 +29,7 @@ na US05.
 | **Data inicial** | Com "Recorrente (Semestre)", o campo de data vira "Começa em". Não pode ser antes de hoje. Abaixo dos dias aparece o aviso "Válido até <DD/MM/AAAA>" com a data da última ocorrência. |
 | **Dias e horários** | A pessoa marca os dias da semana (segunda a sábado, como no protótipo). Por padrão um único horário vale para todos os dias marcados (CA3). A opção "Horário diferente por dia" mostra um campo de horário para cada dia marcado (CA2). |
 | **Ocorrências** | Uma viagem para cada dia marcado, de "Começa em" até seis meses depois da primeira viagem (RN11). Cada ocorrência é uma viagem própria, com status `scheduled`, as suas próprias vagas e o vínculo `recurringScheduleId`. Ocorrências cujo horário já passou não são criadas. |
-| **Sem duplicar (CA8)** | Cada ocorrência tem um identificador fixo, formado pela programação e pela data e horário. Repetir o envio da mesma programação nunca cria a mesma viagem duas vezes. |
+| **Sem duplicar (CA8)** | Cada ocorrência é identificada pela programação e pela sua data e hora de saída. Repetir o envio da mesma programação, sem sair da tela, nunca cria a mesma viagem duas vezes. |
 | **Tudo ou nada (CA7)** | No MVP o `json-server` salva uma viagem por vez. Se uma falhar no meio, o app desfaz as que já salvou e mostra a mensagem de publicação, com os campos preenchidos. O "tudo ou nada" garantido pelo banco fica para a E3 (Supabase), `// TODO #22`. |
 | **Depois de publicar** | Mensagem `"Programação publicada: <N> viagens até <DD/MM/AAAA>."` e ida para a busca da US07 (`/trips`), já preenchida com o ponto, o sentido e a data da primeira ocorrência, mostrando essa viagem. |
 
@@ -69,6 +69,10 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 > Segundo ajuste, escolhido por Gabriel em 2026-12-06: sai a regra "Nenhuma viagem
 > cai depois de agora", porque com seis meses de viagens sempre há uma no futuro. Se o
 > horário de hoje já passou, a programação começa na semana seguinte, sem erro.
+>
+> Terceiro ajuste, escolhido por Gabriel em 2026-12-06: o json-server do MVP troca o id
+> enviado por um aleatório, então o "sem duplicar" compara as viagens pela data e hora
+> de saída dentro da mesma programação, em vez de um identificador fixo.
 
 ## Fora de escopo
 
