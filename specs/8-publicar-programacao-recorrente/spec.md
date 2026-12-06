@@ -25,9 +25,9 @@ na US05.
 
 | Item | Decisão |
 | :--- | :--- |
-| **Tela** | A mesma `/trips/new` da US05. No topo, a escolha "Só uma vez" (padrão, comportamento da US05) ou "Repetir na semana". Sentido, CEP, endereço, ponto, rota, veículo e vagas continuam iguais. |
-| **Data inicial** | Com "Repetir na semana", o campo de data vira "Começa em". Não pode ser antes de hoje. |
-| **Dias e horários** | A pessoa marca os dias da semana (segunda a domingo). Por padrão um único horário vale para todos os dias marcados (CA3). A opção "Horário diferente por dia" mostra um campo de horário para cada dia marcado (CA2). |
+| **Tela** | A mesma `/trips/new` da US05. No topo, a escolha "Viagem Avulsa" (padrão, comportamento da US05) ou "Recorrente (Semestre)", como no protótipo do Stitch. Sentido, CEP, endereço, ponto, rota, veículo e vagas continuam iguais. |
+| **Data inicial** | Com "Recorrente (Semestre)", o campo de data vira "Começa em". Não pode ser antes de hoje. Abaixo dos dias aparece o aviso "Válido até <DD/MM/AAAA>" com a data da última ocorrência. |
+| **Dias e horários** | A pessoa marca os dias da semana (segunda a sábado, como no protótipo). Por padrão um único horário vale para todos os dias marcados (CA3). A opção "Horário diferente por dia" mostra um campo de horário para cada dia marcado (CA2). |
 | **Ocorrências** | Uma viagem para cada dia marcado, de "Começa em" até seis meses depois da primeira viagem (RN11). Cada ocorrência é uma viagem própria, com status `scheduled`, as suas próprias vagas e o vínculo `recurringScheduleId`. Ocorrências cujo horário já passou não são criadas. |
 | **Sem duplicar (CA8)** | Cada ocorrência tem um identificador fixo, formado pela programação e pela data e horário. Repetir o envio da mesma programação nunca cria a mesma viagem duas vezes. |
 | **Tudo ou nada (CA7)** | No MVP o `json-server` salva uma viagem por vez. Se uma falhar no meio, o app desfaz as que já salvou e mostra a mensagem de publicação, com os campos preenchidos. O "tudo ou nada" garantido pelo banco fica para a E3 (Supabase), `// TODO #22`. |
@@ -49,7 +49,7 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 
 ## Critérios de aceite
 
-- [ ] **CA1 — Dado** que tenho veículo e escolhi "Repetir na semana", **quando** eu informar trajeto, veículo, vagas, "Começa em", dias da semana e horários, calcular a rota e publicar, **então** o sistema cria uma viagem `scheduled` para cada dia marcado, da primeira ocorrência até seis meses depois dela, todas ligadas à mesma programação.
+- [ ] **CA1 — Dado** que tenho veículo e escolhi "Recorrente (Semestre)", **quando** eu informar trajeto, veículo, vagas, "Começa em", dias da semana e horários, calcular a rota e publicar, **então** o sistema cria uma viagem `scheduled` para cada dia marcado, da primeira ocorrência até seis meses depois dela, todas ligadas à mesma programação.
 - [ ] **CA2 — Dado** que escolhi "Horário diferente por dia", **quando** eu informar um horário para cada dia marcado, **então** cada ocorrência sai no horário do seu dia.
 - [ ] **CA3 — Dado** que uso um horário único, **quando** eu publicar, **então** todas as ocorrências dos dias marcados saem nesse horário.
 - [ ] **CA4 — Dado** que a programação foi publicada, **quando** qualquer pessoa, inclusive visitante, buscar na US07 pelo ponto, sentido e data de uma ocorrência, **então** encontra a viagem nessa data e horário; e logo após publicar eu vejo a mensagem de sucesso na busca já mostrando a primeira ocorrência.
@@ -58,13 +58,18 @@ As mensagens da US05 continuam valendo para os campos em comum. Novas:
 - [ ] **CA7 — Dado** uma programação válida, **quando** uma falha impedir salvar todas as ocorrências, **então** nenhuma viagem dessa programação fica publicada, vejo a mensagem de publicação, os campos continuam preenchidos, posso tentar de novo e o botão fica desabilitado enquanto envia.
 - [ ] **CA8 — Dado** que estou repetindo a publicação da mesma programação depois de uma falha, **quando** ela for concluída, **então** cada ocorrência existe uma única vez, sem viagens duplicadas.
 - [ ] **CA9 — Dado** que comecei a preencher a programação e saí da tela antes de publicar, **quando** a navegação ocorrer, **então** nenhuma viagem é criada.
-- [ ] **CA10 — Dado** que escolhi "Só uma vez", **quando** eu usar a tela, **então** ela funciona exatamente como na US05 (os testes da US05 continuam passando).
+- [ ] **CA10 — Dado** que escolhi "Viagem Avulsa", **quando** eu usar a tela, **então** ela funciona exatamente como na US05 (os testes da US05 continuam passando).
 
 > CA9 e CA10 não estão no PRD como texto: detalham o abandono e garantem que a US05
 > não quebra.
+>
+> Ajuste depois da aprovação, escolhido por Gabriel em 2026-12-06 para seguir o
+> protótipo do Stitch: nomes "Viagem Avulsa" / "Recorrente (Semestre)", dias de
+> segunda a sábado e o aviso "Válido até <DD/MM/AAAA>".
 
 ## Fora de escopo
 
+- Viagens recorrentes no domingo (o protótipo oferece de segunda a sábado).
 - Reserva, vaga ocupada por passageiro aceito e o teste completo do CA5 do PRD (US08, #4).
 - Alterar ou cancelar a programação ou uma ocorrência, "Apenas hoje" (US10, #10; US11, #7; RN12).
 - Feriados, recessos e calendário acadêmico.
