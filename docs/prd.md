@@ -191,7 +191,7 @@ deslocamento.
 
 **Regras relacionadas:** RN03, RN18, RN26, RN27, RN28.
 
-### US08 — Solicitar uma carona e receber uma decisão · `Must Have` · `M` · Status: `Ready`
+### US08 — Solicitar uma carona e receber uma decisão · `Must Have` · `M` · Status: `Live`
 
 **Como** passageiro, **eu quero** solicitar uma vaga e receber a decisão do
 motorista **para que** eu possa confirmar minha participação na viagem.
