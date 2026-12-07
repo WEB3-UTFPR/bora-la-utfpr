@@ -216,6 +216,7 @@ describe('TripService', () => {
         departureAt,
         availableSeats: 3,
         route: baseRecord.route,
+        isOwnTrip: false,
         distanceMeters: 0,
         isNearby: true,
       },
@@ -473,6 +474,22 @@ describe('TripService', () => {
         .flush([{ ...baseRecord, id: 'trip/1', departureAt: localIso(2099, 0, 15, 7, 30) }]);
       answerSearchReservations(['trip%2F1']);
     });
+
+    it('should mark in the search the trips driven by the person of the session (US08 CA11)', () => {
+      const outcome = searchToCampus();
+      const departureAt = localIso(2099, 0, 15, 7, 30);
+      httpMock.expectOne('http://localhost:3000/places/place-centro').flush(CENTRO);
+      httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([
+        { ...baseRecord, id: 'trip-mine', driverId: SESSION_USER.id, departureAt },
+        { ...baseRecord, id: 'trip-other', departureAt },
+      ]);
+      answerSearchReservations(['trip-mine', 'trip-other']);
+
+      expect(outcome.trips?.map((trip) => [trip.id, trip.isOwnTrip])).toEqual([
+        ['trip-mine', true],
+        ['trip-other', false],
+      ]);
+    });
   });
 
   describe('getPublicTrip', () => {
@@ -517,6 +534,7 @@ describe('TripService', () => {
         departureAt,
         availableSeats: 3,
         route: baseRecord.route,
+        isOwnTrip: false,
       });
       const exposed = outcome.trip as unknown as Record<string, unknown>;
       expect(exposed['vehicleId']).toBeUndefined();
@@ -633,6 +651,43 @@ describe('TripService', () => {
       expect(outcome.trip).toBeUndefined();
       expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
     });
+
+    describe('isOwnTrip (US08 CA11)', () => {
+      function openTripOf(driverId: string): PublicTrip | undefined {
+        const outcome = fetchTrip('trip-1');
+        httpMock.expectOne('http://localhost:3000/trips/trip-1').flush({
+          ...baseRecord,
+          id: 'trip-1',
+          driverId,
+          departureAt: localIso(2099, 0, 15, 7, 30),
+        });
+        answerTripReservations('trip-1', []);
+        return outcome.trip;
+      }
+
+      it('should mark the trip as own when its driver is the person of the session, without exposing the driver id', () => {
+        const trip = openTripOf(SESSION_USER.id);
+
+        expect(trip?.isOwnTrip).toBe(true);
+        expect((trip as unknown as Record<string, unknown>)['driverId']).toBeUndefined();
+      });
+
+      it('should not mark the trip as own when another person drives it', () => {
+        expect(openTripOf('user-demo-2')?.isOwnTrip).toBe(false);
+      });
+
+      it('should not mark the trip as own for a visitor, without a session', () => {
+        signOut();
+
+        expect(openTripOf(SESSION_USER.id)?.isOwnTrip).toBe(false);
+      });
+
+      it('should not mark the trip as own while the profile is loaded but the session is not confirmed', () => {
+        isSignedIn.set(false);
+
+        expect(openTripOf(SESSION_USER.id)?.isOwnTrip).toBe(false);
+      });
+    });
   });
 
   describe('publishTrip', () => {
@@ -686,6 +741,7 @@ describe('TripService', () => {
 
       expect(outcome.error).toBeUndefined();
       expect(outcome.trip?.id).toBe('trip-new');
+      expect(outcome.trip?.isOwnTrip).toBe(true);
     });
 
     it('should not publish without a session, with no fixed person as fallback (US02 CA1)', () => {

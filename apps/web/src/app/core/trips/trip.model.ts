@@ -18,6 +18,11 @@ export interface PublicTrip {
   departureAt: string;
   availableSeats: number;
   route: [number, number][];
+  /**
+   * A pessoa da sessão é quem dirige esta viagem (US08 CA11). Calculado no serviço, para a tela
+   * não mostrar "Solicitar carona" ao motorista sem expor o id dele; visitante recebe `false`.
+   */
+  isOwnTrip: boolean;
 }
 
 export interface TripSearch {

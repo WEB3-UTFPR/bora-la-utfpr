@@ -298,6 +298,19 @@ button:focus-visible {
   color: var(--color-text);
 }
 
+.trip-detail-request {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.trip-detail-request-reason {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
 .trip-detail-alert,
 .trip-form-places-alert {
   display: flex;

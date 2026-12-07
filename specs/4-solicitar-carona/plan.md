@@ -47,10 +47,10 @@
   - Teste primeiro: `trip.service.spec.ts` prova que `availableSeats` = oferecidas − reservas confirmadas na busca e no detalhe, que pedidos pendentes não descontam, e que viagem sem vaga some da busca, mas continua abrindo no detalhe com 0 vagas (ajustado pelo apontamento A da revisão, aceito por Gabriel).
   - Arquivos previstos: `core/trips/trip.service.ts`, `.spec.ts`; e, autorizado por Gabriel durante a tarefa, os testes de tela que usam o `TripService` real: `features/trips/trips-page.spec.ts`, `trip-detail/trip-detail-page.spec.ts` e `trip-form/trip-form-page.spec.ts` (só para responder a nova consulta de reservas).
 
-- [ ] **Tarefa 6 — Botão "Solicitar carona" no detalhe**
+- [x] **Tarefa 6 — Botão "Solicitar carona" no detalhe**
   - Cobre: CA1 (tela), CA9 (tela), CA11 e CA12 (pedir).
   - Teste primeiro: `trip-detail-page.spec.ts` prova o pedido com "Pedido enviado…"; visitante levado a `/auth/sign-in?returnUrl=/trips/<id>`; botão desligado com o motivo para pendente e bloqueado; sem botão na própria viagem; mensagem de pedido duplicado; falha com nova tentativa; botão desabilitado durante o envio.
-  - Arquivos previstos: `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `styles.css`.
+  - Arquivos previstos: `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `styles.css`; e, decidido por Gabriel durante a tarefa, `core/trips/trip.model.ts`, `trip.service.ts` e `.spec.ts` (o `PublicTrip` ganha `isOwnTrip`, calculado com a sessão, sem expor o id do motorista) e `core/auth/auth.ts` (fechar o `// TODO #4` da permissão de pedir carona); e, pelo apontamento A aceito na revisão, `features/auth/sign-in/sign-in.ts` e `.spec.ts` (conta pendente ou bloqueada também volta para o detalhe da viagem depois de entrar).
 
 - [ ] **Tarefa 7 — "Minhas viagens": pedidos recebidos (motorista)**
   - Cobre: CA1, CA3, CA6, CA7, CA8 e CA12 (tela do motorista).

@@ -32,6 +32,29 @@
       </div>
     </dl>
 
+    @if (requestButton(); as button) {
+      <div class="trip-detail-request">
+        <p-button
+          type="button"
+          label="Solicitar carona"
+          [disabled]="button.disabled"
+          (onClick)="onRequestRide()"
+        />
+        @if (button.reason) {
+          <p class="trip-detail-request-reason">{{ button.reason }}</p>
+        }
+        @if (rideRequest().status === 'sent') {
+          <div role="status">
+            <p-message severity="success" [text]="rideRequestedMessage" />
+          </div>
+        } @else if (rideRequestError(); as message) {
+          <div role="alert">
+            <p-message severity="error" [text]="message" />
+          </div>
+        }
+      </div>
+    }
+
     @defer (on viewport) {
       <app-trip-route-map [route]="trip.route" />
     } @placeholder {

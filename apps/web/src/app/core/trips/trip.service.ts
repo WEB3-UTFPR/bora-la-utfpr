@@ -287,8 +287,15 @@ function countByTrip(reservations: readonly Pick<Reservation, 'tripId'>[]): Map<
   return counts;
 }
 
-/** Vagas disponíveis = oferecidas − reservas confirmadas (CA3, RN27). */
-function toPublicTrip(record: TripRecord, confirmedReservations = 0): PublicTrip {
+/**
+ * Vagas disponíveis = oferecidas − reservas confirmadas (CA3, RN27). `isOwnTrip` compara o
+ * motorista com o perfil da sessão (`null` para visitante), sem levar o `driverId` para fora (US08 CA11).
+ */
+function toPublicTrip(
+  record: TripRecord,
+  sessionUserId: string | null,
+  confirmedReservations = 0,
+): PublicTrip {
   return {
     id: record.id,
     direction: record.direction,
@@ -297,6 +304,7 @@ function toPublicTrip(record: TripRecord, confirmedReservations = 0): PublicTrip
     departureAt: record.departureAt,
     availableSeats: Math.max(record.offeredSeats - confirmedReservations, 0),
     route: record.route,
+    isOwnTrip: sessionUserId !== null && record.driverId === sessionUserId,
   };
 }
 
@@ -308,6 +316,11 @@ export class TripService {
   // TODO #22: Trocar o json-server pelas tabelas/projeções públicas do Supabase na Entrega 3.
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly authService = inject(AuthService);
+
+  /** Perfil da sessão, ou `null` para visitante: só diz se a viagem é da própria pessoa. */
+  private sessionUserId(): string | null {
+    return this.authService.isSignedIn() ? (this.authService.currentUser()?.id ?? null) : null;
+  }
 
   /**
    * Perfil de quem entrou, motorista das viagens publicadas (US02 CA1). Sem sessão não há
@@ -357,9 +370,10 @@ export class TripService {
         ).pipe(
           map((reservations) => {
             const taken = countByTrip(reservations);
+            const sessionUserId = this.sessionUserId();
             return (
               candidates
-                .map((record) => toPublicTrip(record, taken.get(record.id)))
+                .map((record) => toPublicTrip(record, sessionUserId, taken.get(record.id)))
                 // Viagem lotada não aparece como opção (RN27).
                 .filter((trip) => trip.availableSeats > 0)
                 .map((trip) => toSearchResult(trip, place))
@@ -391,7 +405,9 @@ export class TripService {
           ? this.confirmedReservations(`tripId=${encodeURIComponent(record.id)}`).pipe(
               // Lotada continua abrindo, com 0 vagas: o passageiro confirmado precisa do
               // detalhe (CA10). Só a busca tira a viagem lotada (RN27).
-              map((reservations) => toPublicTrip(record, reservations.length)),
+              map((reservations) =>
+                toPublicTrip(record, this.sessionUserId(), reservations.length),
+              ),
             )
           : throwError(() => UNAVAILABLE_ERROR),
       ),
@@ -407,7 +423,7 @@ export class TripService {
       this.http.post<TripRecord>(`${this.apiBaseUrl}/trips`, toNewRecord(input, this.driverId())),
     ).pipe(
       catchError(translateHttpError(() => PUBLISH_FAILED_ERROR)),
-      map((created) => toPublicTrip(created)),
+      map((created) => toPublicTrip(created, this.sessionUserId())),
     );
   }
 
