@@ -1,15 +1,18 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { App } from './app';
 import { routes } from './app.routes';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from './core/auth/auth';
 import { MockAuthAccount, User } from './core/auth/auth.model';
 import { hashPassword } from './core/auth/password-hash';
 import { SESSION_KEY } from './core/auth/session-store';
+import { RIDE_CLOCK } from './core/rides/ride.service';
+import { TripSearchStore } from './core/trips/trip-search.store';
+import { toLocalDateKey } from './core/trips/local-date';
 
 describe('App navigation and layout (AppShell)', () => {
   beforeEach(async () => {
@@ -664,5 +667,478 @@ describe('App', () => {
         expect(mainText(fixture)).toContain(notice);
       },
     );
+  });
+});
+
+/** Coleções do json-server simulado nos caminhos de ponta a ponta. */
+type FakeDb = Record<string, Record<string, unknown>[]>;
+
+/**
+ * Responde a todas as requisições abertas como o json-server responderia a partir de `db`:
+ * lista com os filtros `campo=valor` e `campo:in=a,b`, registro pelo id (404 quando não existe),
+ * `POST` (o servidor dá o id) e `PATCH`. Qualquer outro método recebe 405 e vai para
+ * `unexpected`: lançar aqui se perderia na nova tentativa do `vi.waitFor`, com a requisição
+ * já fora do controlador. Devolve quantas respondeu.
+ */
+function answerFromDb(httpMock: HttpTestingController, db: FakeDb, unexpected: string[]): number {
+  const pending = httpMock.match(() => true);
+  const refuse = (open: (typeof pending)[number], href: string): void => {
+    unexpected.push(`${open.request.method} ${href} não é esperado neste caminho`);
+    open.flush(null, { status: 405, statusText: 'Method Not Allowed' });
+  };
+  for (const open of pending) {
+    const { method, body } = open.request;
+    const url = new URL(open.request.urlWithParams);
+    const [collection, id] = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    const records = (db[collection] ??= []);
+
+    if (method === 'POST') {
+      const created = { ...(body as object), id: `${collection}-${records.length + 1}` };
+      records.push(created);
+      open.flush(structuredClone(created));
+    } else if (id !== undefined) {
+      const found = records.find((record) => record['id'] === id);
+      if (!found) {
+        open.flush(null, { status: 404, statusText: 'Not Found' });
+      } else if (method === 'PATCH' || method === 'GET') {
+        Object.assign(found, method === 'PATCH' ? body : {});
+        open.flush(structuredClone(found));
+      } else {
+        refuse(open, url.href);
+      }
+    } else if (method === 'GET') {
+      const filters = [...url.searchParams];
+      open.flush(
+        structuredClone(
+          records.filter((record) =>
+            filters.every(([key, value]) =>
+              key.endsWith(':in')
+                ? value.split(',').includes(String(record[key.slice(0, -3)]))
+                : String(record[key]) === value,
+            ),
+          ),
+        ),
+      );
+    } else {
+      refuse(open, url.href);
+    }
+  }
+  return pending.length;
+}
+
+describe('US08 — do pedido à reserva, ponta a ponta', () => {
+  const CENTRO = 'Centro, Guarapuava';
+  const BATEL = 'Batel, Guarapuava';
+  const CAMPUS = 'UTFPR Campus Guarapuava';
+
+  /** Amanhã às 07:30 (hora local): no futuro para a busca e o detalhe, que usam o relógio real. */
+  const departure = new Date();
+  departure.setDate(departure.getDate() + 1);
+  departure.setHours(7, 30, 0, 0);
+
+  let httpMock: HttpTestingController;
+  let fixture: ComponentFixture<App>;
+  let router: Router;
+  let db: FakeDb;
+  /** Relógio dos pedidos (`RIDE_CLOCK`); cada caminho escolhe quanto falta para a saída. */
+  let rideNow: Date;
+  let driver: MockAuthAccount;
+  let passenger: MockAuthAccount;
+  /** Requisições que o simulador não sabe responder e estouro de rodadas; falham o caminho. */
+  let unexpected: string[];
+
+  function tripRecord(id: string, origin: string, offeredSeats: number): Record<string, unknown> {
+    return {
+      id,
+      driverId: 'user-ana',
+      vehicleId: 'vehicle-ana',
+      direction: 'to-campus',
+      origin,
+      destination: CAMPUS,
+      departureAt: departure.toISOString(),
+      offeredSeats,
+      status: 'scheduled',
+      route: [
+        [-25.39, -51.46],
+        [-25.37, -51.5],
+      ],
+    };
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter(routes, withComponentInputBinding()),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: RIDE_CLOCK, useValue: () => new Date(rideNow) },
+      ],
+      // O mapa do detalhe fica no placeholder: este caminho não depende do Leaflet.
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    }).compileComponents();
+
+    localStorage.clear();
+    sessionStorage.clear();
+    httpMock = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+    rideNow = new Date(departure.getTime() - 24 * 60 * 60 * 1000);
+    unexpected = [];
+    // Depois de todos os `afterEach`: a falha não impede o reset do TestBed para o teste seguinte.
+    onTestFinished(() => failOnUnexpected());
+
+    driver = await demoAccount({ id: 'auth-ana', email: 'ana@exemplo.com' });
+    passenger = await demoAccount({
+      id: 'auth-bia',
+      email: 'passageiro@demo.boralautfpr.com.br',
+    });
+    db = {
+      mockAuthAccounts: [{ ...driver }, { ...passenger }],
+      users: [
+        {
+          ...DEMO_USER,
+          id: 'user-ana',
+          firstName: 'Ana',
+          lastName: 'Souza',
+          authUserId: 'auth-ana',
+        },
+        {
+          ...DEMO_USER,
+          id: 'user-bia',
+          firstName: 'Bia',
+          lastName: 'Lima',
+          authUserId: 'auth-bia',
+        },
+      ],
+      places: [{ id: 'place-centro', name: 'Centro', lat: -25.39, lng: -51.46 }],
+      vehicles: [
+        { id: 'vehicle-ana', userId: 'user-ana', licensePlate: 'ABC1D23', color: 'Prata' },
+      ],
+      trips: [tripRecord('trip-1', CENTRO, 3)],
+      rideRequests: [],
+      reservations: [],
+    };
+
+    // A busca já feita antes (US07 CA9): ao abrir "Caronas", ela roda de novo.
+    TestBed.inject(TripSearchStore).lastSearch.set({
+      placeId: 'place-centro',
+      direction: 'to-campus',
+      date: toLocalDateKey(departure),
+      placeName: 'Centro',
+    });
+    fixture = TestBed.createComponent(App);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  /** Falha com a causa real se o simulador recusou alguma requisição ou estourou as rodadas. */
+  function failOnUnexpected(): void {
+    if (unexpected.length > 0) {
+      throw new Error(unexpected.join('\n'));
+    }
+  }
+
+  /**
+   * Responde ao json-server simulado até não sobrar requisição aberta. O estouro de rodadas vai
+   * para `unexpected`, pelo mesmo motivo das requisições recusadas em `answerFromDb`.
+   */
+  async function serve(): Promise<void> {
+    for (let round = 0; round < 50; round++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      if (answerFromDb(httpMock, db, unexpected) === 0) {
+        fixture.detectChanges();
+        return;
+      }
+    }
+    unexpected.push('O app não parou de fazer requisições.');
+  }
+
+  /**
+   * Vai respondendo até a conferência passar (a entrada, por exemplo, calcula o resumo da senha).
+   * A lista de inesperadas é conferida fora do `vi.waitFor`, e por último: a causa real vence a
+   * mensagem da conferência.
+   */
+  async function until(check: () => void): Promise<void> {
+    try {
+      await vi.waitFor(async () => {
+        await serve();
+        check();
+      });
+      await serve();
+    } finally {
+      failOnUnexpected();
+    }
+  }
+
+  function root(): HTMLElement {
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  function text(element: Element | null | undefined): string {
+    return element?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  }
+
+  function buttonIn(container: Element | null | undefined, label: string): HTMLButtonElement {
+    const found = Array.from(container?.querySelectorAll('button') ?? []).find(
+      (button) => text(button) === label,
+    );
+    if (!found) {
+      throw new Error(`botão "${label}" não encontrado`);
+    }
+    return found;
+  }
+
+  function navLink(label: string): HTMLAnchorElement {
+    const found = Array.from(root().querySelectorAll<HTMLAnchorElement>('header nav a')).find(
+      (link) => text(link) === label,
+    );
+    if (!found) {
+      throw new Error(`link "${label}" não encontrado no menu`);
+    }
+    return found;
+  }
+
+  function searchResult(origin: string): HTMLAnchorElement {
+    const found = Array.from(root().querySelectorAll<HTMLAnchorElement>('a.trip-result-link')).find(
+      (link) => text(link).includes(origin),
+    );
+    if (!found) {
+      throw new Error(`viagem de ${origin} não encontrada na busca`);
+    }
+    return found;
+  }
+
+  /** Cartão de um pedido em "Pedidos recebidos" ou "Meus pedidos", achado pela origem da viagem. */
+  function requestCard(list: 'Pedidos recebidos' | 'Meus pedidos', origin: string): HTMLElement {
+    const section = Array.from(root().querySelectorAll('section.my-trips-section')).find(
+      (candidate) => text(candidate.querySelector('h2')) === list,
+    );
+    const found = Array.from(section?.querySelectorAll<HTMLElement>('li.my-trips-card') ?? []).find(
+      (card) => text(card).includes(origin),
+    );
+    if (!found) {
+      throw new Error(`pedido de ${origin} não encontrado em "${list}"`);
+    }
+    return found;
+  }
+
+  function situation(list: 'Pedidos recebidos' | 'Meus pedidos', origin: string): string {
+    return text(requestCard(list, origin).querySelector('.my-trips-situation'));
+  }
+
+  /** Valor de um item do detalhe da viagem ("Vagas", "Placa", "Cor"), ou `null` se não aparece. */
+  function detail(term: string): string | null {
+    const item = Array.from(root().querySelectorAll('.trip-detail-item')).find(
+      (candidate) => text(candidate.querySelector('dt')) === term,
+    );
+    return item ? text(item.querySelector('dd')) : null;
+  }
+
+  /** Preenche a tela de entrada, toca em "Acessar plataforma" e espera chegar a `destination`. */
+  async function signInOnScreen(account: MockAuthAccount, destination: string): Promise<void> {
+    const email = root().querySelector<HTMLInputElement>('#sign-in-email');
+    const password = root().querySelector<HTMLInputElement>('#sign-in-password');
+    if (!email || !password) {
+      throw new Error('tela de entrada não encontrada');
+    }
+    email.value = account.email;
+    email.dispatchEvent(new Event('input'));
+    password.value = DEMO_PASSWORD;
+    password.dispatchEvent(new Event('input'));
+    await serve();
+    root().querySelector<HTMLFormElement>('form.sign-in-form')?.requestSubmit();
+    await until(() => expect(router.url).toBe(destination));
+  }
+
+  async function signInFromMenu(account: MockAuthAccount): Promise<void> {
+    navLink('Entrar').click();
+    await until(() => expect(router.url).toBe('/auth/sign-in'));
+    await signInOnScreen(account, '/trips');
+  }
+
+  async function signOut(): Promise<void> {
+    buttonIn(root().querySelector('header nav'), 'Sair').click();
+    await until(() => expect(navLink('Entrar')).toBeTruthy());
+    expect(router.url).toBe('/trips');
+  }
+
+  async function openMyTrips(): Promise<void> {
+    navLink('Minhas viagens').click();
+    await until(() => expect(router.url).toBe('/my-trips'));
+  }
+
+  /** Abre "Caronas" pelo menu e espera a busca lembrada mostrar a viagem com as vagas dadas. */
+  async function openSearch(origin: string, seats: string): Promise<void> {
+    navLink('Caronas').click();
+    await until(() => expect(text(searchResult(origin))).toContain(seats));
+  }
+
+  /** Da busca para o detalhe, toca em "Solicitar carona" e espera o "Pedido enviado". */
+  async function requestRideFromSearch(origin: string, tripId: string): Promise<void> {
+    searchResult(origin).click();
+    await until(() => expect(router.url).toBe(`/trips/${tripId}`));
+    await until(() =>
+      expect(buttonIn(root().querySelector('main'), 'Solicitar carona').disabled).toBe(false),
+    );
+    buttonIn(root().querySelector('main'), 'Solicitar carona').click();
+    await until(() =>
+      expect(text(root().querySelector('main'))).toContain(
+        'Pedido enviado. Acompanhe a resposta em Minhas viagens.',
+      ),
+    );
+  }
+
+  describe('o json-server simulado não engole requisições inesperadas', () => {
+    it('should answer an unexpected method with 405 and fail the path with the real cause', async () => {
+      let status: number | undefined;
+      TestBed.inject(HttpClient)
+        .delete('http://localhost:3000/trips/trip-1')
+        .subscribe({ error: (error: HttpErrorResponse) => (status = error.status) });
+
+      await expect(until(() => undefined)).rejects.toThrow(
+        'DELETE http://localhost:3000/trips/trip-1 não é esperado neste caminho',
+      );
+      expect(status).toBe(405);
+      expect(db['trips']).toHaveLength(1);
+      unexpected.length = 0;
+    });
+
+    it('should fail the path when the app does not stop making requests', async () => {
+      const http = TestBed.inject(HttpClient);
+      let sent = 0;
+      const poll = (): void => {
+        sent++;
+        if (sent <= 50) {
+          http.get('http://localhost:3000/places').subscribe(() => poll());
+        }
+      };
+      poll();
+
+      await expect(until(() => undefined)).rejects.toThrow('O app não parou de fazer requisições.');
+      unexpected.length = 0;
+    });
+  });
+
+  it('should take a request from the trip detail to a confirmed reservation: seats drop in the search and the passenger sees "Confirmado" and the plate (CA1, CA3, CA10)', async () => {
+    // Visitante abre a viagem pela busca e é levado à entrada ao pedir (CA11).
+    await router.navigateByUrl('/trips');
+    await until(() => expect(text(searchResult(CENTRO))).toContain('3 vagas disponíveis'));
+    searchResult(CENTRO).click();
+    await until(() => expect(router.url).toBe('/trips/trip-1'));
+    buttonIn(root().querySelector('main'), 'Solicitar carona').click();
+    await until(() => expect(router.url).toBe('/auth/sign-in?returnUrl=%2Ftrips%2Ftrip-1'));
+
+    // O passageiro entra, volta para a viagem e pede a carona (CA1).
+    await signInOnScreen(passenger, '/trips/trip-1');
+    await until(() =>
+      expect(buttonIn(root().querySelector('main'), 'Solicitar carona').disabled).toBe(false),
+    );
+    expect(detail('Placa')).toBeNull();
+    buttonIn(root().querySelector('main'), 'Solicitar carona').click();
+    await until(() =>
+      expect(text(root().querySelector('main'))).toContain(
+        'Pedido enviado. Acompanhe a resposta em Minhas viagens.',
+      ),
+    );
+    expect(db['rideRequests']).toEqual([
+      expect.objectContaining({ tripId: 'trip-1', passengerId: 'user-bia', status: 'pending' }),
+    ]);
+    expect(db['reservations']).toEqual([]);
+
+    await openMyTrips();
+    await until(() => expect(situation('Meus pedidos', CENTRO)).toBe('Pendente'));
+    expect(text(requestCard('Meus pedidos', CENTRO))).toContain('Ana');
+    await signOut();
+
+    // O motorista entra: o pedido pendente não ocupa vaga (CA1, RN08).
+    await signInFromMenu(driver);
+    await until(() => expect(text(searchResult(CENTRO))).toContain('3 vagas disponíveis'));
+    await openMyTrips();
+    await until(() => expect(situation('Pedidos recebidos', CENTRO)).toBe('Pendente'));
+    const received = requestCard('Pedidos recebidos', CENTRO);
+    expect(text(received)).toContain('Bia');
+    expect(text(received)).not.toContain('Lima');
+
+    // Aceita com mais de 15 minutos: reserva confirmada (CA3).
+    buttonIn(received, 'Aceitar').click();
+    await until(() => expect(situation('Pedidos recebidos', CENTRO)).toBe('Confirmado'));
+    expect(db['reservations']).toEqual([
+      expect.objectContaining({
+        tripId: 'trip-1',
+        passengerId: 'user-bia',
+        status: 'confirmed',
+        attendanceConfirmedAt: null,
+      }),
+    ]);
+
+    // As vagas caem uma unidade na busca (CA3, RN27).
+    await openSearch(CENTRO, '2 vagas disponíveis');
+    await signOut();
+
+    // O passageiro volta: "Confirmado" em "Meus pedidos" e placa e cor no detalhe (CA10).
+    await signInFromMenu(passenger);
+    await openMyTrips();
+    await until(() => expect(situation('Meus pedidos', CENTRO)).toBe('Confirmado'));
+    await openSearch(CENTRO, '2 vagas disponíveis');
+    searchResult(CENTRO).click();
+    await until(() => expect(detail('Placa')).toBe('ABC1D23'));
+    expect(detail('Cor')).toBe('Prata');
+    expect(detail('Vagas')).toBe('2 vagas disponíveis');
+  });
+
+  it('should hold a last-minute acceptance until the passenger confirms, then cancel the other request at the same time automatically (CA4, CA5)', async () => {
+    db['trips'].push(tripRecord('trip-2', BATEL, 2));
+    // Faltam 10 minutos para a saída das duas viagens (RN10).
+    rideNow = new Date(departure.getTime() - 10 * 60 * 1000);
+
+    // O passageiro pede as duas viagens do mesmo horário (CA2).
+    await router.navigateByUrl('/trips');
+    await serve();
+    await signInFromMenu(passenger);
+    await until(() => expect(text(searchResult(BATEL))).toContain('2 vagas disponíveis'));
+    await requestRideFromSearch(CENTRO, 'trip-1');
+    await openSearch(BATEL, '2 vagas disponíveis');
+    await requestRideFromSearch(BATEL, 'trip-2');
+    await signOut();
+
+    // O motorista aceita na última hora: o pedido só aguarda a confirmação, sem vaga (CA4).
+    await signInFromMenu(driver);
+    await openMyTrips();
+    await until(() => expect(situation('Pedidos recebidos', CENTRO)).toBe('Pendente'));
+    buttonIn(requestCard('Pedidos recebidos', CENTRO), 'Aceitar').click();
+    await until(() =>
+      expect(situation('Pedidos recebidos', CENTRO)).toBe('Aguardando sua confirmação'),
+    );
+    expect(situation('Pedidos recebidos', BATEL)).toBe('Pendente');
+    expect(db['reservations']).toEqual([]);
+    await openSearch(CENTRO, '3 vagas disponíveis');
+    await signOut();
+
+    // O passageiro confirma: reserva com a presença confirmada e o outro pedido cancelado (CA4, CA5).
+    await signInFromMenu(passenger);
+    await openMyTrips();
+    await until(() => expect(situation('Meus pedidos', CENTRO)).toBe('Aguardando sua confirmação'));
+    expect(situation('Meus pedidos', BATEL)).toBe('Pendente');
+    buttonIn(requestCard('Meus pedidos', CENTRO), 'Confirmar').click();
+    await until(() => expect(situation('Meus pedidos', CENTRO)).toBe('Confirmado'));
+    expect(situation('Meus pedidos', BATEL)).toBe('Cancelado automaticamente');
+    expect(text(requestCard('Meus pedidos', BATEL))).toContain('Sem punição');
+    expect(db['reservations']).toEqual([
+      expect.objectContaining({
+        tripId: 'trip-1',
+        passengerId: 'user-bia',
+        status: 'confirmed',
+        attendanceConfirmedAt: rideNow.toISOString(),
+      }),
+    ]);
+
+    // A vaga confirmada aparece na busca; a outra viagem continua com todas as vagas.
+    await openSearch(CENTRO, '2 vagas disponíveis');
+    expect(text(searchResult(BATEL))).toContain('2 vagas disponíveis');
   });
 });

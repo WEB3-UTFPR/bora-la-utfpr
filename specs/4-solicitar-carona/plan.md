@@ -67,7 +67,7 @@
   - Teste primeiro: `ride.service.spec.ts` prova que o veículo só é devolvido para quem tem reserva confirmada naquela viagem antes da saída; `trip-detail-page.spec.ts` prova que a placa completa e a cor aparecem para ele e não para visitante, motorista de outra viagem ou passageiro pendente.
   - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`, `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`.
 
-- [ ] **Tarefa 10 — Do pedido à reserva, ponta a ponta**
+- [x] **Tarefa 10 — Do pedido à reserva, ponta a ponta**
   - Cobre: CA1, CA3 e CA10 pelas telas, e CA4/CA5 num segundo caminho.
   - Teste primeiro: `app.spec.ts` prova pelo roteador: o passageiro entra, pede a carona no detalhe, sai; o motorista entra, aceita em "Minhas viagens"; as vagas caem na busca; o passageiro volta e vê "Confirmado" e a placa. Segundo caminho: aceite de última hora, confirmação do passageiro e o outro pedido do mesmo horário cancelado automaticamente.
   - Arquivos previstos: `app.spec.ts`.
