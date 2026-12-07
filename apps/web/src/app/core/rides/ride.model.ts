@@ -43,6 +43,8 @@ export interface Reservation {
  * Situação do pedido mostrada na tela. `'confirmed'` corresponde ao `accepted` gravado;
  * `'expired'` não é gravada: é calculada quando a saída passou com o pedido ainda pendente
  * ou aguardando confirmação (CA8).
+ *
+ * TODO #22: Na E3, o encerramento pela hora da saída passa a ser gravado no banco; aqui é só calculado na tela.
  */
 export type RideRequestSituation =
   | 'pending'

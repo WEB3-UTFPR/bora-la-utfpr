@@ -104,6 +104,8 @@ function idsFilter(ids: readonly string[]): string {
 /**
  * Situação de tela (plano, "Situação mostrada"): `accepted` aparece como `confirmed`, e pedido
  * ainda pendente ou aguardando com a saída já passada aparece como `expired`, sem gravar (CA8).
+ *
+ * TODO #22: Na E3, o encerramento pela hora da saída passa a ser gravado no banco.
  */
 function situationOf(
   status: RideRequestStatus,
@@ -126,6 +128,8 @@ function hasDeparted(trip: TripRecord, now: Date): boolean {
 /**
  * A viagem ainda comporta a reserva deste pedido? `null` quando sim (CA7, CA8). A reserva que uma
  * tentativa anterior do mesmo pedido já gravou não conta como vaga de outra pessoa.
+ *
+ * TODO #7: "Cancelada" é qualquer status além de `scheduled` até a US11 definir os status.
  */
 function seatRefusal(
   trip: TripRecord,
@@ -146,7 +150,11 @@ function seatRefusal(
   return null;
 }
 
-/** A viagem aceita pedidos desta pessoa? `null` quando sim. "Cancelada" é qualquer status além de `scheduled`. */
+/**
+ * A viagem aceita pedidos desta pessoa? `null` quando sim.
+ *
+ * TODO #7: "Cancelada" é qualquer status além de `scheduled` até a US11 definir os status.
+ */
 function tripRefusal(trip: TripRecord, passengerId: string, now: Date): RideServiceError | null {
   if (trip.driverId === passengerId) {
     return rideError('OWN_TRIP', OWN_TRIP_MESSAGE);
@@ -526,6 +534,9 @@ export class RideService {
    *
    * TODO #22: Na E3, uma consulta protegida do Supabase libera os campos conforme a reserva (RLS e
    * exposição seletiva de colunas); aqui a conferência é só do app.
+   *
+   * TODO #12: Placa e cor valem até a saída; o encerramento da viagem (US13) passa a definir esse
+   * limite.
    */
   confirmedVehicle(tripId: string): Observable<ConfirmedVehicle | null> {
     return defer(() => {
