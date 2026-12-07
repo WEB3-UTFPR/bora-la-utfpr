@@ -20,10 +20,13 @@ import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { TripRouteMap } from '../trip-route-map/trip-route-map';
 import { AuthService } from '../../../core/auth/auth';
 import {
+  ConfirmedVehicle,
   isRideServiceError,
+  RIDE_FAILED_MESSAGE,
   RideService,
   TRIP_FULL_MESSAGE,
 } from '../../../core/rides/ride.service';
+import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
 
 export const PUBLISHED_MESSAGE = 'Viagem publicada!';
 
@@ -47,6 +50,12 @@ interface RequestButton {
   reason: string | null;
 }
 
+/** Consulta de placa e cor (CA10): `failed` só quando a fonte de dados falhou (`RIDE_FAILED`). */
+type VehicleState =
+  | { status: 'none' }
+  | { status: 'loaded'; vehicle: ConfirmedVehicle }
+  | { status: 'failed' };
+
 type TripDetailState =
   | { status: 'loading' }
   | { status: 'loaded'; trip: PublicTrip }
@@ -55,7 +64,7 @@ type TripDetailState =
 
 @Component({
   selector: 'app-trip-detail-page',
-  imports: [DatePipe, I18nPluralPipe, RouterLink, Button, Message, TripRouteMap],
+  imports: [DatePipe, I18nPluralPipe, LicensePlatePipe, RouterLink, Button, Message, TripRouteMap],
   templateUrl: './trip-detail-page.html',
 })
 export class TripDetailPage {
@@ -103,6 +112,46 @@ export class TripDetailPage {
     const state = this.state();
     return state.status === 'failed' ? state.error : null;
   });
+
+  private readonly vehicleReload = signal<number>(0);
+
+  /**
+   * Placa e cor do veículo, só para o passageiro com reserva confirmada antes da saída (CA10). O
+   * visitante e o motorista da viagem não consultam. Sem reserva confirmada, nada aparece. Falha
+   * da fonte de dados mostra a mensagem com "Tentar novamente", que refaz só esta consulta;
+   * defeito interno vai para o `ErrorHandler` e nada aparece.
+   */
+  private readonly vehicleState = toSignal(
+    combineLatest([toObservable(this.trip), toObservable(this.vehicleReload)]).pipe(
+      switchMap(([trip]) =>
+        trip && !trip.isOwnTrip && this.authService.isSignedIn()
+          ? this.rideService.confirmedVehicle(trip.id).pipe(
+              map(
+                (vehicle): VehicleState =>
+                  vehicle ? { status: 'loaded', vehicle } : { status: 'none' },
+              ),
+              catchError((error: unknown) => {
+                if (isRideServiceError(error)) {
+                  return of<VehicleState>({ status: 'failed' });
+                }
+                this.errorHandler.handleError(error);
+                return of<VehicleState>({ status: 'none' });
+              }),
+            )
+          : of<VehicleState>({ status: 'none' }),
+      ),
+    ),
+    { initialValue: { status: 'none' } as VehicleState },
+  );
+
+  protected readonly vehicle = computed<ConfirmedVehicle | null>(() => {
+    const state = this.vehicleState();
+    return state.status === 'loaded' ? state.vehicle : null;
+  });
+  protected readonly vehicleFailed = computed<boolean>(
+    () => this.vehicleState().status === 'failed',
+  );
+  protected readonly vehicleFailedMessage = RIDE_FAILED_MESSAGE;
 
   /** Pedido feito nesta viagem; abrir outra viagem na mesma tela recomeça do zero. */
   protected readonly rideRequest = linkedSignal<string, RideRequestState>({
@@ -152,6 +201,11 @@ export class TripDetailPage {
 
   onRetry(): void {
     this.reload.update((count) => count + 1);
+  }
+
+  /** Refaz só a consulta de placa e cor; a viagem continua na tela. */
+  onRetryVehicle(): void {
+    this.vehicleReload.update((count) => count + 1);
   }
 
   /** Visitante vai para a entrada e volta para esta viagem (CA11); quem entrou faz o pedido (CA1). */

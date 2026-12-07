@@ -1516,6 +1516,118 @@ describe('RideService', () => {
       });
     });
   });
+
+  describe('confirmedVehicle (CA10)', () => {
+    const CONFIRMED_URL = `${API}/reservations?tripId=trip-a&passengerId=${PASSENGER.id}&status=confirmed`;
+
+    function confirmedReservation(): Record<string, unknown> {
+      return {
+        id: 'res-1',
+        rideRequestId: 'req-1',
+        tripId: 'trip-a',
+        passengerId: PASSENGER.id,
+        confirmedAt: '2099-01-14T10:00:00.000Z',
+        status: 'confirmed',
+        attendanceConfirmedAt: null,
+        participated: null,
+      };
+    }
+
+    const VEHICLE_RECORD = {
+      id: 'vehicle-3',
+      userId: 'user-driver-3',
+      licensePlate: 'XYZ9K88',
+      color: 'Branco',
+      passengerCapacity: 4,
+    };
+
+    function load(tripId = 'trip-a'): { vehicle: unknown; error: unknown; done: boolean } {
+      const outcome: { vehicle: unknown; error: unknown; done: boolean } = {
+        vehicle: undefined,
+        error: null,
+        done: false,
+      };
+      service.confirmedVehicle(tripId).subscribe({
+        next: (vehicle) => (outcome.vehicle = vehicle),
+        error: (error: unknown) => (outcome.error = error),
+        complete: () => (outcome.done = true),
+      });
+      return outcome;
+    }
+
+    it('should give only plate and color to the passenger with a confirmed reservation before departure', () => {
+      const outcome = load();
+
+      httpMock.expectOne(CONFIRMED_URL).flush([confirmedReservation()]);
+      httpMock.expectOne(`${API}/trips/trip-a`).flush(tripRecord('trip-a'));
+      httpMock.expectOne(`${API}/vehicles/vehicle-3`).flush(VEHICLE_RECORD);
+
+      expect(outcome.vehicle).toEqual({ licensePlate: 'XYZ9K88', color: 'Branco' });
+      expect(outcome.error).toBeNull();
+      expect(outcome.done).toBe(true);
+    });
+
+    it('should give null, without reading the trip or the vehicle, when the person has no confirmed reservation on the trip', () => {
+      const outcome = load();
+
+      httpMock.expectOne(CONFIRMED_URL).flush([]);
+
+      expect(outcome.vehicle).toBeNull();
+      expect(outcome.error).toBeNull();
+      httpMock.expectNone(`${API}/trips/trip-a`);
+      httpMock.expectNone(`${API}/vehicles/vehicle-3`);
+    });
+
+    it.each([
+      ['at the departure time', NOW.toISOString()],
+      ['after the departure', '2099-01-15T08:00:00.000Z'],
+    ])('should give null %s, without reading the vehicle', (_label, departureAt) => {
+      const outcome = load();
+
+      httpMock.expectOne(CONFIRMED_URL).flush([confirmedReservation()]);
+      httpMock.expectOne(`${API}/trips/trip-a`).flush(tripRecord('trip-a', { departureAt }));
+
+      expect(outcome.vehicle).toBeNull();
+      expect(outcome.error).toBeNull();
+      httpMock.expectNone(`${API}/vehicles/vehicle-3`);
+    });
+
+    it.each([
+      ['the reservations', 0],
+      ['the trip', 1],
+      ['the vehicle', 2],
+    ])('should normalize a failure reading %s to RIDE_FAILED', (_label, failingStep) => {
+      const outcome = load();
+      const steps = [
+        () => httpMock.expectOne(CONFIRMED_URL),
+        () => httpMock.expectOne(`${API}/trips/trip-a`),
+        () => httpMock.expectOne(`${API}/vehicles/vehicle-3`),
+      ];
+      const answers = [[confirmedReservation()], tripRecord('trip-a')];
+
+      for (let step = 0; step < failingStep; step++) {
+        steps[step]().flush(answers[step]);
+      }
+      steps[failingStep]().error(new ProgressEvent('error'));
+
+      expect(outcome.error).toEqual({
+        code: 'RIDE_FAILED',
+        message: RIDE_FAILED_MESSAGE,
+      } satisfies RideServiceError);
+      expect(outcome.vehicle).toBeUndefined();
+    });
+
+    it('should treat a call without a signed-in person as a defect, without querying', () => {
+      currentUser.set(null);
+      isSignedIn.set(false);
+
+      const outcome = load();
+
+      expect(outcome.error).toBeInstanceOf(Error);
+      expect(isRideServiceError(outcome.error)).toBe(false);
+      httpMock.expectNone(() => true);
+    });
+  });
 });
 
 describe('isRideServiceError', () => {

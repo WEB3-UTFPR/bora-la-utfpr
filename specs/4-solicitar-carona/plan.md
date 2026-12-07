@@ -62,7 +62,7 @@
   - Teste primeiro: `my-trips-page.spec.ts` prova a lista dos meus pedidos com cada situação da tabela da spec; "Confirmar" e "Recusar" só em "Aguardando sua confirmação"; os cancelados automaticamente sem punição; o estado vazio; falha com nova tentativa.
   - Arquivos previstos: `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `styles.css`.; e, autorizado por Gabriel durante a tarefa, `app.spec.ts` (só para responder a nova consulta dos pedidos do passageiro no teste de `/my-trips`).
 
-- [ ] **Tarefa 9 — Placa e cor para o passageiro confirmado**
+- [x] **Tarefa 9 — Placa e cor para o passageiro confirmado**
   - Cobre: CA10.
   - Teste primeiro: `ride.service.spec.ts` prova que o veículo só é devolvido para quem tem reserva confirmada naquela viagem antes da saída; `trip-detail-page.spec.ts` prova que a placa completa e a cor aparecem para ele e não para visitante, motorista de outra viagem ou passageiro pendente.
   - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`, `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`.

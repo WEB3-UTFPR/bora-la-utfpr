@@ -31,11 +31,25 @@ export const RIDE_CLOCK = new InjectionToken<() => Date>('RIDE_CLOCK', {
 interface TripRecord {
   id: string;
   driverId: string;
+  vehicleId: string;
   origin: string;
   destination: string;
   departureAt: string;
   offeredSeats: number;
   status: 'scheduled' | 'active' | 'completed' | 'cancelled';
+}
+
+/** Só o que o passageiro confirmado vê do veículo (`/vehicles`); o resto nunca sai daqui. */
+interface VehicleRecord {
+  id: string;
+  licensePlate: string;
+  color: string;
+}
+
+/** Placa completa e cor, só para o passageiro com reserva confirmada (CA10, RN28). */
+export interface ConfirmedVehicle {
+  licensePlate: string;
+  color: string;
 }
 
 /** Só o que as listas leem do perfil (`/users`); o sobrenome e o resto nunca saem daqui. */
@@ -503,6 +517,43 @@ export class RideService {
         decidedAt: now.toISOString(),
       })
       .pipe(catchError(toRideFailed));
+  }
+
+  /**
+   * Placa e cor do veículo da viagem para a pessoa da sessão (CA10, RN28): só com reserva
+   * confirmada nela e antes da saída; nos outros casos devolve `null`, que não é erro. A viagem
+   * pública (`PublicTrip`) nunca leva esses campos. Só erro HTTP vira `RIDE_FAILED`.
+   *
+   * TODO #22: Na E3, uma consulta protegida do Supabase libera os campos conforme a reserva (RLS e
+   * exposição seletiva de colunas); aqui a conferência é só do app.
+   */
+  confirmedVehicle(tripId: string): Observable<ConfirmedVehicle | null> {
+    return defer(() => {
+      const passenger = encodeURIComponent(this.sessionUserId());
+      const trip = encodeURIComponent(tripId);
+
+      return this.http
+        .get<
+          Reservation[]
+        >(`${this.apiBaseUrl}/reservations?tripId=${trip}&passengerId=${passenger}&status=confirmed`)
+        .pipe(
+          switchMap((reservations) =>
+            reservations.length === 0
+              ? of(null)
+              : this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${trip}`),
+          ),
+          switchMap((record) =>
+            !record || hasDeparted(record, this.clock())
+              ? of(null)
+              : this.http
+                  .get<VehicleRecord>(
+                    `${this.apiBaseUrl}/vehicles/${encodeURIComponent(record.vehicleId)}`,
+                  )
+                  .pipe(map(({ licensePlate, color }) => ({ licensePlate, color }))),
+          ),
+          catchError(toRideFailed),
+        );
+    });
   }
 
   /** Pedidos feitos pela pessoa da sessão ("Meus pedidos"), com o primeiro nome do motorista. */
