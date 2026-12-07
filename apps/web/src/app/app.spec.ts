@@ -452,12 +452,16 @@ describe('App', () => {
       await vi.waitFor(() => expect(router.url).toBe('/my-trips'));
       await settle(fixture);
       httpMock.expectOne('http://localhost:3000/trips?driverId=user-demo-1').flush([]);
+      httpMock.expectOne('http://localhost:3000/rideRequests?passengerId=user-demo-1').flush([]);
       await settle(fixture);
 
       const compiled = fixture.nativeElement as HTMLElement;
       expect(compiled.querySelector('h1')?.textContent).toContain('Minhas viagens');
       expect(compiled.querySelector('main')?.textContent).toContain(
         'Nenhum pedido recebido nas suas viagens.',
+      );
+      expect(compiled.querySelector('main')?.textContent).toContain(
+        'Você ainda não pediu nenhuma carona.',
       );
       const myTripsLink = Array.from(
         compiled.querySelectorAll<HTMLAnchorElement>('header nav a'),

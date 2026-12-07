@@ -57,10 +57,10 @@
   - Teste primeiro: `my-trips-page.spec.ts` prova a lista de pedidos recebidos com o primeiro nome e a situação; "Aceitar" e "Recusar" chamando o serviço e atualizando a situação; as mensagens de lotada, cancelada e encerrada; o estado vazio; falha com nova tentativa e botões desabilitados durante a ação. `navigation.spec.ts` prova o link "Minhas viagens" só para quem entrou; `app.spec.ts` prova que `/my-trips` pede login.
   - Arquivos previstos: `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `app.routes.ts`, `shared/layout/navigation/navigation.html`, `.spec.ts`, `app.spec.ts`, `styles.css`.; e, pelo apontamento A aceito na revisão, `core/rides/ride.model.ts` ou `ride.service.ts` com o `.spec.ts` (reconhecedor `isRideServiceError` exportado) e `features/trips/trip-detail/trip-detail-page.ts` (passa a usá-lo).
 
-- [ ] **Tarefa 8 — "Minhas viagens": meus pedidos (passageiro)**
+- [x] **Tarefa 8 — "Minhas viagens": meus pedidos (passageiro)**
   - Cobre: CA2, CA4, CA5, CA6 e CA8 (tela do passageiro) e CA12.
   - Teste primeiro: `my-trips-page.spec.ts` prova a lista dos meus pedidos com cada situação da tabela da spec; "Confirmar" e "Recusar" só em "Aguardando sua confirmação"; os cancelados automaticamente sem punição; o estado vazio; falha com nova tentativa.
-  - Arquivos previstos: `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `styles.css`.
+  - Arquivos previstos: `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `styles.css`.; e, autorizado por Gabriel durante a tarefa, `app.spec.ts` (só para responder a nova consulta dos pedidos do passageiro no teste de `/my-trips`).
 
 - [ ] **Tarefa 9 — Placa e cor para o passageiro confirmado**
   - Cobre: CA10.

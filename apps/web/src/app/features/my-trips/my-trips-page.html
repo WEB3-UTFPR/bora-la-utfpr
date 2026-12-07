@@ -55,4 +55,64 @@
       <p role="status">Carregando os pedidos recebidos...</p>
     }
   </section>
+
+  <section class="my-trips-section" aria-labelledby="my-requests-heading">
+    <h2 id="my-requests-heading">Meus pedidos</h2>
+
+    @if (myRequests(); as requests) {
+      @if (requests.length === 0) {
+        <p class="my-trips-empty" role="status">{{ emptyMyRequestsMessage }}</p>
+      } @else {
+        <ul class="my-trips-list">
+          @for (request of requests; track request.id) {
+            <li class="my-trips-card">
+              <div class="my-trips-card-info">
+                <strong class="my-trips-person">{{ request.otherPersonFirstName }}</strong>
+                <span>{{ request.trip.origin }} → {{ request.trip.destination }}</span>
+                <span class="my-trips-details">
+                  Saída: {{ request.trip.departureAt | date: 'dd/MM/yyyy HH:mm' }}
+                </span>
+                <span class="my-trips-situation">{{ situationLabels[request.situation] }}</span>
+                @if (request.situation === 'auto-cancelled') {
+                  <span class="my-trips-details">
+                    Outra reserva sua no mesmo horário foi confirmada. Sem punição.
+                  </span>
+                }
+              </div>
+              @if (request.situation === 'awaiting-confirmation') {
+                <div class="my-trips-actions">
+                  <p-button
+                    type="button"
+                    label="Confirmar"
+                    [disabled]="answering()"
+                    (onClick)="onConfirm(request.id)"
+                  />
+                  <p-button
+                    type="button"
+                    label="Recusar"
+                    severity="secondary"
+                    [outlined]="true"
+                    [disabled]="answering()"
+                    (onClick)="onRefuse(request.id)"
+                  />
+                </div>
+              }
+              @if (answerError(request.id); as message) {
+                <div role="alert">
+                  <p-message severity="error" [text]="message" />
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      }
+    } @else if (myRequestsFailure(); as message) {
+      <div class="my-trips-alert" role="alert">
+        <p-message severity="error" [text]="message" />
+        <p-button type="button" label="Tentar novamente" (onClick)="onRetryMyRequests()" />
+      </div>
+    } @else {
+      <p role="status">Carregando os seus pedidos...</p>
+    }
+  </section>
 </section>
