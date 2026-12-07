@@ -250,6 +250,7 @@ describe('App', () => {
       'Caronas',
       'Oferecer carona',
       'Meus veículos',
+      'Minhas viagens',
     ]);
     expect(compiled.querySelector('h1')?.textContent).toContain('Meus veículos');
   });
@@ -434,6 +435,34 @@ describe('App', () => {
       expect((fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent).toContain(
         'Oferecer carona',
       );
+    });
+
+    it('should ask who has not signed in to sign in when opening /my-trips by URL, and come back to it afterwards (US08)', async () => {
+      const account = await demoAccount();
+      const fixture = TestBed.createComponent(App);
+      const router = TestBed.inject(Router);
+
+      await router.navigateByUrl('/my-trips');
+      await settle(fixture);
+
+      expect(router.url).toBe('/auth/sign-in?returnUrl=%2Fmy-trips');
+      httpMock.expectNone('http://localhost:3000/trips?driverId=user-demo-1');
+
+      await submitSignIn(fixture, account);
+      await vi.waitFor(() => expect(router.url).toBe('/my-trips'));
+      await settle(fixture);
+      httpMock.expectOne('http://localhost:3000/trips?driverId=user-demo-1').flush([]);
+      await settle(fixture);
+
+      const compiled = fixture.nativeElement as HTMLElement;
+      expect(compiled.querySelector('h1')?.textContent).toContain('Minhas viagens');
+      expect(compiled.querySelector('main')?.textContent).toContain(
+        'Nenhum pedido recebido nas suas viagens.',
+      );
+      const myTripsLink = Array.from(
+        compiled.querySelectorAll<HTMLAnchorElement>('header nav a'),
+      ).find((link) => link.textContent?.trim() === 'Minhas viagens');
+      expect(myTripsLink?.getAttribute('aria-current')).toBe('page');
     });
 
     it('should take a person with pending e-mail to the search with the pending notice instead of /vehicles or /trips/new (CA6, RN03)', async () => {

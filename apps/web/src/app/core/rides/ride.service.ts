@@ -8,6 +8,7 @@ import {
   RideRequest,
   RideRequestSituation,
   RideRequestStatus,
+  RideErrorCode,
   RideRequestSummary,
   RideServiceError,
 } from './ride.model';
@@ -51,6 +52,27 @@ function rideError(code: RideServiceError['code'], message: string): RideService
 }
 
 const RIDE_FAILED_ERROR = rideError('RIDE_FAILED', RIDE_FAILED_MESSAGE);
+
+/** Todos os códigos de `RideErrorCode`: o `Record` faz o compilador cobrar um código novo. */
+const RIDE_ERROR_CODES: Record<RideErrorCode, true> = {
+  RIDE_FAILED: true,
+  TRIP_FULL: true,
+  TRIP_CANCELLED: true,
+  TRIP_DEPARTED: true,
+  ALREADY_REQUESTED: true,
+  OWN_TRIP: true,
+};
+
+/** Erro normalizado do `RideService`; qualquer outro é defeito interno. */
+export function isRideServiceError(error: unknown): error is RideServiceError {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return (
+    typeof code === 'string' && Object.hasOwn(RIDE_ERROR_CODES, code) && typeof message === 'string'
+  );
+}
 
 /**
  * Só a falha da fonte de dados (`HttpErrorResponse`) vira `RIDE_FAILED` (architecture §2.1).

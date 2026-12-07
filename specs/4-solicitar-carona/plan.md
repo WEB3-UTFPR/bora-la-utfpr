@@ -52,10 +52,10 @@
   - Teste primeiro: `trip-detail-page.spec.ts` prova o pedido com "Pedido enviado…"; visitante levado a `/auth/sign-in?returnUrl=/trips/<id>`; botão desligado com o motivo para pendente e bloqueado; sem botão na própria viagem; mensagem de pedido duplicado; falha com nova tentativa; botão desabilitado durante o envio.
   - Arquivos previstos: `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `styles.css`; e, decidido por Gabriel durante a tarefa, `core/trips/trip.model.ts`, `trip.service.ts` e `.spec.ts` (o `PublicTrip` ganha `isOwnTrip`, calculado com a sessão, sem expor o id do motorista) e `core/auth/auth.ts` (fechar o `// TODO #4` da permissão de pedir carona); e, pelo apontamento A aceito na revisão, `features/auth/sign-in/sign-in.ts` e `.spec.ts` (conta pendente ou bloqueada também volta para o detalhe da viagem depois de entrar).
 
-- [ ] **Tarefa 7 — "Minhas viagens": pedidos recebidos (motorista)**
+- [x] **Tarefa 7 — "Minhas viagens": pedidos recebidos (motorista)**
   - Cobre: CA1, CA3, CA6, CA7, CA8 e CA12 (tela do motorista).
   - Teste primeiro: `my-trips-page.spec.ts` prova a lista de pedidos recebidos com o primeiro nome e a situação; "Aceitar" e "Recusar" chamando o serviço e atualizando a situação; as mensagens de lotada, cancelada e encerrada; o estado vazio; falha com nova tentativa e botões desabilitados durante a ação. `navigation.spec.ts` prova o link "Minhas viagens" só para quem entrou; `app.spec.ts` prova que `/my-trips` pede login.
-  - Arquivos previstos: `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `app.routes.ts`, `shared/layout/navigation/navigation.html`, `.spec.ts`, `app.spec.ts`, `styles.css`.
+  - Arquivos previstos: `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `app.routes.ts`, `shared/layout/navigation/navigation.html`, `.spec.ts`, `app.spec.ts`, `styles.css`.; e, pelo apontamento A aceito na revisão, `core/rides/ride.model.ts` ou `ride.service.ts` com o `.spec.ts` (reconhecedor `isRideServiceError` exportado) e `features/trips/trip-detail/trip-detail-page.ts` (passa a usá-lo).
 
 - [ ] **Tarefa 8 — "Minhas viagens": meus pedidos (passageiro)**
   - Cobre: CA2, CA4, CA5, CA6 e CA8 (tela do passageiro) e CA12.

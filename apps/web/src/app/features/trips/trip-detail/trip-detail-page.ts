@@ -19,8 +19,11 @@ import { TripService } from '../../../core/trips/trip.service';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { TripRouteMap } from '../trip-route-map/trip-route-map';
 import { AuthService } from '../../../core/auth/auth';
-import { RideErrorCode, RideServiceError } from '../../../core/rides/ride.model';
-import { RideService, TRIP_FULL_MESSAGE } from '../../../core/rides/ride.service';
+import {
+  isRideServiceError,
+  RideService,
+  TRIP_FULL_MESSAGE,
+} from '../../../core/rides/ride.service';
 
 export const PUBLISHED_MESSAGE = 'Viagem publicada!';
 
@@ -29,25 +32,6 @@ export const RIDE_REQUESTED_MESSAGE = 'Pedido enviado. Acompanhe a resposta em M
 
 export const UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE =
   'Algo deu errado ao solicitar a carona. Toque em "Solicitar carona" de novo.';
-
-const RIDE_ERROR_CODES: readonly RideErrorCode[] = [
-  'RIDE_FAILED',
-  'TRIP_FULL',
-  'TRIP_CANCELLED',
-  'TRIP_DEPARTED',
-  'ALREADY_REQUESTED',
-  'OWN_TRIP',
-];
-
-/** Erro normalizado do `RideService`; qualquer outro é defeito interno. */
-function isRideServiceError(error: unknown): error is RideServiceError {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    RIDE_ERROR_CODES.includes((error as { code?: unknown }).code as RideErrorCode) &&
-    typeof (error as { message?: unknown }).message === 'string'
-  );
-}
 
 /** Andamento do pedido de carona feito nesta tela (US08). */
 type RideRequestState =

@@ -35,6 +35,7 @@ describe('Navigation', () => {
           { path: 'auth/sign-up', component: FakeNoop },
           { path: 'auth/sign-in', component: FakeNoop },
           { path: 'trips', component: FakeNoop },
+          { path: 'my-trips', component: FakeNoop },
         ]),
         { provide: AuthService, useValue: { isSignedIn, currentUser, signOut } },
       ],
@@ -102,7 +103,32 @@ describe('Navigation', () => {
     expect(compiled.querySelector('nav')?.textContent).toContain('Ana');
     expect(compiled.querySelector('nav')?.textContent).not.toContain('Souza');
     expect(signOutButton(compiled)).toBeTruthy();
-    expect(linkTexts(compiled)).toEqual(['Caronas', 'Oferecer carona', 'Meus veículos']);
+    expect(linkTexts(compiled)).toEqual([
+      'Caronas',
+      'Oferecer carona',
+      'Meus veículos',
+      'Minhas viagens',
+    ]);
+  });
+
+  it('should show "Minhas viagens" pointing to /my-trips only to whoever is signed in (US08)', () => {
+    const fixture = TestBed.createComponent(Navigation);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(linkTexts(compiled)).not.toContain('Minhas viagens');
+
+    signIn();
+    fixture.detectChanges();
+
+    const myTrips = Array.from(compiled.querySelectorAll('a')).find(
+      (link) => link.textContent?.trim() === 'Minhas viagens',
+    );
+    expect(myTrips?.getAttribute('href')).toBe('/my-trips');
+
+    isSignedIn.set(false);
+    currentUser.set(null);
+    fixture.detectChanges();
+    expect(linkTexts(compiled)).not.toContain('Minhas viagens');
   });
 
   it('should go back to "Entrar" and "Criar conta" when the session ends', () => {

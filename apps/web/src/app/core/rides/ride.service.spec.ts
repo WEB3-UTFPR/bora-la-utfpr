@@ -8,6 +8,7 @@ import { User } from '../auth/auth.model';
 import { RideRequest, RideRequestSummary, RideServiceError } from './ride.model';
 import {
   ALREADY_REQUESTED_MESSAGE,
+  isRideServiceError,
   OWN_TRIP_MESSAGE,
   RIDE_CLOCK,
   RIDE_FAILED_MESSAGE,
@@ -1514,5 +1515,28 @@ describe('RideService', () => {
         );
       });
     });
+  });
+});
+
+describe('isRideServiceError', () => {
+  it.each([
+    'RIDE_FAILED',
+    'TRIP_FULL',
+    'TRIP_CANCELLED',
+    'TRIP_DEPARTED',
+    'ALREADY_REQUESTED',
+    'OWN_TRIP',
+  ])('recognizes the normalized error %s', (code) => {
+    expect(isRideServiceError({ code, message: 'Mensagem' })).toBe(true);
+  });
+
+  it.each([
+    ['an unknown code', { code: 'ROUTE_FAILED', message: 'Mensagem' }],
+    ['a missing message', { code: 'TRIP_FULL' }],
+    ['a plain Error', new Error('boom')],
+    ['null', null],
+    ['a string', 'TRIP_FULL'],
+  ])('treats %s as an internal defect', (_, error) => {
+    expect(isRideServiceError(error)).toBe(false);
   });
 });
