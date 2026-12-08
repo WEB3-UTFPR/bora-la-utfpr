@@ -79,7 +79,7 @@ erDiagram
 
 ## Aplicação em produção
 
-URL_VERCEL_PENDENTE
+https://bora-la-utfpr-app.vercel.app
 
 A API de demonstração (json-server) roda no Render (`https://bora-la-utfpr.onrender.com`) e
 "dorme" após 15 minutos sem acesso no plano grátis: a primeira requisição depois
