@@ -260,6 +260,7 @@ português. Esta tabela é planejamento, não evidência de telas implementadas.
 | Minhas viagens | `/my-trips` | autenticado; ações conforme permissões | US08, US10, US11, US13 |
 | Conversas | `/conversations`, `/conversations/:conversationId` | autenticado e participante da conversa | US09 |
 | Conta | `/account` | autenticado; situação da conta e avisos | US12 |
+| Não encontrada | `/not-found` e `**` (última rota) | público; endereço ou viagem inexistente | #36 |
 
 `/auth` organiza rotas filhas de autenticação; `/trips`, `/vehicles` e
 `/conversations` organizam suas rotas filhas por domínio. O layout compartilhado
@@ -418,11 +419,11 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 
 | História | Rota | Componente | Service / contrato | Dados (MVP) |
 | :------- | :--- | :--------- | :----------------- | :---------- |
-| US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | `db.json`: coleções `vehicles` e `trips` |
+| US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | Supabase: tabela `vehicles` com RLS (#36); `db.json`: `trips` |
 | US04 (#5) | `/vehicles/new` | `VehiclesPage` com `VehicleForm` (`showForm` via rota) | idem | idem |
 | US07 (#9) | `/` → `/trips` | `AppShell` (`shared/layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
 | US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
-| US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
+| US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer`; desde a #36, `tripResolver` busca a viagem antes da tela e manda a viagem inexistente (`TRIP_NOT_FOUND`) para `/not-found` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
 | US05 (#6) | `/trips/new` | `TripFormPage` (`features/trips/trip-form/`), link "Oferecer carona" no `AppShell` | `TripService.publishTrip` (`POST /trips`, `status: 'scheduled'`); `RouteService.calculateRoute` (rota de exemplo, `core/trips/`); `AddressService.lookupCep` (ViaCEP, `core/address/`); `VehicleService` | `db.json`: `vehicles`, `places` e `trips` (com `driverId`, `vehicleId`, `meetingAddress`) |
 | US05 (#6) | `/trips/:tripId` | `TripDetailPage` mostra "Viagem publicada!" quando chega pelo `state` da navegação | — | — |
 | US06 (#8) | `/trips/new` | `TripFormPage` com a escolha "Viagem Avulsa" / "Recorrente (Semestre)", dias de segunda a sábado e horário único ou por dia | `TripService.publishSchedule` (`POST /recurringSchedules` e um `POST /trips` por ocorrência; na nova tentativa, `GET`, `PUT` e acerto das viagens); `buildOccurrences` (`core/trips/recurrence.ts`) | `db.json`: coleção `recurringSchedules`; `trips` com `recurringScheduleId` |
@@ -435,7 +436,7 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US03 (#15) | `/auth/sign-in` | `SignIn` ganha o link "Esqueci minha senha?" | — | — |
 | US03 (#15) | `/auth/forgot-password` | `ForgotPassword` (`features/auth/forgot-password/`): e-mail, a mesma frase com ou sem conta e a caixa de entrada simulada | `AuthService.requestPasswordReset` (`GET /mockAuthAccounts?email=`; com conta, `MockAuthData.issuePasswordResetLink` num único `PATCH`); `extractLinkToken` (`core/auth/link-token.ts`) | `db.json`: `mockAuthAccounts` com `passwordResetLinks` (opcional: `token`, `issuedAt`, `expiresAt`, `status`) |
 | US03 (#15) | `/auth/reset-password?token=` | `ResetPassword` (`features/auth/reset-password/`): confere o link ao abrir; nova senha e confirmação | `AuthService.checkPasswordResetToken`, `AuthService.resetPassword` (sal e resumo novos e link `used` num único `PATCH`; códigos `RESET_CHECK_FAILED`, `RESET_FAILED`, `RESET_UNKNOWN`) | idem |
-| US08 (#4) | `/trips/:tripId` | `TripDetailPage` ganha o botão "Solicitar carona" (visitante vai a `/auth/sign-in?returnUrl=`; pendente, bloqueado ou viagem lotada veem o botão desligado com o motivo; sem botão na própria viagem) e, para o passageiro com reserva confirmada, placa (com `LicensePlatePipe`) e cor | `RideService` (`core/rides/`): `requestRide`, `confirmedVehicle`, `isRideServiceError`; `TripService.getPublicTrip` desconta as reservas confirmadas e devolve `isOwnTrip` (sem expor `driverId`) | `db.json`: coleções `rideRequests` e `reservations`; `vehicles` |
+| US08 (#4) | `/trips/:tripId` | `TripDetailPage` ganha o botão "Solicitar carona" (visitante vai a `/auth/sign-in?returnUrl=`; pendente, bloqueado ou viagem lotada veem o botão desligado com o motivo; sem botão na própria viagem) e, para o passageiro com reserva confirmada, placa (com `LicensePlatePipe`) e cor | `RideService` (`core/rides/`): `requestRide`, `confirmedVehicle`, `isRideServiceError`; `TripService.getPublicTrip` desconta as reservas confirmadas e devolve `isOwnTrip` (sem expor `driverId`) | `db.json`: coleções `rideRequests` e `reservations`; placa e cor da tabela `vehicles` do Supabase (#36) |
 | US08 (#4) | `/trips` | `TripsPage`: vagas disponíveis = oferecidas − reservas confirmadas; viagem lotada sai da busca (RN27) | `TripService.search` (uma consulta `reservations?tripId:in=…&status=confirmed`) | `db.json`: `reservations` |
 | US08 (#4) | `/my-trips` | `MyTripsPage` (`features/my-trips/`), com `signedInGuard` e link "Minhas viagens" no menu: "Pedidos recebidos" (motorista: "Aceitar"/"Recusar") e "Meus pedidos" (passageiro: "Confirmar"/"Recusar" na última hora) | `RideService`: `listReceivedRequests`, `listMyRequests`, `accept`, `decline`, `confirm`, `refuse`; relógio injetável `RIDE_CLOCK` | `db.json`: `rideRequests`, `reservations`, `trips`, `users` |
 | US08 (#4) | `/auth/sign-in` | `SignIn` volta ao detalhe da viagem (`/trips/<id>`) também para conta pendente ou bloqueada; as demais páginas seguem a regra da US02 | — | — |
@@ -445,6 +446,8 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. Desde a US02, veículos e
 viagens usam o perfil de quem entrou (`AuthService.currentUser`); sem sessão, nada é
 buscado nem gravado.
+
+Apoio da #36: `NotFoundPage` (`features/not-found/`) nas rotas `/not-found` e `**`, e `ConnectivityService` (`core/connectivity/`) com o aviso "Você está sem conexão" no `AppShell` (ID3).
 
 Apoio da US07: a URL base do json-server fica num único `InjectionToken`
 (`API_BASE_URL`, `core/api/`), usado por todos os Services (`// TODO #22`).
@@ -532,7 +535,7 @@ infração.
 | 2026-12-08 | 1.9.0 | US11 implementada: `CancellationService` (`core/rides/`), coleções `cancellations` e `infractions`, `isLate` no glossário de `Cancellation`, "Cancelar" em `/my-trips`, "Viagens que ofereço" e "Cancelar viagem" com "Apenas hoje" em `/trips/:tripId`. |
 | 2026-12-08 | 1.10.0 | #22 (Atividade 14): entrar, lembrar, sair e criar conta pelo Supabase Auth (`SUPABASE_CLIENT`, `RememberMeStorage`, `environments/environment.ts` só com a chave publicável); `authInterceptor` leva o token só ao `API_BASE_URL`; perfil continua no json-server ligado por `authUserId`. Confirmação de e-mail e redefinição de senha seguem simuladas (`// TODO #22`). |
 | 2026-12-08 | 1.10.1 | Publicação (manutenção): app na Vercel (`vercel.json`, fallback SPA) e json-server de demonstração no Render (§5.3); `API_BASE_URL` lê `environment.apiBaseUrl`, com `environment.development.ts` por `fileReplacements`. |
-| 2026-12-08 | 1.11.0 | #36: veículos na tabela `vehicles` do Supabase; §2.1 passa a dizer que, na E3, os Services leem e gravam os dados do Supabase pelo `SUPABASE_CLIENT` (supabase-js) e convertem os erros ao padrão do app, com o `HttpClient` e o interceptor só para o json-server. |
+| 2026-12-08 | 1.11.0 | #36: veículos na tabela `vehicles` do Supabase; §2.1 passa a dizer que, na E3, os Services leem e gravam os dados do Supabase pelo `SUPABASE_CLIENT` (supabase-js) e convertem os erros ao padrão do app, com o `HttpClient` e o interceptor só para o json-server. Também: exceção temporária de leitura de `vehicles` (§2.1), `tripResolver` em `/trips/:tripId`, `NotFoundPage` e aviso de sem conexão (§6). |
 
 ## Conferência das declarações exigidas pela disciplina
 
