@@ -20,6 +20,7 @@ import {
   User,
 } from './auth.model';
 import { hashPassword } from './password-hash';
+import { API_BASE_URL } from '../api/api-base-url';
 
 describe('MockAuthData', () => {
   let service: MockAuthData;
@@ -1075,5 +1076,15 @@ describe('MockAuthData', () => {
       req.flush({ ...account, ...body });
       await expect(saved).resolves.toEqual({ ...account, ...body });
     });
+  });
+});
+
+describe('AUTH_API_URL', () => {
+  it('should reuse the API_BASE_URL address', () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: API_BASE_URL, useValue: 'https://api.example.test' }],
+    });
+
+    expect(TestBed.inject(AUTH_API_URL)).toBe('https://api.example.test');
   });
 });
