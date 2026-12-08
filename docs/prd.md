@@ -85,7 +85,7 @@ meu e-mail **para que** eu possa participar das viagens.
 
 **Regras relacionadas:** RN02, RN03.
 
-### US02 — Entrar e sair da conta · `Must Have` · `M` · Status: `Ready`
+### US02 — Entrar e sair da conta · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa cadastrada, **eu quero** entrar e sair da minha conta, escolhendo
 se desejo permanecer conectada, **para que** eu possa acessar minhas caronas e
@@ -103,7 +103,7 @@ viagens.
 
 **Regras relacionadas:** RN03, RN18.
 
-### US03 — Redefinir a senha · `Must Have` · `S` · Status: `Ready`
+### US03 — Redefinir a senha · `Must Have` · `S` · Status: `Live`
 
 **Como** pessoa cadastrada que esqueceu a senha, **eu quero** receber um link no
 meu e-mail **para que** eu possa definir uma nova senha e recuperar o acesso.
@@ -119,7 +119,7 @@ meu e-mail **para que** eu possa definir uma nova senha e recuperar o acesso.
 
 **Regras relacionadas:** RN03.
 
-### US04 — Cadastrar e remover veículos · `Must Have` · `M` · Status: `Ready`
+### US04 — Cadastrar e remover veículos · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa cadastrada, **eu quero** gerenciar meus veículos **para que** eu
 possa escolher com qual deles oferecerei caronas.
@@ -136,7 +136,7 @@ possa escolher com qual deles oferecerei caronas.
 
 **Regras relacionadas:** RN04, RN05.
 
-### US05 — Publicar uma viagem avulsa · `Must Have` · `M` · Status: `Ready`
+### US05 — Publicar uma viagem avulsa · `Must Have` · `M` · Status: `Live`
 
 **Como** motorista, **eu quero** anunciar uma viagem com trajeto, horário e vagas
 **para que** eu possa receber solicitações de carona.
@@ -148,11 +148,12 @@ possa escolher com qual deles oferecerei caronas.
 - [ ] **CA3 — Dado** o veículo selecionado, **quando** eu definir as vagas, **então** poderei oferecer de uma vaga até a capacidade máxima de passageiros desse veículo.
 - [ ] **CA4 — Dado** que os dados estão completos e a rota foi calculada, **quando** eu publicar, **então** a viagem ficará disponível para consulta, inclusive por visitantes.
 - [ ] **CA5 — Dado** que faltam informações, as vagas são inválidas ou a saída está no passado, **quando** eu tentar publicar, **então** o sistema indicará o que corrigir e impedirá a publicação.
-- [ ] **CA6 — Dado** que não foi possível calcular a rota, **quando** a tentativa falhar, **então** o sistema informará o problema e permitirá corrigir o local ou tentar novamente, sem publicar uma viagem incompleta.
+- [ ] **CA6 — Dado** que não foi possível calcular a rota, **quando** a tentativa falhar, **então** o sistema informará o problema, manterá os campos preenchidos e permitirá corrigir o local ou tentar novamente, sem publicar uma viagem incompleta.
+- [ ] **CA7 — Dado** que os dados estão completos e a rota foi calculada, **quando** uma falha impedir a publicação, **então** o sistema informará o problema, manterá os campos preenchidos e permitirá tentar novamente, sem publicar uma viagem incompleta.
 
 **Regras relacionadas:** RN03, RN05, RN06, RN07.
 
-### US06 — Publicar uma programação recorrente · `Must Have` · `M` · Status: `Ready`
+### US06 — Publicar uma programação recorrente · `Must Have` · `M` · Status: `Live`
 
 **Como** motorista, **eu quero** programar viagens que se repetem durante a semana
 **para que** eu possa oferecer caronas na minha rotina sem cadastrar cada ocorrência
@@ -171,7 +172,7 @@ manualmente.
 
 **Regras relacionadas:** RN06, RN07, RN11.
 
-### US07 — Encontrar caronas próximas · `Must Have` · `M` · Status: `Ready`
+### US07 — Encontrar caronas próximas · `Must Have` · `M` · Status: `Live`
 
 **Como** pessoa interessada em caronas, **eu quero** pesquisar viagens por local,
 sentido e data **para que** eu possa encontrar uma opção adequada ao meu
@@ -190,7 +191,7 @@ deslocamento.
 
 **Regras relacionadas:** RN03, RN18, RN26, RN27, RN28.
 
-### US08 — Solicitar uma carona e receber uma decisão · `Must Have` · `M` · Status: `Ready`
+### US08 — Solicitar uma carona e receber uma decisão · `Must Have` · `M` · Status: `Live`
 
 **Como** passageiro, **eu quero** solicitar uma vaga e receber a decisão do
 motorista **para que** eu possa confirmar minha participação na viagem.
@@ -249,7 +250,7 @@ eu possa adaptar a oferta quando minha rotina ou meu veículo mudar.
 
 **Regras relacionadas:** RN07, RN12, RN13, RN14.
 
-### US11 — Cancelar pedidos, reservas e viagens · `Must Have` · `M` · Status: `Ready`
+### US11 — Cancelar pedidos, reservas e viagens · `Must Have` · `M` · Status: `Live`
 
 **Como** participante de uma carona, **eu quero** cancelar um compromisso informando
 o motivo **para que** eu possa avisar as outras pessoas e liberar a viagem ou a vaga.
@@ -395,3 +396,6 @@ conclusão da viagem **para que** o histórico de viagens realizadas permaneça 
 | Data | Versão | O que mudou |
 | :--- | :----- | :---------- |
 | 2026-09-15 | 1.0.0 | Versão inicial produzida pela entrevista `/utf-prd`. |
+| 2026-12-05 | 1.0.1 | US07 passa a `Live` (#9). |
+| 2026-12-06 | 1.0.2 | US05 passa a `Live` (#6). |
+| 2026-12-06 | 1.0.3 | US06 passa a `Live` (#8). |

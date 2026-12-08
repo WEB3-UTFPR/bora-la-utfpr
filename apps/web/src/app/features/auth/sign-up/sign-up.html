@@ -1,0 +1,138 @@
+<section class="sign-up-page">
+  <h1>Criar conta</h1>
+
+  @if (errorMessage()) {
+    <div id="sign-up-error" class="error-message" role="alert">
+      {{ errorMessage() }}
+    </div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="onSubmit()" class="sign-up-form" novalidate>
+    <div class="form-field">
+      <label for="firstName">Nome</label>
+      <input
+        id="firstName"
+        type="text"
+        formControlName="firstName"
+        placeholder="Digite seu nome"
+        aria-describedby="firstName-error"
+      />
+      @if (
+        form.controls.firstName.invalid &&
+        (form.controls.firstName.touched || form.controls.firstName.dirty)
+      ) {
+        <span id="firstName-error" class="error-message" role="alert">
+          @if (form.controls.firstName.hasError('required')) {
+            O nome é obrigatório.
+          }
+        </span>
+      }
+    </div>
+
+    <div class="form-field">
+      <label for="lastName">Sobrenome</label>
+      <input
+        id="lastName"
+        type="text"
+        formControlName="lastName"
+        placeholder="Digite seu sobrenome"
+        aria-describedby="lastName-error"
+      />
+      @if (
+        form.controls.lastName.invalid &&
+        (form.controls.lastName.touched || form.controls.lastName.dirty)
+      ) {
+        <span id="lastName-error" class="error-message" role="alert">
+          @if (form.controls.lastName.hasError('required')) {
+            O sobrenome é obrigatório.
+          }
+        </span>
+      }
+    </div>
+
+    <div class="form-field">
+      <label for="email">E-mail</label>
+      <input
+        id="email"
+        type="email"
+        formControlName="email"
+        placeholder="seu.email@exemplo.com"
+        aria-describedby="email-error"
+      />
+      @if (emailServerError(); as message) {
+        <span id="email-error" class="error-message" role="alert">
+          {{ message }} <a routerLink="/auth/sign-in">Entrar na minha conta</a>
+        </span>
+      } @else if (
+        form.controls.email.invalid && (form.controls.email.touched || form.controls.email.dirty)
+      ) {
+        <span id="email-error" class="error-message" role="alert">
+          @if (form.controls.email.hasError('required')) {
+            O e-mail é obrigatório.
+          } @else if (form.controls.email.hasError('email')) {
+            Informe um e-mail válido.
+          }
+        </span>
+      }
+    </div>
+
+    <div class="form-field">
+      <label for="password">Senha</label>
+      <input
+        id="password"
+        type="password"
+        formControlName="password"
+        placeholder="Mínimo de 8 caracteres"
+        aria-describedby="password-error"
+      />
+      @if (
+        form.controls.password.invalid &&
+        (form.controls.password.touched || form.controls.password.dirty)
+      ) {
+        <span id="password-error" class="error-message" role="alert">
+          @if (form.controls.password.hasError('required')) {
+            A senha é obrigatória.
+          } @else if (form.controls.password.hasError('minlength')) {
+            A senha deve ter no mínimo 8 caracteres.
+          }
+        </span>
+      }
+    </div>
+
+    <div class="form-field">
+      <label for="confirmPassword">Confirmar senha</label>
+      <input
+        id="confirmPassword"
+        type="password"
+        formControlName="confirmPassword"
+        placeholder="Repita sua senha"
+        aria-describedby="confirmPassword-error"
+      />
+      @if (
+        (form.controls.confirmPassword.invalid || form.hasError('passwordMismatch')) &&
+        (form.controls.confirmPassword.touched || form.controls.confirmPassword.dirty)
+      ) {
+        <span id="confirmPassword-error" class="error-message" role="alert">
+          @if (form.controls.confirmPassword.hasError('required')) {
+            A confirmação de senha é obrigatória.
+          } @else if (form.hasError('passwordMismatch')) {
+            As senhas não conferem.
+          }
+        </span>
+      }
+    </div>
+
+    <button type="submit" class="submit-button" [disabled]="form.invalid || isLoading()">
+      @if (isLoading()) {
+        <span>Criando conta...</span>
+      } @else {
+        <span>Criar conta</span>
+      }
+    </button>
+  </form>
+
+  <!-- TODO #22: confirmação de e-mail simulada (US01); fora do escopo da #22. -->
+  <app-demo-mailbox />
+
+  <app-account-permissions />
+</section>

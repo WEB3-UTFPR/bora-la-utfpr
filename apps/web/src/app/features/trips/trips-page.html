@@ -1,0 +1,85 @@
+<section class="trips-page" aria-labelledby="trips-heading">
+  <h1 id="trips-heading">Encontrar caronas</h1>
+
+  @if (signedOut()) {
+    <div class="trips-signed-out" role="status">
+      <p-message severity="info" [text]="signedOutMessage" />
+    </div>
+  }
+
+  @if (accountNotice(); as notice) {
+    <div class="trips-account-notice" role="status">
+      <p-message severity="warn" [text]="notice.message" />
+      @if (notice.kind === 'email-pending') {
+        <p-button
+          type="button"
+          label="Reenviar link de confirmação"
+          [disabled]="isResending()"
+          [loading]="isResending()"
+          (onClick)="onResendConfirmation()"
+        />
+      }
+    </div>
+    @if (resendSent()) {
+      <div class="trips-resend-sent" role="status">
+        <p-message severity="success" [text]="resendSentMessage" />
+      </div>
+    }
+    @if (resendError(); as resendFailure) {
+      <div class="trips-resend-error" role="alert">
+        <p-message severity="error" [text]="resendFailure" />
+      </div>
+    }
+  }
+
+  @if (scheduleSummary; as summary) {
+    <div class="trips-published" role="status">
+      <p-message severity="success">
+        Programação publicada: {{ summary.count | i18nPlural: scheduleTripsLabel }} até
+        {{ summary.until | date: 'dd/MM/yyyy' }}.
+      </p-message>
+    </div>
+  }
+
+  <app-trip-search-form
+    [places]="places()"
+    [(placeId)]="placeId"
+    [(direction)]="direction"
+    [(date)]="date"
+    (submitSearch)="onSearch()"
+  />
+
+  @if (error(); as pageAlert) {
+    <div class="trips-alert" role="alert">
+      <p-message severity="error" [text]="pageAlert.message" />
+      @if (pageAlert.canRetry) {
+        <p-button type="button" label="Tentar novamente" (onClick)="onRetry()" />
+      }
+    </div>
+  }
+
+  @if (results(); as trips) {
+    @if (trips.length === 0) {
+      <p class="trips-empty" role="status">{{ emptySearchMessage }}</p>
+    } @else {
+      <ul class="trip-results" aria-label="Caronas encontradas">
+        @for (trip of trips; track trip.id) {
+          <li class="trip-result">
+            <a class="trip-result-link" [routerLink]="['/trips', trip.id]">
+              @if (trip.isNearby) {
+                <p-tag value="Passa perto de você" severity="success" />
+              }
+              <p class="trip-result-route">
+                De <strong>{{ trip.origin }}</strong> para <strong>{{ trip.destination }}</strong>
+              </p>
+              <p class="trip-result-details">
+                <span>Saída às {{ trip.departureAt | date: 'HH:mm' }}</span>
+                <span>{{ trip.availableSeats | i18nPlural: seatsLabel }}</span>
+              </p>
+            </a>
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

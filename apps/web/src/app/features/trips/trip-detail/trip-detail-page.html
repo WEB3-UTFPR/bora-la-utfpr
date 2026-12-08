@@ -1,0 +1,125 @@
+<section class="trip-detail-page" aria-labelledby="trip-detail-heading">
+  <a routerLink="/trips" class="trip-detail-back">{{ backLabel() }}</a>
+  <h1 id="trip-detail-heading">Detalhes da carona</h1>
+
+  @if (published) {
+    <div class="trip-detail-published" role="status">
+      <p-message severity="success" [text]="publishedMessage" />
+    </div>
+  }
+
+  @if (tripCancelledMessage(); as message) {
+    <div class="trip-detail-cancelled" role="status">
+      <p-message severity="success" [text]="message" />
+    </div>
+  } @else if (tripCancelError(); as message) {
+    <div class="trip-detail-cancel-alert" role="alert">
+      <p-message severity="error" [text]="message" />
+    </div>
+  }
+
+  @if (trip(); as trip) {
+    <dl class="trip-detail-info">
+      <div class="trip-detail-item">
+        <dt>Origem</dt>
+        <dd>{{ trip.origin }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Destino</dt>
+        <dd>{{ trip.destination }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Data</dt>
+        <dd>{{ trip.departureAt | date: 'dd/MM/yyyy' }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Horário de saída</dt>
+        <dd>{{ trip.departureAt | date: 'HH:mm' }}</dd>
+      </div>
+      <div class="trip-detail-item">
+        <dt>Vagas</dt>
+        <dd>{{ trip.availableSeats | i18nPlural: seatsLabel }}</dd>
+      </div>
+      @if (vehicle(); as vehicle) {
+        <div class="trip-detail-item">
+          <dt>Placa</dt>
+          <dd>{{ vehicle.licensePlate | licensePlate }}</dd>
+        </div>
+        <div class="trip-detail-item">
+          <dt>Cor</dt>
+          <dd>{{ vehicle.color }}</dd>
+        </div>
+      }
+    </dl>
+
+    @if (vehicleFailed()) {
+      <div class="trip-detail-vehicle-alert" role="alert">
+        <p-message severity="error" [text]="vehicleFailedMessage" />
+        <p-button type="button" label="Tentar novamente" (onClick)="onRetryVehicle()" />
+      </div>
+    }
+
+    @if (requestButton(); as button) {
+      <div class="trip-detail-request">
+        <p-button
+          type="button"
+          label="Solicitar carona"
+          [disabled]="button.disabled"
+          (onClick)="onRequestRide()"
+        />
+        @if (button.reason) {
+          <p class="trip-detail-request-reason">{{ button.reason }}</p>
+        }
+        @if (rideRequest().status === 'sent') {
+          <div role="status">
+            <p-message severity="success" [text]="rideRequestedMessage" />
+          </div>
+        } @else if (rideRequestError(); as message) {
+          <div role="alert">
+            <p-message severity="error" [text]="message" />
+          </div>
+        }
+      </div>
+    }
+
+    @if (cancelButton(); as button) {
+      <div class="trip-detail-cancel">
+        <p-button
+          type="button"
+          label="Cancelar viagem"
+          severity="danger"
+          [outlined]="true"
+          [disabled]="button.disabled"
+          (onClick)="onCancelTrip()"
+        />
+      </div>
+      <app-cancel-reason-dialog
+        header="Cancelar viagem"
+        [(visible)]="cancelDialogVisible"
+        [offerOnlyToday]="trip.isRecurring"
+        (confirmed)="onConfirmCancelTrip($event)"
+      />
+    }
+
+    @defer (on viewport) {
+      <app-trip-route-map [route]="trip.route" />
+    } @placeholder {
+      <p class="trip-route-map-status" role="status">Carregando o mapa do trajeto...</p>
+    } @loading {
+      <p class="trip-route-map-status" role="status">Carregando o mapa do trajeto...</p>
+    } @error {
+      <p class="trip-route-map-status" role="status">
+        Não foi possível carregar o mapa. As informações da viagem continuam disponíveis.
+      </p>
+    }
+  } @else if (unavailable(); as unavailableError) {
+    <p class="trip-detail-unavailable" role="status">{{ unavailableError.message }}</p>
+  } @else if (failure(); as failureError) {
+    <div class="trip-detail-alert" role="alert">
+      <p-message severity="error" [text]="failureError.message" />
+      <p-button type="button" label="Tentar novamente" (onClick)="onRetry()" />
+    </div>
+  } @else {
+    <p role="status">Carregando a carona...</p>
+  }
+</section>

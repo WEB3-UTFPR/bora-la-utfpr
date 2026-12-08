@@ -1,0 +1,86 @@
+<nav class="app-nav" aria-label="Navegação principal">
+  <ul class="nav-list">
+    <li class="nav-item">
+      <a
+        routerLink="/trips"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        #tripsLink="routerLinkActive"
+        [attr.aria-current]="tripsLink.isActive ? 'page' : null"
+        class="nav-link"
+        (click)="onLinkClick()"
+      >
+        Caronas
+      </a>
+    </li>
+    <li class="nav-item">
+      <a
+        routerLink="/trips/new"
+        routerLinkActive="active"
+        #offerLink="routerLinkActive"
+        [attr.aria-current]="offerLink.isActive ? 'page' : null"
+        class="nav-link"
+        (click)="onLinkClick()"
+      >
+        Oferecer carona
+      </a>
+    </li>
+    <li class="nav-item">
+      <a
+        routerLink="/vehicles"
+        routerLinkActive="active"
+        #vehiclesLink="routerLinkActive"
+        [attr.aria-current]="vehiclesLink.isActive ? 'page' : null"
+        class="nav-link"
+        (click)="onLinkClick()"
+      >
+        Meus veículos
+      </a>
+    </li>
+    @if (isSignedIn()) {
+      <li class="nav-item">
+        <a
+          routerLink="/my-trips"
+          routerLinkActive="active"
+          #myTripsLink="routerLinkActive"
+          [attr.aria-current]="myTripsLink.isActive ? 'page' : null"
+          class="nav-link"
+          (click)="onLinkClick()"
+        >
+          Minhas viagens
+        </a>
+      </li>
+      <li class="nav-item">
+        <span class="nav-user">{{ firstName() }}</span>
+      </li>
+      <li class="nav-item">
+        <p-button type="button" label="Sair" [text]="true" (onClick)="onSignOut()" />
+      </li>
+    } @else {
+      <li class="nav-item">
+        <a
+          routerLink="/auth/sign-in"
+          routerLinkActive="active"
+          #signInLink="routerLinkActive"
+          [attr.aria-current]="signInLink.isActive ? 'page' : null"
+          class="nav-link"
+          (click)="onLinkClick()"
+        >
+          Entrar
+        </a>
+      </li>
+      <li class="nav-item">
+        <a
+          routerLink="/auth/sign-up"
+          routerLinkActive="active"
+          #signUpLink="routerLinkActive"
+          [attr.aria-current]="signUpLink.isActive ? 'page' : null"
+          class="nav-link"
+          (click)="onLinkClick()"
+        >
+          Criar conta
+        </a>
+      </li>
+    }
+  </ul>
+</nav>

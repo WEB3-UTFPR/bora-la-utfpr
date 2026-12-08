@@ -1,0 +1,25 @@
+<aside
+  class="account-permissions"
+  aria-label="Permissões da conta"
+  data-testid="account-permissions"
+>
+  <h2>Permissões da conta</h2>
+
+  @if (currentAccount()) {
+    <ul class="permission-list">
+      @for (row of permissionRows; track row.key) {
+        <li class="permission-item" [attr.data-testid]="'permission-' + row.key">
+          <span class="permission-label">{{ row.label }}</span>
+          <span class="permission-status" [class.allowed]="permissions()[row.key].allowed">
+            {{ permissions()[row.key].allowed ? 'Permitido' : 'Impedido' }}
+          </span>
+          @if (permissions()[row.key].reason; as reason) {
+            <p class="permission-reason">{{ reason }}</p>
+          }
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="empty-state">Crie uma conta para consultar suas permissões.</p>
+  }
+</aside>

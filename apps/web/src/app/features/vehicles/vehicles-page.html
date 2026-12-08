@@ -1,0 +1,76 @@
+<section class="vehicles-page" aria-labelledby="vehicles-heading">
+  <header class="vehicles-header">
+    <div>
+      <h1 id="vehicles-heading">Meus veículos</h1>
+      <p class="vehicles-subtitle">
+        Gerencie os veículos cadastrados na sua conta ({{ vehicleCount() }}/{{ maxVehicles }}).
+      </p>
+    </div>
+    <a routerLink="/vehicles/new" class="vehicles-add-link" (click)="openForm()">
+      <p-button type="button" label="Cadastrar veículo" [disabled]="hasReachedLimit()" />
+    </a>
+  </header>
+
+  @if (error(); as serviceError) {
+    <div class="vehicles-alert" role="alert">
+      <p-message severity="error" [text]="serviceError.message" />
+    </div>
+  }
+
+  @if (removeError(); as removalMessage) {
+    <div class="vehicles-alert" role="alert">
+      <p-message severity="error" [text]="removalMessage" />
+    </div>
+  }
+
+  @if (canOfferTrips()) {
+    <div class="vehicles-eligibility" role="status">
+      <p-message
+        severity="success"
+        text="Habilitado como motorista para oferecer viagens com os veículos cadastrados."
+      />
+    </div>
+  }
+
+  @if (isFormVisible()) {
+    <app-vehicle-form
+      [isSubmitting]="isSubmitting()"
+      [externalError]="formError()"
+      (saveVehicle)="onSaveVehicle($event)"
+      (cancelForm)="onCancelForm()"
+    />
+  }
+
+  @if (!hasVehicles()) {
+    <section class="vehicles-empty-state" aria-label="Nenhum veículo cadastrado">
+      <h2>Você ainda não possui nenhum veículo cadastrado.</h2>
+      <p>Cadastre ao menos um veículo primeiro para poder oferecer viagens como motorista.</p>
+      <a routerLink="/vehicles/new" class="vehicles-add-link" (click)="openForm()">
+        <p-button type="button" label="Cadastrar meu primeiro veículo" />
+      </a>
+    </section>
+  } @else {
+    <ul class="vehicles-list" aria-label="Lista de veículos cadastrados">
+      @for (vehicle of vehicles(); track vehicle.id) {
+        <li class="vehicle-card">
+          <div class="vehicle-card-info">
+            <strong class="vehicle-plate">{{ vehicle.licensePlate | licensePlate }}</strong>
+            <span class="vehicle-details">
+              Cor: {{ vehicle.color }} · Capacidade: {{ vehicle.passengerCapacity }}
+              {{ vehicle.passengerCapacity === 1 ? 'passageiro' : 'passageiros' }}
+            </span>
+          </div>
+          <p-button
+            type="button"
+            class="vehicle-remove-button"
+            label="Remover"
+            severity="danger"
+            [disabled]="removingVehicleId() !== null"
+            [loading]="removingVehicleId() === vehicle.id"
+            (onClick)="onRemoveVehicle(vehicle)"
+          />
+        </li>
+      }
+    </ul>
+  }
+</section>

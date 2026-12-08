@@ -1,0 +1,989 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Outfit:wght@600;700&display=swap');
+
+/* Semantic tokens approved in docs/design-tokens.md. */
+:root {
+  --color-primary: #f5a800;
+  --color-primary-hover: #e5a800;
+  --color-surface: #ffffff;
+  --color-text: #161c27;
+  --color-text-muted: #525866;
+  --color-danger: #ba1a1a;
+  --color-success: #16a34a;
+  --color-disabled: #e2e4e9;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+
+  --font-heading: 'Outfit', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --text-title: 30px;
+  --text-section: 24px;
+  --text-body: 16px;
+  --text-compact: 14px;
+  --text-caption: 12px;
+  --layout-margin: 16px;
+  --layout-max-width: 1200px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading);
+}
+
+h1 {
+  font-size: var(--text-title);
+  font-weight: 700;
+}
+
+h2 {
+  font-size: var(--text-section);
+  font-weight: 600;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-body);
+}
+
+button:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.p-button:disabled {
+  background: var(--color-disabled);
+  border-color: var(--color-disabled);
+  color: var(--color-text-muted);
+}
+
+/* App Shell and Layout Structure */
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-disabled);
+  width: 100%;
+}
+
+.header-container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: var(--layout-max-width);
+  margin-inline: auto;
+  padding: var(--space-md) var(--layout-margin);
+}
+
+.app-brand {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.app-nav .nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.app-nav .nav-link {
+  text-decoration: none;
+  color: var(--color-text);
+  font-weight: 600;
+  font-size: var(--text-body);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: 4px;
+}
+
+.app-nav .nav-link:hover {
+  color: var(--color-primary-hover);
+}
+
+.app-nav .nav-link.active {
+  color: var(--color-primary);
+  font-weight: 700;
+  border-bottom: 2px solid var(--color-primary);
+}
+
+.app-main {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--layout-max-width);
+  margin-inline: auto;
+  padding: var(--space-lg) var(--layout-margin);
+  box-sizing: border-box;
+}
+
+.app-footer {
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-disabled);
+  margin-top: auto;
+  width: 100%;
+}
+
+.footer-container {
+  max-width: var(--layout-max-width);
+  margin-inline: auto;
+  padding: var(--space-md) var(--layout-margin);
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+/* Mobile Drawer — hamburger button and navigation visibility. */
+/* Mobile-first: hamburger visible, inline nav hidden. */
+.hamburger-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: var(--text-section);
+  color: var(--color-text);
+  padding: var(--space-xs);
+  line-height: 1;
+}
+
+.hamburger-btn:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* Inline nav (inside header) hidden on mobile */
+.header-nav {
+  display: none;
+}
+
+.trips-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.trip-search-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.trip-search-label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.trip-search-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.trip-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.trip-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-result p {
+  margin: 0;
+}
+
+.trip-result-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: inherit;
+  text-decoration: none;
+}
+
+.trip-result-link:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.trip-result-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.trip-detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.trip-detail-page h1 {
+  margin: 0;
+}
+
+.trip-detail-back {
+  align-self: flex-start;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.trip-detail-back:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.trip-detail-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: 0;
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-detail-item dt {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.trip-detail-item dd {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text);
+}
+
+.trip-detail-request {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.trip-detail-request-reason {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.trip-detail-alert,
+.trip-form-places-alert {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.my-trips-page,
+.my-trips-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.my-trips-page h1,
+.my-trips-section h2 {
+  margin: 0;
+}
+
+.my-trips-empty {
+  margin: 0;
+  padding: var(--space-lg);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.my-trips-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.my-trips-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.my-trips-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: var(--color-text);
+}
+
+.my-trips-person {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+}
+
+.my-trips-details {
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.my-trips-situation {
+  font-weight: 600;
+}
+
+.my-trips-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.my-trips-alert {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+/* US11: caixa do motivo do cancelamento (CancelReasonDialog). */
+.cancel-reason-dialog {
+  width: min(100%, calc(var(--space-xl) * 14));
+}
+
+.cancel-reason-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cancel-reason-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.cancel-reason-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.cancel-reason-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.cancel-reason-only-today {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text);
+  font-size: var(--text-compact);
+}
+
+.cancel-reason-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+.trip-route-map {
+  height: calc(var(--space-xl) * 10);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-route-line {
+  stroke: var(--color-primary);
+}
+
+.trip-route-map-status {
+  margin: 0;
+  padding: var(--space-lg);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.trip-form-page h1 {
+  margin: 0;
+}
+
+.trip-form-status {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.trip-form-no-vehicle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-no-vehicle p {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.trip-form-no-vehicle-link {
+  text-decoration: none;
+}
+
+.trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.trip-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.trip-form-label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.trip-form-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.trip-form-endpoint dt {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.trip-form-endpoint dd {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text);
+}
+
+.trip-form-address {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.trip-form-address legend {
+  margin-bottom: var(--space-sm);
+  padding: 0;
+}
+
+.trip-form-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.trip-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* US06: dias da semana como botões alternáveis (aria-pressed), lado a lado. */
+.trip-form-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.trip-form-weekdays .p-togglebutton[aria-pressed='true'],
+.trip-form-weekdays .p-togglebutton[aria-pressed='true'] .p-togglebutton-content {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.trip-form-weekdays .p-togglebutton:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.trip-form-valid-until {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.trip-form-time-per-day-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.trip-form-times-by-day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.trip-form-times-by-day legend {
+  margin-bottom: var(--space-sm);
+  padding: 0;
+}
+
+.vehicles-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.vehicles-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.vehicles-subtitle {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-body);
+}
+
+.vehicles-add-link {
+  text-decoration: none;
+}
+
+.vehicles-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.vehicles-empty-state h2,
+.vehicles-empty-state p {
+  margin: 0;
+}
+
+.vehicles-empty-state p {
+  color: var(--color-text-muted);
+}
+
+.vehicles-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.vehicle-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.vehicle-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.vehicle-plate {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+  color: var(--color-text);
+}
+
+.vehicle-details {
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.vehicle-form-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.vehicle-form-panel h2 {
+  margin: 0;
+}
+
+.vehicle-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.vehicle-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.vehicle-form-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.vehicle-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.vehicle-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* US02: tela de entrada (/auth/sign-in), mobile-first. */
+.sign-in-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.sign-in-page h1 {
+  margin: 0;
+}
+
+.sign-in-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.sign-in-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.sign-in-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.sign-in-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.sign-in-remember-me {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text);
+  font-size: var(--text-compact);
+}
+
+.sign-in-submit {
+  width: 100%;
+}
+
+.sign-in-sign-up {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.sign-in-sign-up a {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* US03: tela "Esqueci minha senha" (/auth/forgot-password), mobile-first.
+   A caixa de demonstração fica abaixo no celular e ao lado a partir de md. */
+.forgot-password-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: var(--layout-max-width);
+  margin: 0 auto;
+}
+
+.forgot-password-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 480px;
+}
+
+.forgot-password-page h1 {
+  margin: 0;
+}
+
+.forgot-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.forgot-password-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.forgot-password-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.forgot-password-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.forgot-password-submit {
+  width: 100%;
+}
+
+.forgot-password-sign-in {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.forgot-password-sign-in a {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.reset-demo-mailbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: 1px dashed var(--color-text-muted);
+  background: var(--color-surface);
+  font-size: var(--text-compact);
+}
+
+.reset-demo-mailbox h2 {
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+.reset-demo-mailbox p {
+  margin: 0;
+}
+
+.reset-demo-notice,
+.reset-demo-empty {
+  color: var(--color-text-muted);
+}
+
+.reset-demo-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text);
+}
+
+.reset-demo-message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border: 1px solid var(--color-success);
+}
+
+.reset-demo-message a {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* US03: tela "Criar nova senha" (/auth/reset-password), mobile-first. */
+.reset-password-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.reset-password-page h1 {
+  margin: 0;
+}
+
+.reset-password-checking {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.reset-password-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.reset-password-panel a {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.reset-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.reset-password-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.reset-password-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.reset-password-field-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.reset-password-submit {
+  width: 100%;
+}
+
+/* Mobile-first: md starts at 768px; lg starts at 1024px. */
+@media (min-width: 768px) {
+  .forgot-password-layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .reset-demo-mailbox {
+    flex: 1;
+  }
+
+  :root {
+    --layout-margin: 32px;
+  }
+
+  /* At md+: show inline nav, hide hamburger */
+  .header-nav {
+    display: flex;
+  }
+
+  .hamburger-btn {
+    display: none;
+  }
+
+  .vehicles-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .vehicle-card {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-title: 40px;
+    --text-section: 32px;
+  }
+}
