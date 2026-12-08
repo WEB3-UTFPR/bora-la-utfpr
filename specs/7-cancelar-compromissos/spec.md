@@ -108,15 +108,13 @@ Se a pessoa nunca cancelar, nada muda: vale o que a US08 já faz até a saída.
 | Cancelamentos (`cancellations`) e infrações (`infractions`) ficam no json-server, e o cancelamento são gravações em sequência; na E3 viram tabelas do Supabase e uma única transação no banco. O código recebe `// TODO #22`. | [#22](https://github.com/WEB3-UTFPR/bora-la-utfpr/issues/22) |
 | O chat do pedido não existe; a US09 usará o registro de cancelamento para encerrá-lo. O código recebe `// TODO #13`.                                                                                                          | [#13](https://github.com/WEB3-UTFPR/bora-la-utfpr/issues/13) |
 | A infração só é gravada e contada; aviso de quantas faltam, bloqueio e sequência de recuperação ainda não reagem a ela. O código recebe `// TODO #14`.                                                                        | [#14](https://github.com/WEB3-UTFPR/bora-la-utfpr/issues/14) |
-| A US08 (#4, PR 30) ainda não está na `develop`; esta branch nasce da branch dela e é acertada quando o PR 30 entrar.                                                                                                          | [#4](https://github.com/WEB3-UTFPR/bora-la-utfpr/issues/4)   |
 
 Esta história fecha os `// TODO #7` da US08 no `RideService`: "viagem cancelada" passa a
 ser `status: 'cancelled'`, gravado por esta história.
 
 ## Depende de
 
-- #4 (US08), no PR 30, ainda fora da `develop`.
-- #5 (US04), #6 (US05), #8 (US06), #9 (US07) e #11 (US02), já na `develop`.
+- #4 (US08), #5 (US04), #6 (US05), #8 (US06), #9 (US07) e #11 (US02), já na `develop`.
 
 ## Dúvidas em aberto
 
