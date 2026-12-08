@@ -28,7 +28,7 @@
   - Teste primeiro: `ride.service.spec.ts`: passageiro confirmado recebe placa e cor lidas do dublê do Supabase; sem reserva confirmada, o Supabase nem é chamado.
   - Arquivos previstos: `core/rides/ride.service.ts` (+ spec)
 
-- [ ] **Tarefa 4 — Página "Página não encontrada"**
+- [x] **Tarefa 4 — Página "Página não encontrada"**
   - Cobre: CA7 (endereço inexistente)
   - Teste primeiro: navegar para `/nao-existe` mostra "Página não encontrada" e um link para o início.
   - Arquivos previstos: `features/not-found/*`, `app.routes.ts`

@@ -1,0 +1,12 @@
+.not-found-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 480px;
+}
+
+.not-found-page h1,
+.not-found-page p {
+  margin: 0;
+}
