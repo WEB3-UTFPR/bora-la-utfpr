@@ -425,10 +425,11 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US05 (#6) | `/trips/:tripId` | `TripDetailPage` mostra "Viagem publicada!" quando chega pelo `state` da navegação | — | — |
 | US06 (#8) | `/trips/new` | `TripFormPage` com a escolha "Viagem Avulsa" / "Recorrente (Semestre)", dias de segunda a sábado e horário único ou por dia | `TripService.publishSchedule` (`POST /recurringSchedules` e um `POST /trips` por ocorrência; na nova tentativa, `GET`, `PUT` e acerto das viagens); `buildOccurrences` (`core/trips/recurrence.ts`) | `db.json`: coleção `recurringSchedules`; `trips` com `recurringScheduleId` |
 | US06 (#8) | `/trips` | `TripsPage` mostra "Programação publicada: N viagens até DD/MM/AAAA." quando chega pelo `state` da navegação, com a busca da primeira ocorrência | `TripSearchStore` | — |
-| US02 (#11) | `/auth/sign-in` | `SignIn` (`features/auth/sign-in/`): e-mail, senha e "Lembrar de mim neste aparelho"; volta ao `returnUrl` interno ou vai para `/trips` | `AuthService.signIn` (`GET /mockAuthAccounts?email=`, compara o resumo da senha com `hashPassword`, `core/auth/password-hash.ts`; depois `GET /users?authUserId=`) | `db.json`: `mockAuthAccounts` com `passwordSalt`, `passwordHash` e `blockedUntil` (opcional) |
-| US02 (#11) | todas | `Navigation` (`shared/layout/navigation/`): desconectado, "Entrar" e "Criar conta"; conectado, primeiro nome e "Sair" | `AuthService.signOut`, `restoreSession` (no `provideAppInitializer`); `SessionStore` (`core/auth/session-store.ts`) | navegador: chave `bora-la.session` com `{ accountId, userId }` no `localStorage` (lembrar) ou no `sessionStorage` |
+| US02 (#11, #22) | `/auth/sign-in` | `SignIn` (`features/auth/sign-in/`): e-mail, senha e "Lembrar de mim neste aparelho"; volta ao `returnUrl` interno ou vai para `/trips` | `AuthService.signIn` (Supabase Auth `signInWithPassword` pelo `SUPABASE_CLIENT`, `core/auth/supabase-client.ts`; depois `GET /users?authUserId=<id do Supabase>`, criando o perfil a partir dos metadados se faltar) | Supabase Auth (projeto `lwzpfulqjrtpllrdmvos`, São Paulo); `db.json`: `users.authUserId` |
+| US02 (#11, #22) | todas | `Navigation` (`shared/layout/navigation/`): desconectado, "Entrar" e "Criar conta"; conectado, primeiro nome e "Sair" | `AuthService.signOut` (`auth.signOut({ scope: 'local' })`), `restoreSession` (`auth.getSession`, no `provideAppInitializer`); `RememberMeStorage` (`core/auth/remember-me-storage.ts`) | navegador: sessão do Supabase (`sb-<projeto>-auth-token`) no `localStorage` (lembrar) ou no `sessionStorage` |
 | US02 (#11) | `/vehicles`, `/trips/new` | `signedInGuard` e `driverGuard` (`core/auth/auth.guards.ts`) | sem sessão → `/auth/sign-in?returnUrl=`; pendente ou bloqueado → `/trips` | — |
 | US02 (#11) | `/trips` | `TripsPage` mostra "Você saiu da sua conta." (pelo `state` da navegação) e o aviso de e-mail pendente (com reenvio) ou de conta suspensa | `AuthService.accountNotice`, `AuthService.resendConfirmation` | — |
+| #22 | todas as chamadas ao `API_BASE_URL` | — | `authInterceptor` (`core/auth/auth.interceptor.ts`, `withInterceptors` no `app.config.ts`): conectado, acrescenta `Authorization: Bearer <token do Supabase>`; ViaCEP e mapas não recebem o token | — |
 | US03 (#15) | `/auth/sign-in` | `SignIn` ganha o link "Esqueci minha senha?" | — | — |
 | US03 (#15) | `/auth/forgot-password` | `ForgotPassword` (`features/auth/forgot-password/`): e-mail, a mesma frase com ou sem conta e a caixa de entrada simulada | `AuthService.requestPasswordReset` (`GET /mockAuthAccounts?email=`; com conta, `MockAuthData.issuePasswordResetLink` num único `PATCH`); `extractLinkToken` (`core/auth/link-token.ts`) | `db.json`: `mockAuthAccounts` com `passwordResetLinks` (opcional: `token`, `issuedAt`, `expiresAt`, `status`) |
 | US03 (#15) | `/auth/reset-password?token=` | `ResetPassword` (`features/auth/reset-password/`): confere o link ao abrir; nova senha e confirmação | `AuthService.checkPasswordResetToken`, `AuthService.resetPassword` (sal e resumo novos e link `used` num único `PATCH`; códigos `RESET_CHECK_FAILED`, `RESET_FAILED`, `RESET_UNKNOWN`) | idem |
@@ -466,6 +467,8 @@ programação salva, e a nova tentativa acerta essa programação e as viagens d
 duplicar (identidade: programação + `departureAt`). A troca por uma chamada atômica
 no Supabase fica com o `// TODO #22`.
 
+Desde a #22, entrar, lembrar, sair e criar conta usam o Supabase Auth (JWT); o texto a
+seguir descreve o que continua simulado (confirmação de e-mail e redefinição de senha).
 Apoio da US02: a conta, o resumo da senha e a sessão são simulados no json-server e no
 navegador (`// TODO #22`, Supabase Auth na E3). O cadastro da US01 grava em
 `mockAuthAccounts` um resumo SHA-256 com sal (Web Crypto), nunca a senha, e nunca no
@@ -521,6 +524,7 @@ infração.
 | 2026-12-06 | 1.7.0 | US03 implementada: `/auth/forgot-password` e `/auth/reset-password`, link "Esqueci minha senha?" na entrada, `passwordResetLinks` em `mockAuthAccounts` e `extractLinkToken` em `core/auth/`. |
 | 2026-12-06 | 1.8.0 | US08 implementada: `/my-trips` com pedidos recebidos e meus pedidos, botão "Solicitar carona" e placa/cor em `/trips/:tripId`, `RideService` (`core/rides/`), coleções `rideRequests` e `reservations` (com `tripId` e `passengerId` copiados), vagas descontadas na busca e conta `passageiro@` de demonstração. |
 | 2026-12-08 | 1.9.0 | US11 implementada: `CancellationService` (`core/rides/`), coleções `cancellations` e `infractions`, `isLate` no glossário de `Cancellation`, "Cancelar" em `/my-trips`, "Viagens que ofereço" e "Cancelar viagem" com "Apenas hoje" em `/trips/:tripId`. |
+| 2026-12-08 | 1.10.0 | #22 (Atividade 14): entrar, lembrar, sair e criar conta pelo Supabase Auth (`SUPABASE_CLIENT`, `RememberMeStorage`, `environments/environment.ts` só com a chave publicável); `authInterceptor` leva o token só ao `API_BASE_URL`; perfil continua no json-server ligado por `authUserId`. Confirmação de e-mail e redefinição de senha seguem simuladas (`// TODO #22`). |
 
 ## Conferência das declarações exigidas pela disciplina
 
