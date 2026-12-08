@@ -20,13 +20,19 @@ import {
   SignUpResult,
   User,
 } from './auth.model';
-import { AuthApiError, AuthRetryableFetchError, User as SupabaseUser } from '@supabase/supabase-js';
+import {
+  AuthApiError,
+  AuthError as SupabaseAuthError,
+  AuthRetryableFetchError,
+  User as SupabaseUser,
+} from '@supabase/supabase-js';
 import {
   createFakeSupabase,
   FakeSupabase,
   SUPABASE_STORAGE_KEY,
   supabaseSession,
   supabaseUser,
+  userAlreadyExistsError,
 } from './testing/supabase-client.stub';
 
 describe('AuthService', () => {
@@ -66,375 +72,6 @@ describe('AuthService', () => {
   afterEach(() => {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
-  });
-
-  describe('CA1 — Cadastro de conta como passageiro com e-mail pendente', () => {
-    it('should create mock account and passenger user profile without persisting password', () => {
-      const payload: SignUpPayload = {
-        firstName: 'Ana',
-        lastName: 'Paula',
-        email: 'ana.paula@provedor-publico.com',
-        password: 'senhaSegura123',
-      };
-
-      const mockAccount: MockAuthAccount = {
-        id: 'account-1',
-        email: 'ana.paula@provedor-publico.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-1',
-      };
-
-      const mockUser: User = {
-        id: 'user-1',
-        firstName: 'Ana',
-        lastName: 'Paula',
-        authUserId: 'account-1',
-        recoveryStreak: 0,
-        infractionCount: 0,
-        blockCount: 0,
-      };
-
-      const updatedAccount: MockAuthAccount = {
-        ...mockAccount,
-        confirmationLinks: [
-          {
-            token: 'tok-1',
-            issuedAt: '2026-11-27T12:00:00.000Z',
-            expiresAt: '2026-11-28T12:00:00.000Z',
-            status: 'active',
-          },
-        ],
-        lastMessage: {
-          recipient: 'ana.paula@provedor-publico.com',
-          link: '/auth/confirm-email?token=tok-1',
-          sentAt: '2026-11-27T12:00:00.000Z',
-        },
-      };
-
-      mockAuthData.registerOrReconcileAccount.mockReturnValue(
-        of({
-          status: 'created',
-          authAccount: mockAccount,
-          user: mockUser,
-        }),
-      );
-      mockAuthData.sendConfirmationMessage.mockReturnValue(of(updatedAccount));
-
-      let result: SignUpResult | undefined;
-      service.signUp(payload).subscribe((res) => {
-        result = res;
-      });
-
-      expect(mockAuthData.registerOrReconcileAccount).toHaveBeenCalledWith({
-        firstName: 'Ana',
-        lastName: 'Paula',
-        email: 'ana.paula@provedor-publico.com',
-        password: 'senhaSegura123',
-        registrationId: expect.any(String),
-      });
-      expect(mockAuthData.sendConfirmationMessage).toHaveBeenCalledWith(mockAccount);
-
-      expect(result).toBeDefined();
-      expect(result?.user).toEqual(mockUser);
-      expect(result?.authAccount).toEqual(updatedAccount);
-      expect(result?.deliveryStatus).toBe('delivered');
-      expect(service.currentUser()).toEqual(mockUser);
-      expect(service.currentAccount()).toEqual(updatedAccount);
-      expect(service.lastDeliveryStatus()).toBe('delivered');
-      expect(service.isEmailConfirmed()).toBe(false);
-    });
-  });
-
-  describe('CA10 — Resumo da senha gravado pelo cadastro', () => {
-    const baseUrl = 'http://localhost:3000';
-    let httpMock: HttpTestingController;
-
-    beforeEach(() => {
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [
-          provideHttpClient(),
-          provideHttpClientTesting(),
-          { provide: AUTH_API_URL, useValue: baseUrl },
-          { provide: SUPABASE_CLIENT, useValue: createFakeSupabase().client },
-        ],
-      });
-
-      service = TestBed.inject(AuthService);
-      httpMock = TestBed.inject(HttpTestingController);
-    });
-
-    afterEach(() => {
-      httpMock.verify();
-    });
-
-    it('should store salt and digest in mockAuthAccounts and keep the password out of both POSTs', async () => {
-      let result: SignUpResult | undefined;
-      service
-        .signUp({
-          firstName: 'Ana',
-          lastName: 'Paula',
-          email: 'ana.paula@provedor-publico.com',
-          password: 'senhaSegura123',
-        })
-        .subscribe((res) => {
-          result = res;
-        });
-
-      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
-
-      const postAccount = await vi.waitFor(() =>
-        httpMock.expectOne({ method: 'POST', url: `${baseUrl}/mockAuthAccounts` }),
-      );
-      const accountBody = postAccount.request.body as MockAuthAccount & { password?: unknown };
-      expect(accountBody.passwordSalt).toEqual(expect.any(String));
-      expect(accountBody.passwordHash).toBe(
-        await hashPassword('senhaSegura123', accountBody.passwordSalt!),
-      );
-      expect(accountBody.password).toBeUndefined();
-      expect(JSON.stringify(accountBody)).not.toContain('senhaSegura123');
-      postAccount.flush(accountBody);
-
-      const postUser = httpMock.expectOne({ method: 'POST', url: `${baseUrl}/users` });
-      const userBody = postUser.request.body as Record<string, unknown>;
-      expect(userBody['password']).toBeUndefined();
-      expect(userBody['passwordHash']).toBeUndefined();
-      expect(userBody['passwordSalt']).toBeUndefined();
-      expect(JSON.stringify(userBody)).not.toContain('senhaSegura123');
-      postUser.flush(userBody);
-
-      const sendMessage = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/${accountBody.id}`);
-      expect(sendMessage.request.method).toBe('PATCH');
-      sendMessage.flush({ ...accountBody, ...sendMessage.request.body });
-
-      expect(result?.deliveryStatus).toBe('delivered');
-      expect(result?.authAccount.passwordHash).toBe(accountBody.passwordHash);
-    });
-  });
-
-  describe('CA11 — Falha no primeiro envio simulado', () => {
-    it('should keep account pending and return failed deliveryStatus when simulated failure is enabled', () => {
-      const payload: SignUpPayload = {
-        firstName: 'Ana',
-        lastName: 'Paula',
-        email: 'ana@exemplo.com',
-        password: 'senhaSegura123',
-      };
-
-      const mockAccount: MockAuthAccount = {
-        id: 'account-2',
-        email: 'ana@exemplo.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-2',
-      };
-
-      const mockUser: User = {
-        id: 'user-2',
-        firstName: 'Ana',
-        lastName: 'Paula',
-        authUserId: 'account-2',
-        recoveryStreak: 0,
-        infractionCount: 0,
-        blockCount: 0,
-      };
-
-      mockAuthData.registerOrReconcileAccount.mockReturnValue(
-        of({
-          status: 'created',
-          authAccount: mockAccount,
-          user: mockUser,
-        }),
-      );
-
-      service.setSimulateDeliveryFailure(true);
-
-      let result: SignUpResult | undefined;
-      service.signUp(payload).subscribe((res) => {
-        result = res;
-      });
-
-      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
-      expect(result?.deliveryStatus).toBe('failed');
-      expect(result?.authAccount.emailConfirmedAt).toBeNull();
-      expect(result?.authAccount.lastMessage).toBeNull();
-      expect(service.currentAccount()).toEqual(mockAccount);
-      expect(service.lastDeliveryStatus()).toBe('failed');
-      expect(service.isEmailConfirmed()).toBe(false);
-    });
-  });
-
-  describe('CA13 — Falha de rede durante o envio', () => {
-    it('should normalize network failures into standard AuthError with Portuguese message', () => {
-      const payload: SignUpPayload = {
-        firstName: 'Ana',
-        lastName: 'Paula',
-        email: 'ana@exemplo.com',
-        password: 'senhaSegura123',
-      };
-
-      mockAuthData.registerOrReconcileAccount.mockReturnValue(
-        throwError(() => new Error('Failed to fetch')),
-      );
-
-      let caughtError: AuthError | undefined;
-      service.signUp(payload).subscribe({
-        next: () => {
-          throw new Error('Should have failed');
-        },
-        error: (err: AuthError) => {
-          caughtError = err;
-        },
-      });
-
-      expect(caughtError).toBeDefined();
-      expect(caughtError?.code).toBe('NETWORK_ERROR');
-      expect(caughtError?.message).toContain('Não foi possível concluir o cadastro');
-    });
-  });
-
-  describe('CA12 — Retomar uma tentativa com resultado desconhecido', () => {
-    const payload: SignUpPayload = {
-      firstName: 'Ana',
-      lastName: 'Paula',
-      email: 'ana@exemplo.com',
-      password: 'senhaSegura123',
-    };
-
-    it('should report an unknown outcome on timeout without claiming failure or success', () => {
-      vi.useFakeTimers();
-      try {
-        mockAuthData.registerOrReconcileAccount.mockReturnValue(NEVER);
-
-        let result: SignUpResult | undefined;
-        let caughtError: AuthError | undefined;
-        service.signUp(payload).subscribe({
-          next: (res) => {
-            result = res;
-          },
-          error: (err: AuthError) => {
-            caughtError = err;
-          },
-        });
-
-        vi.advanceTimersByTime(14_999);
-        expect(caughtError).toBeUndefined();
-        expect(result).toBeUndefined();
-
-        vi.advanceTimersByTime(1);
-        expect(result).toBeUndefined();
-        expect(caughtError).toBeDefined();
-        expect(caughtError?.code).toBe('UNKNOWN_OUTCOME');
-        expect(caughtError?.message).toContain('Não foi possível confirmar');
-        expect(caughtError?.message).not.toContain('falhou');
-        expect(caughtError?.message).not.toContain('concluído com sucesso');
-        expect(service.currentUser()).toBeNull();
-        expect(service.currentAccount()).toBeNull();
-        expect(service.lastDeliveryStatus()).toBe('unknown');
-        expect(mockAuthData.registerOrReconcileAccount).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('should propagate a data-layer unknown result without claiming failure or success', () => {
-      mockAuthData.registerOrReconcileAccount.mockReturnValue(
-        throwError(
-          () =>
-            ({
-              code: 'UNKNOWN_OUTCOME',
-              message:
-                'Não foi possível confirmar se o cadastro foi concluído. Tente novamente e, se a conta já existir, siga a orientação de acesso ou reenvio.',
-            }) satisfies AuthError,
-        ),
-      );
-
-      let caughtError: AuthError | undefined;
-      service.signUp(payload).subscribe({
-        error: (err: AuthError) => {
-          caughtError = err;
-        },
-      });
-
-      expect(caughtError?.code).toBe('UNKNOWN_OUTCOME');
-      expect(caughtError?.message).toContain('Não foi possível confirmar');
-      expect(service.lastDeliveryStatus()).toBe('unknown');
-      expect(service.currentAccount()).toBeNull();
-      expect(service.currentUser()).toBeNull();
-    });
-
-    it('should allow retry after unknown outcome and reuse existing-account guidance without duplication', () => {
-      mockAuthData.registerOrReconcileAccount.mockReturnValueOnce(
-        throwError(
-          () =>
-            ({
-              code: 'UNKNOWN_OUTCOME',
-              message: 'Não foi possível confirmar se o cadastro foi concluído.',
-            }) satisfies AuthError,
-        ),
-      );
-
-      let firstError: AuthError | undefined;
-      service.signUp(payload).subscribe({
-        error: (err: AuthError) => {
-          firstError = err;
-        },
-      });
-      expect(firstError?.code).toBe('UNKNOWN_OUTCOME');
-
-      const firstCallPayload = mockAuthData.registerOrReconcileAccount.mock.calls[0][0] as {
-        registrationId?: string;
-      };
-      expect(firstCallPayload.registrationId).toEqual(expect.any(String));
-
-      const pendingAccount: MockAuthAccount = {
-        id: 'acc-existing',
-        email: 'ana@exemplo.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-existing',
-      };
-      const existingUser: User = {
-        id: 'user-existing',
-        firstName: 'Ana',
-        lastName: 'Paula',
-        authUserId: 'acc-existing',
-        recoveryStreak: 0,
-        infractionCount: 0,
-        blockCount: 0,
-      };
-
-      mockAuthData.registerOrReconcileAccount.mockReturnValueOnce(
-        of({
-          status: 'existing-pending',
-          authAccount: pendingAccount,
-          user: existingUser,
-        }),
-      );
-
-      let secondError: AuthError | undefined;
-      service.signUp(payload).subscribe({
-        error: (err: AuthError) => {
-          secondError = err;
-        },
-      });
-
-      const secondCallPayload = mockAuthData.registerOrReconcileAccount.mock.calls[1][0] as {
-        registrationId?: string;
-      };
-      expect(secondCallPayload.registrationId).toBe(firstCallPayload.registrationId);
-
-      expect(secondError?.code).toBe('EMAIL_ALREADY_EXISTS_PENDING');
-      expect(service.currentAccount()).toEqual(pendingAccount);
-      expect(service.currentUser()).toEqual(existingUser);
-      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
-      expect(mockAuthData.createAccount).not.toHaveBeenCalled();
-      expect(mockAuthData.createUser).not.toHaveBeenCalled();
-    });
   });
 
   describe('CA3 — Permissões derivadas da confirmação do e-mail', () => {
@@ -796,91 +433,6 @@ describe('AuthService', () => {
     });
   });
 
-  describe('CA7 — Impedir a duplicação de uma conta existente', () => {
-    const payload: SignUpPayload = {
-      firstName: 'Ana',
-      lastName: 'Paula',
-      email: '  ANA@EXEMPLO.COM  ',
-      password: 'senhaSegura123',
-    };
-
-    const existingUser: User = {
-      id: 'user-existing',
-      firstName: 'Ana',
-      lastName: 'Paula',
-      authUserId: 'acc-existing',
-      recoveryStreak: 0,
-      infractionCount: 0,
-      blockCount: 0,
-    };
-
-    it('should guide access to existing account without creating a duplicate when account is already confirmed', () => {
-      const confirmedAccount: MockAuthAccount = {
-        id: 'acc-existing',
-        email: 'ana@exemplo.com',
-        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-existing',
-      };
-
-      mockAuthData.registerOrReconcileAccount.mockReturnValue(
-        of({
-          status: 'existing-confirmed',
-          authAccount: confirmedAccount,
-          user: existingUser,
-        }),
-      );
-
-      let caughtError: AuthError | undefined;
-      service.signUp(payload).subscribe({
-        error: (err: AuthError) => {
-          caughtError = err;
-        },
-      });
-
-      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
-      expect(caughtError?.code).toBe('EMAIL_ALREADY_EXISTS');
-      expect(caughtError?.message).toContain('Acesse sua conta existente');
-      expect(caughtError?.fieldErrors?.['email']).toBeDefined();
-      expect(service.currentAccount()).toBeNull();
-    });
-
-    it('should expose pending existing account for resend and guide access without creating a duplicate', () => {
-      const pendingAccount: MockAuthAccount = {
-        id: 'acc-existing',
-        email: 'ana@exemplo.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-existing',
-      };
-
-      mockAuthData.registerOrReconcileAccount.mockReturnValue(
-        of({
-          status: 'existing-pending',
-          authAccount: pendingAccount,
-          user: existingUser,
-        }),
-      );
-
-      let caughtError: AuthError | undefined;
-      service.signUp(payload).subscribe({
-        error: (err: AuthError) => {
-          caughtError = err;
-        },
-      });
-
-      expect(mockAuthData.sendConfirmationMessage).not.toHaveBeenCalled();
-      expect(caughtError?.code).toBe('EMAIL_ALREADY_EXISTS_PENDING');
-      expect(caughtError?.message).toContain('Acesse sua conta existente');
-      expect(caughtError?.message).toContain('reenvio');
-      expect(service.currentAccount()).toEqual(pendingAccount);
-      expect(service.currentUser()).toEqual(existingUser);
-      expect(service.isEmailConfirmed()).toBe(false);
-    });
-  });
-
   describe('#22 — Entrar, lembrar e sair pelo Supabase (CA1, CA2, CA3, CA4, CA5, CA10)', () => {
     const now = new Date('2026-12-06T12:00:00.000Z');
     const password = 'senhaDoSupabase1';
@@ -1180,31 +732,6 @@ describe('AuthService', () => {
         expect(service.lastDeliveryStatus()).toBeNull();
       });
 
-      it('should keep the pending sign-up of this device, so a retry still reuses its registration id (US01 CA12)', async () => {
-        const signUpPayload = {
-          firstName: 'Ana',
-          lastName: 'Paula',
-          email: 'ana@exemplo.com',
-          password: 'senhaSegura123',
-        };
-        const unknownOutcome: AuthError = {
-          code: 'UNKNOWN_OUTCOME',
-          message: 'Não foi possível confirmar se o cadastro foi concluído.',
-        };
-        profileData.registerOrReconcileAccount.mockReturnValue(throwError(() => unknownOutcome));
-
-        await captureError(service.signUp(signUpPayload));
-        answerSignIn();
-        await signIn(true);
-        service.signOut();
-        await captureError(service.signUp(signUpPayload));
-
-        const [first, second] = profileData.registerOrReconcileAccount.mock.calls.map(
-          ([call]) => (call as { registrationId: string }).registrationId,
-        );
-        expect(second).toBe(first);
-      });
-
       it('should not leave the person signed in when the same account and profile are set again', async () => {
         answerSignIn();
         await signIn();
@@ -1216,6 +743,157 @@ describe('AuthService', () => {
         service.currentUser.set(driverUser);
 
         expect(service.isSignedIn()).toBe(false);
+      });
+    });
+
+    describe('signUp — criar conta pelo Supabase (CA6, CA7, CA3)', () => {
+      const newPassword = 'senhaNova123';
+      const signUpPayload: SignUpPayload = {
+        firstName: 'Bruno',
+        lastName: 'Novo',
+        email: '  Bruno@Exemplo.COM ',
+        password: newPassword,
+      };
+      const newProfile: User = {
+        id: 'user-bruno',
+        firstName: 'Bruno',
+        lastName: 'Novo',
+        authUserId: 'sb-bruno',
+        recoveryStreak: 0,
+        infractionCount: 0,
+        blockCount: 0,
+      };
+      const signUpFailed: AuthError = {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
+      };
+
+      // Como o Supabase com a confirmação de e-mail desligada: a conta já nasce confirmada,
+      // com sessão e com o nome nos metadados.
+      function answerSignUp(): void {
+        supabase.auth.signUp.mockImplementationOnce(async ({ email, options }) => {
+          const user = supabaseUser({
+            id: 'sb-bruno',
+            email,
+            email_confirmed_at: '2026-12-06T12:00:00.000Z',
+            user_metadata: options?.data ?? {},
+          });
+          return { data: { user, session: supabaseSession(user, 'token-bruno') }, error: null };
+        });
+      }
+
+      function answerSignUpError(error: SupabaseAuthError): void {
+        supabase.auth.signUp.mockResolvedValueOnce({
+          data: { user: null, session: null },
+          error,
+        });
+      }
+
+      it('should create the account in Supabase with the name in the metadata, create the profile and connect (CA6)', async () => {
+        const setRememberMe = vi.spyOn(TestBed.inject(RememberMeStorage), 'setRememberMe');
+        profileData.findUserByAuthUserId.mockReturnValue(of(null));
+        profileData.createUser.mockReturnValue(of(newProfile));
+        answerSignUp();
+
+        const result: SignUpResult = await firstValueFrom(service.signUp(signUpPayload));
+
+        expect(supabase.auth.signUp).toHaveBeenCalledWith({
+          email: 'bruno@exemplo.com',
+          password: newPassword,
+          options: { data: { firstName: 'Bruno', lastName: 'Novo' } },
+        });
+        // O cadastro não tem "Lembrar de mim": a sessão fica só nesta aba.
+        expect(setRememberMe).toHaveBeenCalledWith(false);
+        expect(setRememberMe.mock.invocationCallOrder[0]).toBeLessThan(
+          supabase.auth.signUp.mock.invocationCallOrder[0],
+        );
+        expect(profileData.createUser).toHaveBeenCalledWith({
+          firstName: 'Bruno',
+          lastName: 'Novo',
+          authUserId: 'sb-bruno',
+        });
+        expect(result.user).toEqual(newProfile);
+        expect(result.authAccount.id).toBe('sb-bruno');
+        expect(service.currentUser()).toEqual(newProfile);
+        expect(service.currentAccount()?.email).toBe('bruno@exemplo.com');
+        expect(service.accessToken()).toBe('token-bruno');
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.canDrive()).toBe(true);
+        expect(JSON.stringify(service.currentAccount())).not.toContain(newPassword);
+        // Nada mais é gravado nas contas simuladas do json-server.
+        expect(profileData.registerOrReconcileAccount).not.toHaveBeenCalled();
+        expect(profileData.sendConfirmationMessage).not.toHaveBeenCalled();
+      });
+
+      it('should give the e-mail field error for an e-mail already registered in Supabase, without a profile (CA7)', async () => {
+        answerSignUpError(userAlreadyExistsError());
+
+        const error = (await captureError(service.signUp(signUpPayload))) as AuthError;
+
+        expect(error.code).toBe('EMAIL_ALREADY_EXISTS');
+        expect(error.fieldErrors).toEqual({ email: 'Este e-mail já está cadastrado.' });
+        expect(profileData.findUserByAuthUserId).not.toHaveBeenCalled();
+        expect(profileData.createUser).not.toHaveBeenCalled();
+        expectSignedOut();
+      });
+
+      it('should turn a Supabase failure or an answer without session into the sign-up failure (CA3)', async () => {
+        for (const supabaseError of [
+          new AuthRetryableFetchError('Failed to fetch', 0),
+          new AuthApiError('Internal Server Error', 500, 'unexpected_failure'),
+        ]) {
+          answerSignUpError(supabaseError);
+
+          expect(await captureError(service.signUp(signUpPayload))).toEqual(signUpFailed);
+          expectSignedOut();
+        }
+
+        supabase.auth.signUp.mockResolvedValueOnce({
+          data: { user: supabaseUser({ id: 'sb-bruno' }), session: null },
+          error: null,
+        });
+
+        expect(await captureError(service.signUp(signUpPayload))).toEqual(signUpFailed);
+        expect(profileData.findUserByAuthUserId).not.toHaveBeenCalled();
+        expectSignedOut();
+      });
+
+      it('should turn a failure to create the profile into the sign-up failure, leaving it for the next sign-in (CA3, CA10)', async () => {
+        profileData.findUserByAuthUserId.mockReturnValue(of(null));
+        profileData.createUser.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
+        );
+        answerSignUp();
+
+        expect(await captureError(service.signUp(signUpPayload))).toEqual(signUpFailed);
+        expectSignedOut();
+      });
+
+      it('should turn a timeout into the sign-up failure after 15 seconds and let the person try again (CA3)', async () => {
+        vi.useFakeTimers();
+        try {
+          supabase.auth.signUp.mockReturnValueOnce(new Promise<never>(() => undefined));
+
+          let caughtError: unknown;
+          service
+            .signUp(signUpPayload)
+            .subscribe({ error: (error: unknown) => (caughtError = error) });
+
+          await vi.advanceTimersByTimeAsync(14_999);
+          expect(caughtError).toBeUndefined();
+
+          await vi.advanceTimersByTimeAsync(1);
+          expect(caughtError).toEqual(signUpFailed);
+          expectSignedOut();
+        } finally {
+          vi.useRealTimers();
+        }
+
+        profileData.findUserByAuthUserId.mockReturnValue(of(newProfile));
+        answerSignUp();
+        await firstValueFrom(service.signUp(signUpPayload));
+        expect(service.isSignedIn()).toBe(true);
       });
     });
 
@@ -1417,15 +1095,6 @@ describe('AuthService', () => {
     });
 
     describe('só conta como conectado quem entrou ou acabou de criar a própria conta', () => {
-      const otherUser: User = {
-        id: 'user-other',
-        firstName: 'Bruno',
-        lastName: 'Outro',
-        authUserId: 'auth-other',
-        recoveryStreak: 0,
-        infractionCount: 0,
-        blockCount: 0,
-      };
       const otherPendingAccount: MockAuthAccount = {
         id: 'auth-other',
         email: 'bruno@exemplo.com',
@@ -1438,69 +1107,10 @@ describe('AuthService', () => {
         ...otherPendingAccount,
         emailConfirmedAt: '2026-12-06T11:00:00.000Z',
       };
-      const signUpPayload: SignUpPayload = {
-        firstName: 'Bruno',
-        lastName: 'Outro',
-        email: 'bruno@exemplo.com',
-        password: 'qualquerSenha1',
-      };
-
       async function signInAsMarina(user: SupabaseUser = confirmedSupabaseUser): Promise<void> {
         answerSignIn(user);
         await signIn();
       }
-
-      it('should not sign in when the sign-up falls on a pending e-mail, whatever the password', async () => {
-        profileData.registerOrReconcileAccount.mockReturnValue(
-          of({ status: 'existing-pending', authAccount: otherPendingAccount, user: otherUser }),
-        );
-
-        const error = await captureError(service.signUp(signUpPayload));
-
-        expect((error as AuthError).code).toBe('EMAIL_ALREADY_EXISTS_PENDING');
-        // O fluxo da US01 (caixa de demonstração e reenvio) ainda enxerga a conta.
-        expect(service.currentAccount()).toEqual(otherPendingAccount);
-        expect(service.isSignedIn()).toBe(false);
-        expect(service.canDrive()).toBe(false);
-      });
-
-      it('should leave the signed-in person when the sign-up falls on someone else pending e-mail', async () => {
-        await signInAsMarina();
-        profileData.registerOrReconcileAccount.mockReturnValue(
-          of({ status: 'existing-pending', authAccount: otherPendingAccount, user: otherUser }),
-        );
-
-        await captureError(service.signUp(signUpPayload));
-
-        expect(service.isSignedIn()).toBe(false);
-        expect(service.canDrive()).toBe(false);
-      });
-
-      it('should sign in right after creating one own account', async () => {
-        profileData.registerOrReconcileAccount.mockReturnValue(
-          of({ status: 'created', authAccount: otherPendingAccount, user: otherUser }),
-        );
-        profileData.sendConfirmationMessage.mockReturnValue(of(otherPendingAccount));
-
-        await firstValueFrom(service.signUp(signUpPayload));
-
-        expect(service.isSignedIn()).toBe(true);
-        expect(service.canDrive()).toBe(false);
-      });
-
-      it('should sign in right after creating one own account even when the delivery fails', async () => {
-        profileData.registerOrReconcileAccount.mockReturnValue(
-          of({ status: 'created', authAccount: otherPendingAccount, user: otherUser }),
-        );
-        profileData.sendConfirmationMessage.mockReturnValue(
-          throwError(() => new HttpErrorResponse({ status: 500 })),
-        );
-
-        await firstValueFrom(service.signUp(signUpPayload));
-
-        expect(service.lastDeliveryStatus()).toBe('failed');
-        expect(service.isSignedIn()).toBe(true);
-      });
 
       it('should not connect anyone by confirming an e-mail without signing in', async () => {
         profileData.confirmEmail.mockReturnValue(

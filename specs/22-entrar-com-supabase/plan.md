@@ -25,7 +25,7 @@
   - Arquivos previstos: `core/auth/auth.ts`, `core/auth/auth.spec.ts`, `features/auth/sign-in/*` (só se a navegação pós-login precisar de ajuste)
   - Ampliada em 08/12 (decisão do Gabriel): também `app.spec.ts`, `features/trips/trips-page.spec.ts` e `features/trips/trip-detail/trip-detail-page.spec.ts`, que entravam pelo login simulado e passam a usar um dublê do `SUPABASE_CLIENT`.
 
-- [ ] **Tarefa 3 — Criar conta pelo Supabase**
+- [x] **Tarefa 3 — Criar conta pelo Supabase**
   - Cobre: CA6, CA7, CA3 (cadastro)
   - Teste primeiro: cadastro válido cria no Supabase com o nome nos metadados, cria o perfil e conecta; e-mail repetido devolve `fieldErrors.email` "Este e-mail já está cadastrado."; falha do Supabase devolve a mensagem do CA3.
   - Arquivos previstos: `core/auth/auth.ts`, `core/auth/auth.spec.ts`, `features/auth/sign-up/*`

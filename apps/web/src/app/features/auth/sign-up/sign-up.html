@@ -7,12 +7,6 @@
     </div>
   }
 
-  @if (unknownOutcomeMessage()) {
-    <div id="sign-up-unknown" class="unknown-message" data-testid="sign-up-unknown" role="status">
-      {{ unknownOutcomeMessage() }}
-    </div>
-  }
-
   <form [formGroup]="form" (ngSubmit)="onSubmit()" class="sign-up-form" novalidate>
     <div class="form-field">
       <label for="firstName">Nome</label>
@@ -65,7 +59,11 @@
         placeholder="seu.email@exemplo.com"
         aria-describedby="email-error"
       />
-      @if (
+      @if (emailServerError(); as message) {
+        <span id="email-error" class="error-message" role="alert">
+          {{ message }} <a routerLink="/auth/sign-in">Entrar na minha conta</a>
+        </span>
+      } @else if (
         form.controls.email.invalid && (form.controls.email.touched || form.controls.email.dirty)
       ) {
         <span id="email-error" class="error-message" role="alert">
@@ -133,6 +131,7 @@
     </button>
   </form>
 
+  <!-- TODO #22: confirmação de e-mail simulada (US01); fora do escopo da #22. -->
   <app-demo-mailbox />
 
   <app-account-permissions />

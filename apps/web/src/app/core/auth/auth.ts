@@ -36,15 +36,15 @@ import {
   User,
 } from './auth.model';
 import { AUTH_CLOCK } from './auth-clock';
-import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { MockAuthData } from './mock-auth-data';
 import { normalizeEmail } from './normalize-email';
 import { RememberMeStorage } from './remember-me-storage';
 import { SUPABASE_CLIENT } from './supabase-client';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
-// Serviço de Autenticação. Entrar, lembrar e sair já passam pelo Supabase Auth (#22).
-// TODO #22: cadastro, confirmação de e-mail e redefinição de senha seguem simulados no json-server.
+// Serviço de Autenticação. Criar conta, entrar, lembrar e sair já passam pelo Supabase Auth (#22).
+// TODO #22: confirmação de e-mail, reenvio e redefinição de senha seguem simulados no json-server.
 
 const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
@@ -110,6 +110,27 @@ function toAccount(supabaseUser: SupabaseUser): MockAuthAccount {
 function metadataName(supabaseUser: SupabaseUser, key: 'firstName' | 'lastName'): string {
   const value: unknown = supabaseUser.user_metadata?.[key];
   return typeof value === 'string' ? value : '';
+}
+
+function createSignUpFailedError(): AuthError {
+  return {
+    code: 'NETWORK_ERROR',
+    message:
+      'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
+  };
+}
+
+// E-mail já cadastrado no Supabase (CA7); qualquer outro erro do Supabase é falha (CA3).
+function fromSupabaseSignUpError(error: SupabaseAuthError): AuthError {
+  if (error.code === 'user_already_exists' || error.message === 'User already registered') {
+    return {
+      code: 'EMAIL_ALREADY_EXISTS',
+      message:
+        'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
+      fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+    };
+  }
+  return createSignUpFailedError();
 }
 
 function createResetRequestFailedError(): AuthError {
@@ -261,13 +282,9 @@ export class AuthService {
   readonly lastDeliveryStatus = signal<SignUpDeliveryStatus | null>(null);
   readonly simulateDeliveryFailure = signal<boolean>(false);
 
-  // Reutilizado na retomada de um cadastro cuja resposta não foi confirmada,
-  // para que a nova tentativa não repita cegamente as gravações (CA12).
-  private pendingRegistration: { email: string; registrationId: string } | null = null;
-
   // Conta cuja senha foi conferida por signIn, ou recém-criada pela própria pessoa.
-  // currentAccount também serve ao cadastro e à confirmação da US01 (caixa de
-  // demonstração e reenvio) e pode guardar a conta de outra pessoa; por isso não
+  // currentAccount também serve à confirmação da US01 (caixa de demonstração e
+  // reenvio) e pode guardar a conta de outra pessoa; por isso não
   // basta para dizer quem está conectado.
   private readonly signedInAccountId = signal<string | null>(null);
 
@@ -428,9 +445,7 @@ export class AuthService {
   }
 
   // O avesso de startSession: zera crachá, conta e perfil, e o estado do último envio
-  // de confirmação, que fala da conta que saiu. O cadastro pendente deste aparelho
-  // (pendingRegistration) fica: é de uma tentativa de cadastro, não da sessão, e
-  // apagá-lo faria a nova tentativa duplicar a conta (US01, CA12).
+  // de confirmação, que fala da conta que saiu.
   private clearSession(): void {
     this.signedInAccountId.set(null);
     this.currentAccount.set(null);
@@ -600,118 +615,47 @@ export class AuthService {
     return { status: 'sent', account: saved };
   }
 
+  /**
+   * Cria a conta no Supabase com o nome nos metadados (para o perfil nascer depois, se
+   * faltar: CA10), cria o perfil e já conecta a pessoa (CA6). E-mail repetido vira erro do
+   * campo (CA7); qualquer outra falha ou o tempo esgotado viram NETWORK_ERROR (CA3).
+   */
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
-    const { firstName, lastName, email, password } = payload;
-    const normalizedEmail = normalizeEmail(email);
-    const registrationId = this.registrationIdFor(normalizedEmail);
+    const { firstName, lastName, password } = payload;
+    const email = normalizeEmail(payload.email);
 
-    this.pendingRegistration = { email: normalizedEmail, registrationId };
-
-    return this.mockAuthData
-      .registerOrReconcileAccount({ firstName, lastName, email, password, registrationId })
-      .pipe(
-        switchMap((registration) => {
-          if (registration.status === 'existing-confirmed') {
-            this.pendingRegistration = null;
-
-            const confirmedError: AuthError = {
-              code: 'EMAIL_ALREADY_EXISTS',
-              message:
-                'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
-              fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-            };
-            return throwError(() => confirmedError);
-          }
-
-          if (registration.status === 'existing-pending') {
-            this.pendingRegistration = null;
-            this.currentUser.set(registration.user);
-            this.currentAccount.set(registration.authAccount);
-            this.lastDeliveryStatus.set(null);
-
-            const pendingError: AuthError = {
-              code: 'EMAIL_ALREADY_EXISTS_PENDING',
-              message:
-                'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
-              fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-            };
-            return throwError(() => pendingError);
-          }
-
-          // Ramo "created": a pessoa acabou de criar a própria conta com a própria senha,
-          // então entra; o cadastro não grava bilhete de sessão no navegador.
-          const { authAccount, user } = registration;
-
-          if (this.simulateDeliveryFailure()) {
-            this.pendingRegistration = null;
-            this.startSession(authAccount, user);
-            this.lastDeliveryStatus.set('failed');
-
-            const failedResult: SignUpResult = {
-              user,
-              authAccount,
-              deliveryStatus: 'failed',
-            };
-            return of(failedResult);
-          }
-
-          return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
-            map((updatedAccount) => {
-              this.pendingRegistration = null;
-              this.startSession(updatedAccount, user);
-              this.lastDeliveryStatus.set('delivered');
-
-              const result: SignUpResult = {
-                user,
-                authAccount: updatedAccount,
-                deliveryStatus: 'delivered',
-              };
-              return result;
-            }),
-            catchError(() => {
-              this.pendingRegistration = null;
-              this.startSession(authAccount, user);
-              this.lastDeliveryStatus.set('failed');
-
-              const failedResult: SignUpResult = {
-                user,
-                authAccount,
-                deliveryStatus: 'failed',
-              };
-              return of(failedResult);
-            }),
-          );
-        }),
-        timeout(SIGN_UP_TIMEOUT_MS),
-        catchError((error: unknown) => {
-          if (isAuthError(error)) {
-            if (error.code === 'UNKNOWN_OUTCOME') {
-              this.lastDeliveryStatus.set('unknown');
-            }
-            return throwError(() => error);
-          }
-
-          if (error instanceof TimeoutError) {
-            this.lastDeliveryStatus.set('unknown');
-            return throwError(() => createUnknownOutcomeError());
-          }
-
-          const authError: AuthError = {
-            code: 'NETWORK_ERROR',
-            message:
-              'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
-          };
-          return throwError(() => authError);
-        }),
+    return defer(() => {
+      // O cadastro não oferece "Lembrar de mim": a sessão fica só nesta aba (CA4).
+      this.rememberMeStorage.setRememberMe(false);
+      return from(
+        this.supabase.auth.signUp({ email, password, options: { data: { firstName, lastName } } }),
       );
-  }
-
-  private registrationIdFor(normalizedEmail: string): string {
-    const pending = this.pendingRegistration;
-    if (pending && pending.email === normalizedEmail) {
-      return pending.registrationId;
-    }
-
-    return crypto.randomUUID();
+    }).pipe(
+      map(({ data, error }) => {
+        if (error) {
+          throw fromSupabaseSignUpError(error);
+        }
+        // Com a confirmação de e-mail desligada, a conta nova sempre vem com sessão.
+        if (!data.session) {
+          throw createSignUpFailedError();
+        }
+        return data.session;
+      }),
+      switchMap((session) => this.loadProfile(session)),
+      timeout(SIGN_UP_TIMEOUT_MS),
+      tap(({ session, user }) => this.startSupabaseSession(session, user)),
+      map(
+        ({ session, user }): SignUpResult => ({
+          user,
+          authAccount: toAccount(session.user),
+          // TODO #22: campo da confirmação simulada (US01); com a confirmação desligada no
+          // Supabase nenhum e-mail sai e a conta já nasce confirmada.
+          deliveryStatus: 'delivered',
+        }),
+      ),
+      catchError((error: unknown) =>
+        throwError(() => (isAuthError(error) ? error : createSignUpFailedError())),
+      ),
+    );
   }
 }

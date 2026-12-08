@@ -26,6 +26,12 @@ export interface SessionAnswer {
   error: SupabaseAuthError | null;
 }
 
+export interface SignUpCredentials {
+  email: string;
+  password: string;
+  options?: { data?: Record<string, unknown> };
+}
+
 type AuthChangeListener = (event: AuthChangeEvent, session: Session | null) => void;
 
 export interface FakeSupabase {
@@ -34,6 +40,7 @@ export interface FakeSupabase {
     signInWithPassword: ReturnType<
       typeof vi.fn<(credentials: { email: string; password: string }) => Promise<SignInAnswer>>
     >;
+    signUp: ReturnType<typeof vi.fn<(credentials: SignUpCredentials) => Promise<SignInAnswer>>>;
     signOut: ReturnType<typeof vi.fn<(options?: { scope?: string }) => Promise<{ error: null }>>>;
     getSession: ReturnType<typeof vi.fn<() => Promise<SessionAnswer>>>;
     onAuthStateChange: ReturnType<
@@ -57,6 +64,7 @@ export function createFakeSupabase(storage?: RememberMeStorage): FakeSupabase {
   const auth: FakeSupabase['auth'] = {
     signInWithPassword:
       vi.fn<(credentials: { email: string; password: string }) => Promise<SignInAnswer>>(),
+    signUp: vi.fn<(credentials: SignUpCredentials) => Promise<SignInAnswer>>(),
     signOut: vi.fn(async () => {
       storage?.removeItem(SUPABASE_STORAGE_KEY);
       return { error: null };
@@ -105,6 +113,11 @@ export function supabaseSession(user: SupabaseUser, accessToken = 'token-1'): Se
 /** O erro que o Supabase devolve para e-mail ou senha errados. */
 export function invalidCredentialsError(): AuthApiError {
   return new AuthApiError('Invalid login credentials', 400, 'invalid_credentials');
+}
+
+/** O erro que o Supabase devolve ao criar conta com um e-mail já cadastrado. */
+export function userAlreadyExistsError(): AuthApiError {
+  return new AuthApiError('User already registered', 422, 'user_already_exists');
 }
 
 /** Conta cadastrada no Supabase de mentira. */

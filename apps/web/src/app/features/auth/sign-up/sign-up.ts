@@ -1,4 +1,5 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   FormControl,
@@ -7,6 +8,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth';
 import { AuthError } from '../../../core/auth/auth.model';
 import { AccountPermissions } from '../components/account-permissions/account-permissions';
@@ -46,18 +48,23 @@ export function trimmedEmailValidator(control: AbstractControl): ValidationError
 
 @Component({
   selector: 'app-sign-up',
-  imports: [ReactiveFormsModule, DemoMailbox, AccountPermissions],
+  imports: [ReactiveFormsModule, RouterLink, DemoMailbox, AccountPermissions],
   templateUrl: './sign-up.html',
   styleUrl: './sign-up.css',
 })
 export class SignUp {
   private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly isLoading = signal(false);
   readonly errorMessage = signal<string | null>(null);
-  readonly unknownOutcomeMessage = signal<string | null>(null);
+  /** Erro do e-mail vindo do serviço, como o e-mail já cadastrado (CA7). */
+  readonly emailServerError = signal<string | null>(null);
 
   constructor() {
+    // TODO #22: a caixa de demonstração da confirmação simulada (US01) ainda fica na tela;
+    // com o Supabase a conta nova já nasce confirmada e a pessoa sai daqui conectada.
     effect(() => {
       if (this.authService.lastDeliveryStatus() === 'delivered') {
         this.errorMessage.set(null);
@@ -103,29 +110,28 @@ export class SignUp {
 
     this.isLoading.set(true);
     this.errorMessage.set(null);
-    this.unknownOutcomeMessage.set(null);
+    this.emailServerError.set(null);
 
     const { firstName, lastName, email, password } = this.form.getRawValue();
 
-    this.authService.signUp({ firstName, lastName, email, password }).subscribe({
-      next: () => {
-        this.isLoading.set(false);
-      },
-      error: (error: AuthError) => {
-        this.isLoading.set(false);
-        if (error?.code === 'UNKNOWN_OUTCOME') {
-          this.unknownOutcomeMessage.set(
-            error.message ||
-              'Não foi possível confirmar se o cadastro foi concluído. Tente novamente.',
+    // Quem sai da tela durante o envio não é levada depois para outro lugar.
+    this.authService
+      .signUp({ firstName, lastName, email, password })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.isLoading.set(false);
+          // A conta nasce confirmada e a pessoa já está conectada (CA6).
+          void this.router.navigateByUrl('/trips');
+        },
+        error: (error: AuthError) => {
+          this.isLoading.set(false);
+          this.emailServerError.set(error?.fieldErrors?.['email'] ?? null);
+          this.errorMessage.set(
+            error?.message || 'Ocorreu uma falha ao enviar o cadastro. Tente novamente.',
           );
-          return;
-        }
-
-        this.errorMessage.set(
-          error?.message || 'Ocorreu uma falha ao enviar o cadastro. Tente novamente.',
-        );
-        // O formulário NÃO é resetado: campos permanecem preservados (CA13)
-      },
-    });
+          // O formulário NÃO é resetado: campos permanecem preservados (CA3)
+        },
+      });
   }
 }
