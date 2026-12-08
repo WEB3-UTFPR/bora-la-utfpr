@@ -42,6 +42,7 @@ function summary(
     },
     otherPersonFirstName,
     situation,
+    cancellationReason: null,
   };
 }
 
@@ -398,15 +399,20 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
     expect(texts[6]).toContain('Encerrado: a viagem já saiu');
   });
 
-  it('should show a cancelled request in "Meus pedidos" as "Cancelado" (CA1)', async () => {
-    listMyRequests.mockReturnValue(of([summary('request-1', 'cancelled', 'Ana')]));
+  it('should show who cancelled a request in "Meus pedidos" (CA1, CA3)', async () => {
+    listMyRequests.mockReturnValue(
+      of([
+        summary('request-1', 'cancelled-by-passenger', 'Ana'),
+        summary('request-2', 'cancelled-by-driver', 'Ana'),
+      ]),
+    );
 
     const fixture = await render();
 
     const texts = items(fixture).map((item) => item.textContent?.replace(/\s+/g, ' ') ?? '');
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain('Cancelado');
-    expect(texts[0]).not.toContain('Cancelado automaticamente');
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain('Cancelado pelo passageiro');
+    expect(texts[1]).toContain('Viagem cancelada pelo motorista');
   });
 
   it('should make clear that an automatically cancelled request brings no penalty (CA5)', async () => {

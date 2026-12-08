@@ -5,6 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Observable } from 'rxjs';
 import { AccountPermissions, AuthService, deriveAccountPermissions } from '../auth/auth';
 import { User } from '../auth/auth.model';
+import { Cancellation } from './cancellation.model';
 import { RideRequest, RideRequestSummary, RideServiceError } from './ride.model';
 import {
   ALREADY_REQUESTED_MESSAGE,
@@ -424,6 +425,7 @@ describe('RideService', () => {
             },
             otherPersonFirstName: 'Ana',
             situation: 'declined',
+            cancellationReason: null,
           },
           {
             id: 'req-1',
@@ -435,6 +437,7 @@ describe('RideService', () => {
             },
             otherPersonFirstName: 'Carlos',
             situation: 'pending',
+            cancellationReason: null,
           },
         ] satisfies RideRequestSummary[]);
       });
@@ -578,6 +581,7 @@ describe('RideService', () => {
             },
             otherPersonFirstName: 'Eva',
             situation: 'pending',
+            cancellationReason: null,
           },
           {
             id: 'req-1',
@@ -589,6 +593,7 @@ describe('RideService', () => {
             },
             otherPersonFirstName: 'Davi',
             situation: 'declined',
+            cancellationReason: null,
           },
         ] satisfies RideRequestSummary[]);
       });
@@ -677,7 +682,6 @@ describe('RideService', () => {
         ['accepted', 'confirmed'],
         ['declined', 'declined'],
         ['auto-cancelled', 'auto-cancelled'],
-        ['cancelled', 'cancelled'],
       ] as const)('should show %s before the departure as %s', (status, situation) => {
         expect(situationOf(status, DEPARTURE)).toBe(situation);
       });
@@ -699,7 +703,6 @@ describe('RideService', () => {
         ['accepted', 'confirmed'],
         ['declined', 'declined'],
         ['auto-cancelled', 'auto-cancelled'],
-        ['cancelled', 'cancelled'],
       ] as const)('should keep %s after the departure as %s', (status, situation) => {
         expect(situationOf(status, '2099-01-15T08:59:00.000Z')).toBe(situation);
       });
@@ -720,6 +723,233 @@ describe('RideService', () => {
           .flush([profile('user-rider-5', 'Davi', 'Rocha')]);
 
         expect(outcome.summaries?.[0]?.situation).toBe('expired');
+      });
+    });
+
+    describe('who cancelled and why (CA1, CA2, CA3)', () => {
+      const PASSENGER_REASON = 'Minha aula foi cancelada hoje';
+      const DRIVER_REASON = 'O carro quebrou de manhã';
+
+      /** Cancelamento gravado com alvo no pedido (pelo passageiro) ou na viagem (pelo motorista). */
+      function cancellation(
+        id: string,
+        target: { rideRequestId: string } | { tripId: string },
+        actorId: string,
+        reason: string,
+      ): Cancellation {
+        return {
+          id,
+          actorId,
+          rideRequestId: 'rideRequestId' in target ? target.rideRequestId : null,
+          tripId: 'tripId' in target ? target.tripId : null,
+          reason,
+          cancelledAt: NOW.toISOString(),
+          isAutomatic: false,
+          isLate: false,
+        };
+      }
+
+      function shown(summaries: RideRequestSummary[] | null): unknown[] | undefined {
+        return summaries?.map(({ id, situation, cancellationReason }) => ({
+          id,
+          situation,
+          cancellationReason,
+        }));
+      }
+
+      it('should show in "Meus pedidos" who cancelled each request and the reason, and null for the others', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([
+            rideRequest('req-1', 'trip-a', PASSENGER.id, 'cancelled'),
+            rideRequest('req-2', 'trip-b', PASSENGER.id, 'cancelled'),
+            rideRequest('req-3', 'trip-c', PASSENGER.id, 'pending'),
+          ]);
+        httpMock
+          .expectOne(`${API}/trips?id:in=trip-a,trip-b,trip-c`)
+          .flush([
+            tripRecord('trip-a', { departureAt: '2099-01-15T09:10:00.000Z' }),
+            tripRecord('trip-b', { departureAt: '2099-01-15T09:20:00.000Z', status: 'cancelled' }),
+            tripRecord('trip-c'),
+          ]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        httpMock
+          .expectOne(`${API}/cancellations?rideRequestId:in=req-1,req-2`)
+          .flush([
+            cancellation('cancel-1', { rideRequestId: 'req-1' }, PASSENGER.id, PASSENGER_REASON),
+          ]);
+        httpMock
+          .expectOne(`${API}/cancellations?tripId:in=trip-a,trip-b`)
+          .flush([cancellation('cancel-2', { tripId: 'trip-b' }, 'user-driver-3', DRIVER_REASON)]);
+
+        expect(outcome.error).toBeNull();
+        expect(shown(outcome.summaries)).toEqual([
+          {
+            id: 'req-1',
+            situation: 'cancelled-by-passenger',
+            cancellationReason: PASSENGER_REASON,
+          },
+          { id: 'req-2', situation: 'cancelled-by-driver', cancellationReason: DRIVER_REASON },
+          { id: 'req-3', situation: 'pending', cancellationReason: null },
+        ]);
+      });
+
+      it('should show in "Pedidos recebidos" who cancelled each request and the reason, and null for the others', () => {
+        const outcome = list(service.listReceivedRequests());
+
+        httpMock.expectOne(`${API}/trips?driverId=${PASSENGER.id}`).flush([
+          tripRecord('trip-a', { driverId: PASSENGER.id, departureAt: '2099-01-15T09:10:00.000Z' }),
+          tripRecord('trip-b', {
+            driverId: PASSENGER.id,
+            departureAt: '2099-01-15T09:20:00.000Z',
+            status: 'cancelled',
+          }),
+        ]);
+        httpMock
+          .expectOne(`${API}/rideRequests?tripId:in=trip-a,trip-b`)
+          .flush([
+            rideRequest('req-1', 'trip-a', 'user-rider-5', 'cancelled'),
+            rideRequest('req-2', 'trip-a', 'user-rider-6', 'accepted'),
+            rideRequest('req-3', 'trip-b', 'user-rider-6', 'cancelled'),
+          ]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-rider-5,user-rider-6`)
+          .flush([
+            profile('user-rider-5', 'Davi', 'Rocha'),
+            profile('user-rider-6', 'Eva', 'Melo'),
+          ]);
+        httpMock
+          .expectOne(`${API}/cancellations?rideRequestId:in=req-1,req-3`)
+          .flush([
+            cancellation('cancel-1', { rideRequestId: 'req-1' }, 'user-rider-5', PASSENGER_REASON),
+          ]);
+        httpMock
+          .expectOne(`${API}/cancellations?tripId:in=trip-a,trip-b`)
+          .flush([cancellation('cancel-2', { tripId: 'trip-b' }, PASSENGER.id, DRIVER_REASON)]);
+
+        expect(outcome.error).toBeNull();
+        expect(shown(outcome.summaries)).toEqual([
+          {
+            id: 'req-1',
+            situation: 'cancelled-by-passenger',
+            cancellationReason: PASSENGER_REASON,
+          },
+          { id: 'req-2', situation: 'confirmed', cancellationReason: null },
+          { id: 'req-3', situation: 'cancelled-by-driver', cancellationReason: DRIVER_REASON },
+        ]);
+      });
+
+      it('should keep the passenger cancellation of a request when the driver later cancels the trip', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'cancelled')]);
+        httpMock
+          .expectOne(`${API}/trips?id:in=trip-a`)
+          .flush([tripRecord('trip-a', { status: 'cancelled' })]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        httpMock
+          .expectOne(`${API}/cancellations?rideRequestId:in=req-1`)
+          .flush([
+            cancellation('cancel-1', { rideRequestId: 'req-1' }, PASSENGER.id, PASSENGER_REASON),
+          ]);
+        httpMock
+          .expectOne(`${API}/cancellations?tripId:in=trip-a`)
+          .flush([cancellation('cancel-2', { tripId: 'trip-a' }, 'user-driver-3', DRIVER_REASON)]);
+
+        expect(shown(outcome.summaries)).toEqual([
+          {
+            id: 'req-1',
+            situation: 'cancelled-by-passenger',
+            cancellationReason: PASSENGER_REASON,
+          },
+        ]);
+      });
+
+      it('should keep a cancelled request as cancelled after the departure, not as expired', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'cancelled')]);
+        httpMock
+          .expectOne(`${API}/trips?id:in=trip-a`)
+          .flush([tripRecord('trip-a', { departureAt: '2099-01-15T08:59:00.000Z' })]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        httpMock.expectOne(`${API}/cancellations?rideRequestId:in=req-1`).flush([]);
+        httpMock
+          .expectOne(`${API}/cancellations?tripId:in=trip-a`)
+          .flush([cancellation('cancel-2', { tripId: 'trip-a' }, 'user-driver-3', DRIVER_REASON)]);
+
+        expect(shown(outcome.summaries)).toEqual([
+          { id: 'req-1', situation: 'cancelled-by-driver', cancellationReason: DRIVER_REASON },
+        ]);
+      });
+
+      it('should not read cancellations when no request is cancelled', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'auto-cancelled')]);
+        httpMock.expectOne(`${API}/trips?id:in=trip-a`).flush([tripRecord('trip-a')]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+
+        expect(shown(outcome.summaries)).toEqual([
+          { id: 'req-1', situation: 'auto-cancelled', cancellationReason: null },
+        ]);
+        // O afterEach confere que nenhuma leitura de `/cancellations` ficou pendente.
+      });
+
+      it('should treat a cancelled request without a saved cancellation as a defect, not as RIDE_FAILED', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'cancelled')]);
+        httpMock.expectOne(`${API}/trips?id:in=trip-a`).flush([tripRecord('trip-a')]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        httpMock.expectOne(`${API}/cancellations?rideRequestId:in=req-1`).flush([]);
+        httpMock.expectOne(`${API}/cancellations?tripId:in=trip-a`).flush([]);
+
+        expect(outcome.error).toBeInstanceOf(Error);
+        expect(outcome.summaries).toBeNull();
+      });
+
+      it('should turn a failure while reading the cancellations into RIDE_FAILED', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'cancelled')]);
+        httpMock.expectOne(`${API}/trips?id:in=trip-a`).flush([tripRecord('trip-a')]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        // As duas leituras de cancelamentos saem juntas; basta uma falhar.
+        httpMock.expectOne(`${API}/cancellations?tripId:in=trip-a`).flush([]);
+        httpMock
+          .expectOne(`${API}/cancellations?rideRequestId:in=req-1`)
+          .flush(null, { status: 500, statusText: 'Server Error' });
+
+        expect(outcome.error).toEqual({
+          code: 'RIDE_FAILED',
+          message: RIDE_FAILED_MESSAGE,
+        } satisfies RideServiceError);
+        expect(outcome.summaries).toBeNull();
       });
     });
   });

@@ -36,10 +36,10 @@
   - Teste primeiro: `cancellation.service.spec.ts` prova que `cancelRequest` num pedido `accepted` cancela a reserva e o pedido (a vaga volta: a consulta de reservas confirmadas não a traz mais); que faltando menos de 15 minutos grava `isLate: true`, uma infração ligada ao cancelamento e o `infractionCount` recalculado, e devolve que houve infração; que com 15 minutos ou mais não há infração; e que a nova tentativa depois de falha não duplica a infração nem a conta duas vezes.
   - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`, `ride.model.ts` (status da reserva); e, pelo apontamento 1 aceito na revisão, `core/rides/ride.service.ts` e `.spec.ts` (o pedido de carona só conta reserva confirmada) e `features/trips/trip-detail/trip-detail-page.spec.ts` (só a URL esperada no teste).
 
-- [ ] **Tarefa 3 — Mostrar quem cancelou e o motivo nas listas (serviço)**
+- [x] **Tarefa 3 — Mostrar quem cancelou e o motivo nas listas (serviço)**
   - Cobre: CA1, CA2 e CA3 ("a outra pessoa vê").
   - Teste primeiro: `ride.service.spec.ts` prova que `listMyRequests` e `listReceivedRequests` trazem `cancelled-by-passenger` com o motivo quando o alvo do cancelamento é o pedido, e `cancelled-by-driver` com o motivo quando o alvo é a viagem; e que os outros pedidos seguem com `cancellationReason: null`.
-  - Arquivos previstos: `core/rides/ride.model.ts`, `ride.service.ts`, `.spec.ts`.
+  - Arquivos previstos: `core/rides/ride.model.ts`, `ride.service.ts`, `.spec.ts`; e, para trocar a situação provisória da Tarefa 1, `features/my-trips/my-trips-page.ts` e `.spec.ts` (só os rótulos provisórios; a Tarefa 4 completa a tela).
 
 - [ ] **Tarefa 4 — "Cancelar" em Meus pedidos, com a caixa do motivo**
   - Cobre: CA1, CA2, CA6, CA7 (aviso), CA10 e CA11 (tela do passageiro) e a situação nova em "Pedidos recebidos".

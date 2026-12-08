@@ -38,7 +38,9 @@ const SITUATION_LABELS: Record<RideRequestSituation, string> = {
   confirmed: 'Confirmado',
   declined: 'Recusado',
   'auto-cancelled': 'Cancelado automaticamente',
-  cancelled: 'Cancelado',
+  // Provisórios: a tarefa 4 da #7 escreve "Cancelado por você" e o motivo para a outra pessoa.
+  'cancelled-by-passenger': 'Cancelado pelo passageiro',
+  'cancelled-by-driver': 'Viagem cancelada pelo motorista',
   expired: 'Encerrado: a viagem já saiu',
 };
 

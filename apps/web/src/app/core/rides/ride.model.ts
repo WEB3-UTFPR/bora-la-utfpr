@@ -47,7 +47,8 @@ export interface Reservation {
 /**
  * Situação do pedido mostrada na tela. `'confirmed'` corresponde ao `accepted` gravado;
  * `'expired'` não é gravada: é calculada quando a saída passou com o pedido ainda pendente
- * ou aguardando confirmação (CA8).
+ * ou aguardando confirmação (CA8). O `cancelled` gravado aparece conforme o alvo do cancelamento
+ * (US11): `'cancelled-by-passenger'` quando é o pedido, `'cancelled-by-driver'` quando é a viagem.
  *
  * TODO #22: Na E3, o encerramento pela hora da saída passa a ser gravado no banco; aqui é só calculado na tela.
  */
@@ -57,8 +58,8 @@ export type RideRequestSituation =
   | 'confirmed'
   | 'declined'
   | 'auto-cancelled'
-  // Provisória: a tarefa 3 da #7 troca por `cancelled-by-passenger`/`cancelled-by-driver`.
-  | 'cancelled'
+  | 'cancelled-by-passenger'
+  | 'cancelled-by-driver'
   | 'expired';
 
 /** A viagem de um pedido, só com o que as listas de "Minhas viagens" mostram. */
@@ -79,6 +80,8 @@ export interface RideRequestSummary {
   trip: RideRequestTrip;
   otherPersonFirstName: string;
   situation: RideRequestSituation;
+  /** Motivo escrito por quem cancelou (US11); `null` nas situações que não são cancelamento. */
+  cancellationReason: string | null;
 }
 
 export type RideErrorCode =
