@@ -846,9 +846,6 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
         },
       ],
       places: [{ id: 'place-centro', name: 'Centro', lat: -25.39, lng: -51.46 }],
-      vehicles: [
-        { id: 'vehicle-ana', userId: 'user-ana', licensePlate: 'ABC1D23', color: 'Prata' },
-      ],
       trips: [tripRecord('trip-1', CENTRO, 3)],
       rideRequests: [],
       reservations: [],
@@ -1121,6 +1118,12 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
     await until(() => expect(situation('Meus pedidos', CENTRO)).toBe('Confirmado'));
     await openSearch(CENTRO, '2 vagas disponíveis');
     searchResult(CENTRO).click();
+    // Placa e cor vêm da tabela `vehicles` do Supabase (#36 CA4).
+    await until(() => {
+      const query = fakeDatabase().expectOne('vehicles', 'select');
+      expect(query.filters).toEqual([{ column: 'id', value: 'vehicle-ana' }]);
+      query.respond([{ license_plate: 'ABC1D23', color: 'Prata' }]);
+    });
     await until(() => expect(detail('Placa')).toBe('ABC1D23'));
     expect(detail('Cor')).toBe('Prata');
     expect(detail('Vagas')).toBe('2 vagas disponíveis');

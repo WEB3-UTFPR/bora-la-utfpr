@@ -5,6 +5,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Observable } from 'rxjs';
 import { AccountPermissions, AuthService, deriveAccountPermissions } from '../auth/auth';
 import { User } from '../auth/auth.model';
+import { SUPABASE_CLIENT } from '../auth/supabase-client';
+import { createFakeSupabase, FakeDatabase } from '../auth/testing/supabase-client.stub';
 import { Cancellation } from './cancellation.model';
 import { RideRequest, RideRequestSummary, RideServiceError } from './ride.model';
 import {
@@ -66,6 +68,7 @@ function reservationsUrl(tripId: string): string {
 describe('RideService', () => {
   let service: RideService;
   let httpMock: HttpTestingController;
+  let database: FakeDatabase;
   // Sessão simulada: só o que o serviço lê do AuthService.
   const currentUser = signal<User | null>(null);
   const isSignedIn = signal(false);
@@ -75,11 +78,14 @@ describe('RideService', () => {
     currentUser.set(PASSENGER);
     isSignedIn.set(true);
     permissions.set(deriveAccountPermissions(true));
+    const supabase = createFakeSupabase();
+    database = supabase.database;
 
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: SUPABASE_CLIENT, useValue: supabase.client },
         { provide: AuthService, useValue: { currentUser, isSignedIn, permissions } },
         { provide: RIDE_CLOCK, useValue: () => new Date(NOW) },
       ],
@@ -91,6 +97,7 @@ describe('RideService', () => {
 
   afterEach(() => {
     httpMock.verify();
+    database.verify();
   });
 
   /** Pede a carona e devolve o que chegou: o pedido criado ou o erro. */
@@ -1930,13 +1937,11 @@ describe('RideService', () => {
       };
     }
 
-    const VEHICLE_RECORD = {
-      id: 'vehicle-3',
-      userId: 'user-driver-3',
-      licensePlate: 'XYZ9K88',
-      color: 'Branco',
-      passengerCapacity: 4,
-    };
+    /** A linha da tabela `vehicles` do Supabase com só as colunas pedidas (#36, CA4). */
+    const VEHICLE_ROW = { license_plate: 'XYZ9K88', color: 'Branco' };
+
+    /** Deixa a resposta do Supabase de mentira chegar ao serviço. */
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve));
 
     function load(tripId = 'trip-a'): { vehicle: unknown; error: unknown; done: boolean } {
       const outcome: { vehicle: unknown; error: unknown; done: boolean } = {
@@ -1952,19 +1957,48 @@ describe('RideService', () => {
       return outcome;
     }
 
-    it('should give only plate and color to the passenger with a confirmed reservation before departure', () => {
-      const outcome = load();
-
+    /** Responde à reserva confirmada e à viagem antes da saída; sobra a leitura do veículo. */
+    function reachVehicle(): void {
       httpMock.expectOne(CONFIRMED_URL).flush([confirmedReservation()]);
       httpMock.expectOne(`${API}/trips/trip-a`).flush(tripRecord('trip-a'));
-      httpMock.expectOne(`${API}/vehicles/vehicle-3`).flush(VEHICLE_RECORD);
+    }
+
+    function expectVehicleQuery() {
+      const query = database.expectOne('vehicles', 'select');
+      expect(query.columns).toBe('license_plate,color');
+      expect(query.filters).toEqual([{ column: 'id', value: 'vehicle-3' }]);
+      return query;
+    }
+
+    it('should give only plate and color, read from Supabase, to the passenger with a confirmed reservation before departure (#36 CA4)', async () => {
+      const outcome = load();
+
+      reachVehicle();
+      expectVehicleQuery().respond([VEHICLE_ROW]);
+      await settle();
 
       expect(outcome.vehicle).toEqual({ licensePlate: 'XYZ9K88', color: 'Branco' });
       expect(outcome.error).toBeNull();
       expect(outcome.done).toBe(true);
+      httpMock.expectNone(`${API}/vehicles/vehicle-3`);
     });
 
-    it('should give null, without reading the trip or the vehicle, when the person has no confirmed reservation on the trip', () => {
+    it('should normalize to RIDE_FAILED when the vehicle is not in Supabase, as the missing vehicle did before', async () => {
+      const outcome = load();
+
+      reachVehicle();
+      expectVehicleQuery().respond([]);
+      await settle();
+
+      expect(outcome.error).toEqual({
+        code: 'RIDE_FAILED',
+        message: RIDE_FAILED_MESSAGE,
+      } satisfies RideServiceError);
+      expect(outcome.vehicle).toBeUndefined();
+      expect(outcome.done).toBe(false);
+    });
+
+    it('should give null, without reading the trip or calling Supabase, when the person has no confirmed reservation on the trip', () => {
       const outcome = load();
 
       httpMock.expectOne(CONFIRMED_URL).flush([]);
@@ -1972,13 +2006,13 @@ describe('RideService', () => {
       expect(outcome.vehicle).toBeNull();
       expect(outcome.error).toBeNull();
       httpMock.expectNone(`${API}/trips/trip-a`);
-      httpMock.expectNone(`${API}/vehicles/vehicle-3`);
+      expect(database.from).not.toHaveBeenCalled();
     });
 
     it.each([
       ['at the departure time', NOW.toISOString()],
       ['after the departure', '2099-01-15T08:00:00.000Z'],
-    ])('should give null %s, without reading the vehicle', (_label, departureAt) => {
+    ])('should give null %s, without calling Supabase', (_label, departureAt) => {
       const outcome = load();
 
       httpMock.expectOne(CONFIRMED_URL).flush([confirmedReservation()]);
@@ -1986,21 +2020,19 @@ describe('RideService', () => {
 
       expect(outcome.vehicle).toBeNull();
       expect(outcome.error).toBeNull();
-      httpMock.expectNone(`${API}/vehicles/vehicle-3`);
+      expect(database.from).not.toHaveBeenCalled();
     });
 
     it.each([
       ['the reservations', 0],
       ['the trip', 1],
-      ['the vehicle', 2],
     ])('should normalize a failure reading %s to RIDE_FAILED', (_label, failingStep) => {
       const outcome = load();
       const steps = [
         () => httpMock.expectOne(CONFIRMED_URL),
         () => httpMock.expectOne(`${API}/trips/trip-a`),
-        () => httpMock.expectOne(`${API}/vehicles/vehicle-3`),
       ];
-      const answers = [[confirmedReservation()], tripRecord('trip-a')];
+      const answers = [[confirmedReservation()]];
 
       for (let step = 0; step < failingStep; step++) {
         steps[step]().flush(answers[step]);
@@ -2014,6 +2046,26 @@ describe('RideService', () => {
       expect(outcome.vehicle).toBeUndefined();
     });
 
+    it.each([
+      ['refuses the query', (query: ReturnType<typeof expectVehicleQuery>) => query.fail()],
+      ['is unreachable', (query: ReturnType<typeof expectVehicleQuery>) => query.reject()],
+    ])(
+      'should normalize to RIDE_FAILED when Supabase %s reading the vehicle',
+      async (_label, answer) => {
+        const outcome = load();
+
+        reachVehicle();
+        answer(expectVehicleQuery());
+        await settle();
+
+        expect(outcome.error).toEqual({
+          code: 'RIDE_FAILED',
+          message: RIDE_FAILED_MESSAGE,
+        } satisfies RideServiceError);
+        expect(outcome.vehicle).toBeUndefined();
+      },
+    );
+
     it('should treat a call without a signed-in person as a defect, without querying', () => {
       currentUser.set(null);
       isSignedIn.set(false);
@@ -2023,6 +2075,7 @@ describe('RideService', () => {
       expect(outcome.error).toBeInstanceOf(Error);
       expect(isRideServiceError(outcome.error)).toBe(false);
       httpMock.expectNone(() => true);
+      expect(database.from).not.toHaveBeenCalled();
     });
   });
 });

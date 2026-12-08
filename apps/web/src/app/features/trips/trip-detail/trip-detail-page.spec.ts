@@ -17,7 +17,12 @@ import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { AuthService } from '../../../core/auth/auth';
 import { MockAuthAccount, User } from '../../../core/auth/auth.model';
 import { MockAuthData } from '../../../core/auth/mock-auth-data';
-import { provideFakeSupabase, supabaseUser } from '../../../core/auth/testing/supabase-client.stub';
+import { SUPABASE_CLIENT } from '../../../core/auth/supabase-client';
+import {
+  fakeSupabaseOf,
+  provideFakeSupabase,
+  supabaseUser,
+} from '../../../core/auth/testing/supabase-client.stub';
 import { RideService } from '../../../core/rides/ride.service';
 import { CancellationService } from '../../../core/rides/cancellation.service';
 import {
@@ -965,13 +970,19 @@ describe('TripDetailPage', () => {
   });
 
   describe('plate and color for the confirmed passenger (US08 CA10)', () => {
-    const VEHICLE_RECORD = {
-      id: 'vehicle-other-user',
-      userId: 'user-demo-2',
-      licensePlate: 'XYZ9K88',
-      color: 'Branco',
-      passengerCapacity: 4,
-    };
+    /** A linha da tabela `vehicles` do Supabase com as colunas pedidas (#36 CA4). */
+    const VEHICLE_ROW = { license_plate: 'XYZ9K88', color: 'Branco' };
+
+    /** Responde à leitura de placa e cor no Supabase de mentira e deixa a resposta chegar. */
+    async function answerVehicle(row: Record<string, unknown> = VEHICLE_ROW): Promise<void> {
+      const query = fakeSupabaseOf(TestBed.inject(SUPABASE_CLIENT)).database.expectOne(
+        'vehicles',
+        'select',
+      );
+      expect(query.filters).toEqual([{ column: 'id', value: 'vehicle-other-user' }]);
+      query.respond([row]);
+      await new Promise((resolve) => setTimeout(resolve));
+    }
 
     /** Abre o detalhe com as reservas confirmadas da viagem (`passengerIds`). */
     async function openWithReservations(passengerIds: string[] = []): Promise<HTMLElement> {
@@ -1007,7 +1018,7 @@ describe('TripDetailPage', () => {
 
       httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
       httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
-      httpMock.expectOne(`${API}/vehicles/vehicle-other-user`).flush(VEHICLE_RECORD);
+      await answerVehicle();
       const root = await settle();
 
       expect(vehicleItems(root)).toMatchObject({ Placa: 'XYZ9K88', Cor: 'Branco' });
@@ -1019,7 +1030,7 @@ describe('TripDetailPage', () => {
 
       httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
       httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
-      httpMock.expectOne(`${API}/vehicles/vehicle-other-user`).flush(VEHICLE_RECORD);
+      await answerVehicle();
       const root = await settle();
 
       expect(root.textContent).toContain('0 vagas disponíveis');
@@ -1063,9 +1074,7 @@ describe('TripDetailPage', () => {
 
       httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
       httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
-      httpMock
-        .expectOne(`${API}/vehicles/vehicle-other-user`)
-        .flush({ ...VEHICLE_RECORD, licensePlate: 'ABC1234' });
+      await answerVehicle({ ...VEHICLE_ROW, license_plate: 'ABC1234' });
       const root = await settle();
 
       expect(vehicleItems(root)).toMatchObject({ Placa: 'ABC-1234', Cor: 'Branco' });
@@ -1099,7 +1108,7 @@ describe('TripDetailPage', () => {
       httpMock.expectNone(`${API}/reservations?tripId=trip-1&status=confirmed`);
       httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
       httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
-      httpMock.expectOne(`${API}/vehicles/vehicle-other-user`).flush(VEHICLE_RECORD);
+      await answerVehicle();
       await settle();
 
       expect(vehicleItems(root)).toMatchObject({ Placa: 'XYZ9K88', Cor: 'Branco' });
