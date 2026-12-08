@@ -1,6 +1,6 @@
 ---
 issue: 7
-status: rascunho
+status: aprovada
 ---
 
 # US11 — Cancelar pedidos, reservas e viagens
