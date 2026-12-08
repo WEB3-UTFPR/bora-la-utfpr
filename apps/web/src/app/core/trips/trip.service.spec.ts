@@ -219,6 +219,7 @@ describe('TripService', () => {
         availableSeats: 3,
         route: baseRecord.route,
         isOwnTrip: false,
+        isRecurring: false,
         distanceMeters: 0,
         isNearby: true,
       },
@@ -537,6 +538,7 @@ describe('TripService', () => {
         availableSeats: 3,
         route: baseRecord.route,
         isOwnTrip: false,
+        isRecurring: false,
       });
       const exposed = outcome.trip as unknown as Record<string, unknown>;
       expect(exposed['vehicleId']).toBeUndefined();
@@ -652,6 +654,34 @@ describe('TripService', () => {
 
       expect(outcome.trip).toBeUndefined();
       expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+
+    describe('isRecurring (US11 CA4, CA5)', () => {
+      function openTripWith(recurringScheduleId?: string | null): PublicTrip | undefined {
+        const outcome = fetchTrip('trip-1');
+        httpMock.expectOne('http://localhost:3000/trips/trip-1').flush({
+          ...baseRecord,
+          id: 'trip-1',
+          departureAt: localIso(2099, 0, 15, 7, 30),
+          ...(recurringScheduleId === undefined ? {} : { recurringScheduleId }),
+        });
+        answerTripReservations('trip-1', []);
+        return outcome.trip;
+      }
+
+      it('should mark an occurrence of a recurring schedule, without exposing the schedule id', () => {
+        const trip = openTripWith('schedule-1');
+
+        expect(trip?.isRecurring).toBe(true);
+        expect((trip as unknown as Record<string, unknown>)['recurringScheduleId']).toBeUndefined();
+      });
+
+      it.each([
+        ['null', null],
+        ['missing', undefined],
+      ])('should not mark a one-off trip as recurring (schedule id %s)', (_label, scheduleId) => {
+        expect(openTripWith(scheduleId)?.isRecurring).toBe(false);
+      });
     });
 
     describe('isOwnTrip (US08 CA11)', () => {

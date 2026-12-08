@@ -317,6 +317,7 @@ function countByTrip(reservations: readonly Pick<Reservation, 'tripId'>[]): Map<
 /**
  * Vagas disponíveis = oferecidas − reservas confirmadas (CA3, RN27). `isOwnTrip` compara o
  * motorista com o perfil da sessão (`null` para visitante), sem levar o `driverId` para fora (US08 CA11).
+ * `isRecurring` diz se a viagem veio de uma programação, sem levar o id dela para fora (US11).
  */
 function toPublicTrip(
   record: TripRecord,
@@ -332,6 +333,7 @@ function toPublicTrip(
     availableSeats: Math.max(record.offeredSeats - confirmedReservations, 0),
     route: record.route,
     isOwnTrip: sessionUserId !== null && record.driverId === sessionUserId,
+    isRecurring: record.recurringScheduleId != null,
   };
 }
 

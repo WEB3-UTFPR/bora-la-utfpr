@@ -61,10 +61,10 @@
   - Teste primeiro: `trip.service.spec.ts` prova que `listMyOfferedTrips` traz só as viagens do motorista da sessão, agendadas e com saída futura, da mais próxima para a mais distante. `my-trips-page.spec.ts` prova a lista com link para `/trips/<id>`, o estado vazio "Você não tem viagens agendadas." e a falha com nova tentativa.
   - Arquivos previstos: `core/trips/trip.service.ts`, `trip.model.ts`, `.spec.ts`, `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`; e `app.spec.ts` (só responder a consulta nova no teste da rota `/my-trips`). Revisão com um revisor só (conformidade), por decisão de Gabriel para economizar uso nas tarefas de tela.
 
-- [ ] **Tarefa 8 — "Cancelar viagem" no detalhe, com "Apenas hoje"**
+- [x] **Tarefa 8 — "Cancelar viagem" no detalhe, com "Apenas hoje"**
   - Cobre: CA3, CA4, CA5, CA6, CA7 (aviso), CA10 e CA11 (tela do motorista).
   - Teste primeiro: `trip-detail-page.spec.ts` prova que o botão só aparece para o motorista da viagem; que "Apenas hoje" só aparece em viagem de programação e é repassada ao serviço; a mensagem "Viagem cancelada. Os passageiros foram avisados." e a da infração; as de já cancelada e já saiu; falha com nova tentativa e botão desabilitado durante o envio. `trip.service.spec.ts` prova o `isRecurring` no `PublicTrip`.
-  - Arquivos previstos: `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `core/trips/trip.model.ts`, `trip.service.ts`, `.spec.ts`.
+  - Arquivos previstos: `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `core/trips/trip.model.ts`, `trip.service.ts`, `.spec.ts`. Revisão com um revisor só (conformidade), por decisão de Gabriel para economizar uso nas tarefas de tela.
 
 - [ ] **Tarefa 9 — Registrar o cancelamento automático sem infração e fechar o `TODO #7`**
   - Cobre: CA9 e a dívida `// TODO #7` da US08.

@@ -27,6 +27,15 @@ import {
   TRIP_FULL_MESSAGE,
 } from '../../../core/rides/ride.service';
 import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
+import { CancellationResult } from '../../../core/rides/cancellation.model';
+import {
+  CancellationService,
+  isCancellationServiceError,
+} from '../../../core/rides/cancellation.service';
+import {
+  CancelReasonDialog,
+  CancelReasonDialogResult,
+} from '../../../shared/components/cancel-reason-dialog/cancel-reason-dialog';
 
 export const PUBLISHED_MESSAGE = 'Viagem publicada!';
 
@@ -36,12 +45,34 @@ export const RIDE_REQUESTED_MESSAGE = 'Pedido enviado. Acompanhe a resposta em M
 export const UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE =
   'Algo deu errado ao solicitar a carona. Toque em "Solicitar carona" de novo.';
 
+/** Textos da spec da US11 ("Mensagens exibidas"). */
+export const TRIP_CANCELLED_MESSAGE = 'Viagem cancelada. Os passageiros foram avisados.';
+export const INFRACTION_RECORDED_MESSAGE =
+  'Como faltavam menos de 15 minutos para a saída, foi registrada uma infração.';
+
+export const UNEXPECTED_TRIP_CANCEL_ERROR_MESSAGE =
+  'Algo deu errado ao cancelar a viagem. Toque em "Cancelar viagem" de novo.';
+
 /** Andamento do pedido de carona feito nesta tela (US08). */
 type RideRequestState =
   | { status: 'idle' }
   | { status: 'sending' }
   | { status: 'sent' }
   | { status: 'failed'; message: string };
+
+/** Andamento do cancelamento da viagem feito nesta tela pelo motorista (US11). */
+type TripCancelState =
+  | { status: 'idle' }
+  | { status: 'sending' }
+  | { status: 'cancelled'; message: string }
+  | { status: 'failed'; message: string };
+
+/** Mensagem do cancelamento concluído, com o aviso da infração quando houver (CA7). */
+function tripCancelledMessage(result: CancellationResult): string {
+  return result.infractionRecorded
+    ? `${TRIP_CANCELLED_MESSAGE} ${INFRACTION_RECORDED_MESSAGE}`
+    : TRIP_CANCELLED_MESSAGE;
+}
 
 /** Como o botão "Solicitar carona" aparece; `null` quando não aparece (a viagem é da pessoa). */
 interface RequestButton {
@@ -64,12 +95,22 @@ type TripDetailState =
 
 @Component({
   selector: 'app-trip-detail-page',
-  imports: [DatePipe, I18nPluralPipe, LicensePlatePipe, RouterLink, Button, Message, TripRouteMap],
+  imports: [
+    DatePipe,
+    I18nPluralPipe,
+    LicensePlatePipe,
+    RouterLink,
+    Button,
+    Message,
+    TripRouteMap,
+    CancelReasonDialog,
+  ],
   templateUrl: './trip-detail-page.html',
 })
 export class TripDetailPage {
   private readonly tripService = inject(TripService);
   private readonly rideService = inject(RideService);
+  private readonly cancellationService = inject(CancellationService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly errorHandler = inject(ErrorHandler);
@@ -188,6 +229,34 @@ export class TripDetailPage {
     return { disabled: status === 'sending' || status === 'sent', reason: null };
   });
 
+  /** Cancelamento feito nesta viagem; abrir outra viagem na mesma tela recomeça do zero. */
+  protected readonly tripCancel = linkedSignal<string, TripCancelState>({
+    source: this.tripId,
+    computation: () => ({ status: 'idle' }),
+  });
+  protected readonly cancelDialogVisible = signal<boolean>(false);
+  protected readonly tripCancelledMessage = computed<string | null>(() => {
+    const cancel = this.tripCancel();
+    return cancel.status === 'cancelled' ? cancel.message : null;
+  });
+  /** Mensagem da última tentativa que falhou (CA10, CA11); some ao tentar de novo. */
+  protected readonly tripCancelError = computed<string | null>(() => {
+    const cancel = this.tripCancel();
+    return cancel.status === 'failed' ? cancel.message : null;
+  });
+
+  /**
+   * "Cancelar viagem" (US11): só para o motorista da viagem; desligado durante o envio (CA10).
+   * Depois do cancelamento a viagem é recarregada e, cancelada, deixa de aparecer com o botão.
+   */
+  protected readonly cancelButton = computed<{ disabled: boolean } | null>(() => {
+    const trip = this.trip();
+    if (!trip?.isOwnTrip) {
+      return null;
+    }
+    return { disabled: this.tripCancel().status === 'sending' };
+  });
+
   /** "Voltar para a busca em <local>" quando há busca lembrada com o nome do local. */
   protected readonly backLabel = computed<string>(() => {
     const placeName = this.tripSearchStore.lastSearch()?.placeName;
@@ -227,6 +296,50 @@ export class TripDetailPage {
         next: () => this.rideRequest.set({ status: 'sent' }),
         error: (error: unknown) =>
           this.rideRequest.set({ status: 'failed', message: this.toRideMessage(error) }),
+      });
+  }
+
+  /** Abre a caixa do motivo; nada é gravado até o motorista confirmar (US11). */
+  onCancelTrip(): void {
+    if (this.cancelButton()?.disabled !== false) {
+      return;
+    }
+    this.cancelDialogVisible.set(true);
+  }
+
+  /**
+   * Cancela a viagem com o motivo da caixa e, na programação, a escolha de "Apenas hoje" (CA3 a
+   * CA5). Concluído, ou barrado porque a viagem já saiu ou já foi cancelada (CA11), a viagem é
+   * recarregada para mostrar a situação atual. Falha de conexão mantém a tela como estava e deixa
+   * tentar de novo (CA10). Defeito interno vai para o `ErrorHandler` com uma mensagem genérica.
+   */
+  onConfirmCancelTrip({ reason, onlyToday }: CancelReasonDialogResult): void {
+    if (this.tripCancel().status === 'sending') {
+      return;
+    }
+    this.tripCancel.set({ status: 'sending' });
+    this.cancellationService
+      .cancelTrip(this.tripId(), reason, onlyToday)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          this.tripCancel.set({ status: 'cancelled', message: tripCancelledMessage(result) });
+          this.onRetry();
+        },
+        error: (error: unknown) => {
+          if (!isCancellationServiceError(error)) {
+            this.errorHandler.handleError(error);
+            this.tripCancel.set({
+              status: 'failed',
+              message: UNEXPECTED_TRIP_CANCEL_ERROR_MESSAGE,
+            });
+            return;
+          }
+          this.tripCancel.set({ status: 'failed', message: error.message });
+          if (error.code !== 'RIDE_FAILED') {
+            this.onRetry();
+          }
+        },
       });
   }
 
