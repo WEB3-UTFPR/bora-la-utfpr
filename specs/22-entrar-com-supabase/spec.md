@@ -1,6 +1,6 @@
 ---
 issue: 22
-status: rascunho   # rascunho | aprovada
+status: aprovada   # rascunho | aprovada
 ---
 
 # #22 — Entrar e criar conta com o Supabase Auth (US01 e US02 na E3)
