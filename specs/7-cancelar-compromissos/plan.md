@@ -46,7 +46,7 @@
   - Teste primeiro: `cancel-reason-dialog.spec.ts` prova que o botão de confirmar só envia com 3 palavras e mostra "Informe um motivo com pelo menos três palavras."; que fechar não envia nada; e que "Apenas hoje" só aparece quando pedida. `my-trips-page.spec.ts` prova o botão "Cancelar" só em "Pendente" e "Confirmado"; as mensagens "Pedido cancelado.", "Reserva cancelada. O motorista foi avisado." e a da infração; "Cancelado por você" em "Meus pedidos" e "Cancelado pelo passageiro: <motivo>" em "Pedidos recebidos"; as mensagens de já cancelado e já saiu; falha com nova tentativa e botão desabilitado durante o envio.
   - Arquivos previstos: `shared/components/cancel-reason-dialog/` (`.ts`, `.html`, `.spec.ts`), `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `styles.css`.
 
-- [ ] **Tarefa 5 — Cancelar viagem avulsa no serviço**
+- [x] **Tarefa 5 — Cancelar viagem avulsa no serviço**
   - Cobre: CA3, CA7 e CA8 (motorista), CA10 e CA11 (viagem).
   - Teste primeiro: `cancellation.service.spec.ts` prova que `cancelTrip` grava um cancelamento com alvo = viagem, cancela as reservas confirmadas e os pedidos pendentes, aguardando e aceitos, e por último muda a viagem para `cancelled`; que com reserva confirmada e menos de 15 minutos grava uma única infração para o motorista, mesmo com 3 passageiros; que sem reserva confirmada não há infração; que só o motorista cancela (outra pessoa é defeito); que viagem já cancelada ou já saída é barrada; e que a nova tentativa não duplica nada.
   - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`.

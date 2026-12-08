@@ -10,7 +10,7 @@ import {
   CancellationResult,
   CancellationServiceError,
 } from './cancellation.model';
-import { Reservation, RideRequest } from './ride.model';
+import { Reservation, RideRequest, RideRequestStatus } from './ride.model';
 import { hasDeparted, RIDE_CLOCK, TRIP_DEPARTED_MESSAGE, toRideFailed } from './ride.service';
 
 export const INVALID_REASON_MESSAGE = 'Informe um motivo com pelo menos três palavras.';
@@ -19,7 +19,9 @@ export const ALREADY_CANCELLED_MESSAGE = 'Este compromisso já foi cancelado.';
 /** Só o que o cancelamento lê da viagem gravada no json-server; não sai deste arquivo. */
 interface TripRecord {
   id: string;
+  driverId: string;
   departureAt: string;
+  status: 'scheduled' | 'active' | 'completed' | 'cancelled';
 }
 
 /** Só o que o cancelamento grava e lê da coleção `infractions`; não sai deste arquivo. */
@@ -30,6 +32,13 @@ interface InfractionRecord {
   /** Data e hora (ISO) da infração. */
   createdAt: string;
 }
+
+/** Pedidos que a viagem cancelada leva junto (CA3); os já encerrados não são tocados. */
+const TRIP_ACTIVE_REQUEST_STATUSES: readonly RideRequestStatus[] = [
+  'pending',
+  'awaiting-confirmation',
+  'accepted',
+];
 
 /** Cancelamento tardio: menos de 15 minutos entre o cancelamento e a saída (RN15). */
 const LATE_CANCELLATION_MS = 15 * 60 * 1000;
@@ -134,25 +143,123 @@ export class CancellationService {
             isAutomatic: false,
             isLate: reservations.length > 0 && isLateFor(trip, now),
           };
-          const saveCancellation: Observable<Cancellation> =
-            cancellations.length > 0
-              ? of(cancellations[0])
-              : this.http
-                  .post<Cancellation>(`${this.apiBaseUrl}/cancellations`, newCancellation)
-                  .pipe(catchError(toRideFailed));
-
-          return saveCancellation.pipe(
-            switchMap((cancellation) =>
-              this.recordInfraction(passengerId, cancellation, now).pipe(
-                switchMap(() => this.cancelReservations(reservations)),
-                switchMap(() => this.cancelRequestStatus(request.id, now)),
-                map((): CancellationResult => ({ infractionRecorded: cancellation.isLate })),
-              ),
-            ),
+          return this.carryOut(passengerId, cancellations, newCancellation, reservations, now, () =>
+            this.cancelRequestStatuses([request.id], now),
           );
         }),
       );
     });
+  }
+
+  /**
+   * O motorista cancela a própria viagem (CA3). Confere o motivo antes de tudo (CA6), relê a
+   * viagem, o cancelamento já gravado para ela, as reservas ainda confirmadas e os pedidos ainda
+   * pendentes, aguardando ou aceitos, e barra viagem já cancelada ou que já saiu (CA11). Grava (1) o
+   * cancelamento, com alvo = viagem; (2) se tardio, uma única infração para o motorista e o
+   * `infractionCount` recontado (CA7, CA8); (3) as reservas `cancelled`; (4) os pedidos
+   * `cancelled`; e por último a viagem `cancelled`. Só a viagem com ao menos uma reserva confirmada
+   * torna o cancelamento tardio, decidido na primeira tentativa. Só erro HTTP vira `RIDE_FAILED`.
+   * `onlyToday` só vale para ocorrência de programação (Tarefa 6); aqui, ainda não é lido.
+   *
+   * TODO #22: Sem transação no json-server: se um passo falhar, os anteriores ficam gravados e a
+   * nova tentativa reaproveita o cancelamento e a infração e completa só o que falta (CA10). Na E3
+   * tudo vira uma função do banco chamada por RPC.
+   */
+  cancelTrip(tripId: string, reason: string, onlyToday: boolean): Observable<CancellationResult> {
+    void onlyToday;
+    return defer(() => {
+      const driverId = this.sessionUserId();
+      if (!hasValidReason(reason)) {
+        return throwError(() => cancellationError('INVALID_REASON', INVALID_REASON_MESSAGE));
+      }
+
+      return this.loadTrip(tripId).pipe(
+        switchMap(({ trip, cancellations, reservations, requests }) => {
+          const now = this.clock();
+          if (trip.driverId !== driverId) {
+            throw new Error(`Cancelamento da viagem ${trip.id} por quem não é o motorista.`);
+          }
+          if (trip.status === 'cancelled') {
+            return throwError(() =>
+              cancellationError('ALREADY_CANCELLED', ALREADY_CANCELLED_MESSAGE),
+            );
+          }
+          if (trip.status !== 'scheduled' || hasDeparted(trip, now)) {
+            return throwError(() => cancellationError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE));
+          }
+
+          const newCancellation: Omit<Cancellation, 'id'> = {
+            actorId: driverId,
+            rideRequestId: null,
+            tripId: trip.id,
+            reason: reason.trim(),
+            cancelledAt: now.toISOString(),
+            isAutomatic: false,
+            isLate: reservations.length > 0 && isLateFor(trip, now),
+          };
+          return this.carryOut(driverId, cancellations, newCancellation, reservations, now, () =>
+            this.cancelRequestStatuses(
+              requests.map((request) => request.id),
+              now,
+            ).pipe(switchMap(() => this.cancelTripStatus(trip.id))),
+          );
+        }),
+      );
+    });
+  }
+
+  /**
+   * Passos (1) a (3), comuns ao pedido e à viagem, e depois o passo final de quem chamou: reaproveita
+   * o cancelamento já gravado para o alvo ou grava o novo, registra a infração se tardio e cancela
+   * as reservas confirmadas.
+   */
+  private carryOut(
+    actorId: string,
+    existing: readonly Cancellation[],
+    newCancellation: Omit<Cancellation, 'id'>,
+    reservations: readonly Reservation[],
+    now: Date,
+    finish: () => Observable<unknown>,
+  ): Observable<CancellationResult> {
+    const saveCancellation: Observable<Cancellation> =
+      existing.length > 0
+        ? of(existing[0])
+        : this.http
+            .post<Cancellation>(`${this.apiBaseUrl}/cancellations`, newCancellation)
+            .pipe(catchError(toRideFailed));
+
+    return saveCancellation.pipe(
+      switchMap((cancellation) =>
+        this.recordInfraction(actorId, cancellation, now).pipe(
+          switchMap(() => this.cancelReservations(reservations)),
+          switchMap(finish),
+          map((): CancellationResult => ({ infractionRecorded: cancellation.isLate })),
+        ),
+      ),
+    );
+  }
+
+  /**
+   * Relê a viagem, o cancelamento já gravado para ela, as reservas ainda confirmadas e os pedidos
+   * que ainda não terminaram: a decisão vale para o que está gravado agora.
+   */
+  private loadTrip(tripId: string): Observable<{
+    trip: TripRecord;
+    cancellations: Cancellation[];
+    reservations: Reservation[];
+    requests: RideRequest[];
+  }> {
+    const id = encodeURIComponent(tripId);
+    return forkJoin({
+      trip: this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${id}`),
+      cancellations: this.http.get<Cancellation[]>(`${this.apiBaseUrl}/cancellations?tripId=${id}`),
+      reservations: this.http.get<Reservation[]>(
+        `${this.apiBaseUrl}/reservations?tripId=${id}&status=confirmed`,
+      ),
+      requests: this.http.get<RideRequest[]>(
+        `${this.apiBaseUrl}/rideRequests?tripId=${id}&status:in=${TRIP_ACTIVE_REQUEST_STATUSES.join(',')}`,
+      ),
+    }).pipe(catchError(toRideFailed));
   }
 
   /**
@@ -248,13 +355,25 @@ export class CancellationService {
     ).pipe(catchError(toRideFailed));
   }
 
-  /** Último passo: o pedido passa a `cancelled`, com o horário da decisão. */
-  private cancelRequestStatus(requestId: string, now: Date): Observable<RideRequest> {
+  /** Passo (4): os pedidos passam a `cancelled`, com o horário da decisão. */
+  private cancelRequestStatuses(requestIds: readonly string[], now: Date): Observable<unknown> {
+    if (requestIds.length === 0) {
+      return of(null);
+    }
+    return forkJoin(
+      requestIds.map((requestId) =>
+        this.http.patch<RideRequest>(
+          `${this.apiBaseUrl}/rideRequests/${encodeURIComponent(requestId)}`,
+          { status: 'cancelled', decidedAt: now.toISOString() },
+        ),
+      ),
+    ).pipe(catchError(toRideFailed));
+  }
+
+  /** Último passo do cancelamento da viagem: ela passa a `cancelled` e some da busca (CA3). */
+  private cancelTripStatus(tripId: string): Observable<unknown> {
     return this.http
-      .patch<RideRequest>(`${this.apiBaseUrl}/rideRequests/${encodeURIComponent(requestId)}`, {
-        status: 'cancelled',
-        decidedAt: now.toISOString(),
-      })
+      .patch(`${this.apiBaseUrl}/trips/${encodeURIComponent(tripId)}`, { status: 'cancelled' })
       .pipe(catchError(toRideFailed));
   }
 }
