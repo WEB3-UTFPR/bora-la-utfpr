@@ -37,6 +37,7 @@
   - Cobre: CA6, CA7 (viagem inexistente)
   - Teste primeiro: `trip.resolver.spec.ts`: viagem existente é entregue à tela; viagem inexistente redireciona para a 404; falha de rede devolve `null`. E o detalhe usa a viagem resolvida sem buscar de novo.
   - Arquivos previstos: `features/trips/trip-detail/trip.resolver.ts` (+ spec), `features/trips/trips.routes.ts`, `features/trips/trip-detail/trip-detail-page.ts`
+  - Ampliada em 08/12 (decisão do Gabriel): só a viagem que **não existe** (404 do json-server) vai para a 404. A cancelada, a lotada e a que já saiu continuam com "Esta carona não está mais disponível" (US07 CA5). Para isso, `getPublicTrip` ganha um código de erro próprio para viagem inexistente. Arquivos: `core/trips/trip.model.ts`, `core/trips/trip.service.ts` (+ spec).
 
 - [ ] **Tarefa 6 — Aviso de sem conexão**
   - Cobre: CA8
