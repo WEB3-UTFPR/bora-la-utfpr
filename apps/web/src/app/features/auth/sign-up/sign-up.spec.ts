@@ -1,17 +1,19 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { signal } from '@angular/core';
+import { provideRouter, Router, Routes } from '@angular/router';
+import { Component, signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { SignUp } from './sign-up';
-import { AuthService, ResendResult } from '../../../core/auth/auth';
-import { AUTH_CLOCK } from '../../../core/auth/auth-clock';
+import { AuthService } from '../../../core/auth/auth';
+import { AUTH_API_URL } from '../../../core/auth/mock-auth-data';
+import { SUPABASE_CLIENT } from '../../../core/auth/supabase-client';
 import {
-  AUTH_API_URL,
-  AUTH_TOKEN_GENERATOR,
-  MockAuthData,
-} from '../../../core/auth/mock-auth-data';
+  createFakeSupabase,
+  FakeSupabase,
+  supabaseSession,
+  supabaseUser,
+} from '../../../core/auth/testing/supabase-client.stub';
 import {
   AuthError,
   MockAuthAccount,
@@ -19,6 +21,14 @@ import {
   SignUpResult,
   User,
 } from '../../../core/auth/auth.model';
+
+@Component({ template: '' })
+class TripsStub {}
+
+const routes: Routes = [
+  { path: 'trips', component: TripsStub },
+  { path: 'auth/sign-in', component: TripsStub },
+];
 
 interface PermissionMap {
   searchTrips: { allowed: boolean; reason: string | null };
@@ -68,7 +78,7 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
 
     await TestBed.configureTestingModule({
       imports: [SignUp],
-      providers: [provideRouter([]), { provide: AuthService, useValue: authServiceMock }],
+      providers: [provideRouter(routes), { provide: AuthService, useValue: authServiceMock }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(SignUp);
@@ -315,186 +325,8 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
     });
   });
 
-  describe('CA2 & CA11 — Tarefa 5: Resultado do envio simulado na demonstração', () => {
-    const validFormData = {
-      firstName: 'Lucas',
-      lastName: 'Menezes',
-      email: 'lucas.menezes@provedor-publico.com',
-      password: 'senhaForte123',
-      confirmPassword: 'senhaForte123',
-    };
-
-    beforeEach(() => {
-      component.form.setValue(validFormData);
-      fixture.detectChanges();
-    });
-
-    it('should show simulated email with recipient, navigable link and notice after sign-up (CA2)', () => {
-      const account: MockAuthAccount = {
-        id: 'a-1',
-        email: 'lucas.menezes@provedor-publico.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [
-          {
-            token: 'tok-99',
-            issuedAt: '2026-11-27T12:00:00.000Z',
-            expiresAt: '2026-11-28T12:00:00.000Z',
-            status: 'active',
-          },
-        ],
-        lastMessage: {
-          recipient: 'lucas.menezes@provedor-publico.com',
-          link: '/auth/confirm-email?token=tok-99',
-          sentAt: '2026-11-27T12:00:00.000Z',
-        },
-        registrationId: 'r-1',
-      };
-
-      authServiceMock.signUp.mockImplementation(() => {
-        currentAccountSignal.set(account);
-        lastDeliveryStatusSignal.set('delivered');
-        return of({
-          user: {
-            id: 'u-1',
-            firstName: 'Lucas',
-            lastName: 'Menezes',
-            authUserId: 'a-1',
-            recoveryStreak: 0,
-            infractionCount: 0,
-            blockCount: 0,
-          },
-          authAccount: account,
-          deliveryStatus: 'delivered',
-        });
-      });
-
-      component.onSubmit();
-      fixture.detectChanges();
-
-      const successPanel = element.querySelector('[data-testid="delivery-success"]');
-      expect(successPanel).toBeTruthy();
-      expect(successPanel?.textContent).toContain('lucas.menezes@provedor-publico.com');
-      expect(element.textContent).toContain('Nenhum e-mail real foi enviado');
-      const link = successPanel?.querySelector<HTMLAnchorElement>('a');
-      expect(link?.getAttribute('href')).toBe('/auth/confirm-email?token=tok-99');
-    });
-
-    it('should keep account pending with distinct failure message when delivery failure is provoked (CA11)', () => {
-      const pendingAccount: MockAuthAccount = {
-        id: 'a-2',
-        email: 'lucas.menezes@provedor-publico.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'r-2',
-      };
-
-      const failureCheckbox = element.querySelector<HTMLInputElement>(
-        'app-demo-mailbox input[type="checkbox"]',
-      );
-      expect(failureCheckbox).toBeTruthy();
-      failureCheckbox?.click();
-      fixture.detectChanges();
-
-      authServiceMock.signUp.mockImplementation(() => {
-        currentAccountSignal.set(pendingAccount);
-        lastDeliveryStatusSignal.set('failed');
-        return of({
-          user: {
-            id: 'u-2',
-            firstName: 'Lucas',
-            lastName: 'Menezes',
-            authUserId: 'a-2',
-            recoveryStreak: 0,
-            infractionCount: 0,
-            blockCount: 0,
-          },
-          authAccount: pendingAccount,
-          deliveryStatus: 'failed',
-        });
-      });
-
-      component.onSubmit();
-      fixture.detectChanges();
-
-      const failurePanel = element.querySelector('[data-testid="delivery-failure"]');
-      expect(failurePanel).toBeTruthy();
-      expect(element.querySelector('[data-testid="delivery-success"]')).toBeNull();
-      expect(failurePanel?.textContent).toContain('pendente');
-      expect(failurePanel?.querySelector('a')).toBeNull();
-    });
-  });
-
-  describe('CA3 — Demonstração das permissões da conta pendente', () => {
-    const validFormData = {
-      firstName: 'Lucas',
-      lastName: 'Menezes',
-      email: 'lucas.menezes@provedor-publico.com',
-      password: 'senhaForte123',
-      confirmPassword: 'senhaForte123',
-    };
-
-    beforeEach(() => {
-      component.form.setValue(validFormData);
-      fixture.detectChanges();
-    });
-
-    it('should show trip search allowed and ride request/offer blocked with explanations after sign-up', () => {
-      const pendingAccount: MockAuthAccount = {
-        id: 'a-3',
-        email: validFormData.email,
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'r-3',
-      };
-
-      authServiceMock.signUp.mockImplementation(() => {
-        currentAccountSignal.set(pendingAccount);
-        permissionsSignal.set({
-          searchTrips: { allowed: true, reason: null },
-          requestRide: {
-            allowed: false,
-            reason: 'Confirme seu e-mail para solicitar caronas.',
-          },
-          offerRide: { allowed: false, reason: 'Confirme seu e-mail para oferecer caronas.' },
-        });
-        return of({
-          user: {
-            id: 'u-3',
-            firstName: validFormData.firstName,
-            lastName: validFormData.lastName,
-            authUserId: pendingAccount.id,
-            recoveryStreak: 0,
-            infractionCount: 0,
-            blockCount: 0,
-          },
-          authAccount: pendingAccount,
-          deliveryStatus: 'delivered',
-        });
-      });
-
-      component.onSubmit();
-      fixture.detectChanges();
-
-      const panel = element.querySelector('[data-testid="account-permissions"]');
-      expect(panel).toBeTruthy();
-      expect(panel?.textContent).toContain('Permissões da conta');
-      expect(panel?.textContent).toContain('Consultar viagens');
-      expect(panel?.textContent).toContain('Permitido');
-      expect(panel?.textContent).toContain('Solicitar carona');
-      expect(panel?.textContent).toContain('Impedido');
-      expect(panel?.textContent).toContain('Confirme seu e-mail para solicitar caronas.');
-      expect(panel?.textContent).toContain('Oferecer carona');
-      expect(panel?.textContent).toContain('Confirme seu e-mail para oferecer caronas.');
-
-      expect(element.querySelector('app-demo-mailbox')).toBeTruthy();
-      expect(element.textContent).toContain('Nenhum e-mail real foi enviado');
-    });
-  });
-
-  describe('CA11 — Recuperar a confirmação por reenvio sem repetir o cadastro', () => {
-    it('should request a new link after the failed first delivery without submitting the form again', () => {
+  describe('#22 CA6 — Já conectado depois de criar a conta', () => {
+    it('should go to the trip search after creating the account', async () => {
       component.form.setValue({
         firstName: 'Lucas',
         lastName: 'Menezes',
@@ -502,119 +334,46 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
         password: 'senhaForte123',
         confirmPassword: 'senhaForte123',
       });
-      fixture.detectChanges();
+      authServiceMock.signUp.mockReturnValue(of({} as unknown as SignUpResult));
 
-      const pendingAccount: MockAuthAccount = {
-        id: 'a-resend',
+      component.onSubmit();
+      await fixture.whenStable();
+
+      expect(TestBed.inject(Router).url).toBe('/trips');
+    });
+
+    it('should stay on the page, with the fields kept, when the sign-up fails (CA3)', async () => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+      component.form.setValue({
+        firstName: 'Lucas',
+        lastName: 'Menezes',
         email: 'lucas.menezes@provedor-publico.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'r-resend',
-      };
-
-      const resentAccount: MockAuthAccount = {
-        ...pendingAccount,
-        confirmationLinks: [
-          {
-            token: 'tok-new',
-            issuedAt: '2026-11-28T13:00:00.000Z',
-            expiresAt: '2026-11-29T13:00:00.000Z',
-            status: 'active',
-          },
-        ],
-        lastMessage: {
-          recipient: 'lucas.menezes@provedor-publico.com',
-          link: '/auth/confirm-email?token=tok-new',
-          sentAt: '2026-11-28T13:00:00.000Z',
-        },
-      };
-
-      authServiceMock.signUp.mockImplementation(() => {
-        currentAccountSignal.set(pendingAccount);
-        lastDeliveryStatusSignal.set('failed');
-        return of({
-          user: {
-            id: 'u-resend',
-            firstName: 'Lucas',
-            lastName: 'Menezes',
-            authUserId: pendingAccount.id,
-            recoveryStreak: 0,
-            infractionCount: 0,
-            blockCount: 0,
-          },
-          authAccount: pendingAccount,
-          deliveryStatus: 'failed',
-        });
+        password: 'senhaForte123',
+        confirmPassword: 'senhaForte123',
       });
+      authServiceMock.signUp.mockReturnValue(
+        throwError(
+          (): AuthError => ({
+            code: 'NETWORK_ERROR',
+            message:
+              'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
+          }),
+        ),
+      );
 
       component.onSubmit();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
-      expect(element.querySelector('[data-testid="delivery-failure"]')).toBeTruthy();
-      expect(element.querySelector('[data-testid="resend-mailbox"]')).toBeTruthy();
-
-      authServiceMock.resendConfirmation.mockImplementation(() => {
-        currentAccountSignal.set(resentAccount);
-        lastDeliveryStatusSignal.set('delivered');
-        return of<ResendResult>({ status: 'sent', account: resentAccount });
-      });
-
-      const resendButton = element.querySelector<HTMLButtonElement>(
-        '[data-testid="resend-mailbox"]',
+      expect(navigate).not.toHaveBeenCalled();
+      expect(element.querySelector('#sign-up-error')?.textContent).toContain(
+        'Não foi possível concluir o cadastro',
       );
-      resendButton?.click();
-      fixture.detectChanges();
-
-      expect(authServiceMock.signUp).toHaveBeenCalledTimes(1);
-      expect(authServiceMock.resendConfirmation).toHaveBeenCalledTimes(1);
-      const successPanel = element.querySelector('[data-testid="delivery-success"]');
-      expect(successPanel?.querySelector('a')?.getAttribute('href')).toBe(
-        '/auth/confirm-email?token=tok-new',
-      );
+      expect(component.form.controls.email.value).toBe('lucas.menezes@provedor-publico.com');
     });
   });
 
-  describe('CA12 — Tarefa 10: Resultado desconhecido', () => {
-    const validFormData = {
-      firstName: 'Lucas',
-      lastName: 'Menezes',
-      email: 'lucas.menezes@provedor-publico.com',
-      password: 'senhaForte123',
-      confirmPassword: 'senhaForte123',
-    };
-
-    it('should end loading and show an uncertainty message without claiming creation or failure', () => {
-      component.form.setValue(validFormData);
-      fixture.detectChanges();
-
-      const unknownError: AuthError = {
-        code: 'UNKNOWN_OUTCOME',
-        message:
-          'Não foi possível confirmar se o cadastro foi concluído. Verifique sua conexão e tente novamente. Se a conta já existir, siga a orientação de acesso ou reenvio.',
-      };
-      authServiceMock.signUp.mockReturnValue(throwError(() => unknownError));
-
-      component.onSubmit();
-      fixture.detectChanges();
-
-      expect(component.isLoading()).toBe(false);
-      expect(component.unknownOutcomeMessage()).toContain('Não foi possível confirmar');
-      expect(element.querySelector('[data-testid="sign-up-unknown"]')?.textContent).toContain(
-        'Não foi possível confirmar',
-      );
-      expect(element.querySelector('#sign-up-error')).toBeNull();
-      expect(element.querySelector('[data-testid="delivery-success"]')).toBeNull();
-      expect(element.querySelector('[data-testid="delivery-failure"]')).toBeNull();
-
-      const submitButton = element.querySelector<HTMLButtonElement>('button[type="submit"]');
-      expect(submitButton?.disabled).toBe(false);
-      expect(component.form.value).toEqual(validFormData);
-    });
-  });
-
-  describe('CA7 — Tarefa 9: Impedir duplicação de conta existente', () => {
-    it('should display access guidance when email is already registered and confirmed, without offering resend', () => {
+  describe('#22 CA7 — E-mail já cadastrado', () => {
+    beforeEach(() => {
       component.form.setValue({
         firstName: 'Ana',
         lastName: 'Paula',
@@ -631,93 +390,36 @@ describe('SignUp (Tarefa 3, 4, 5 & 6 — Cadastro, Envio, E-mail e Permissões)'
         fieldErrors: { email: 'Este e-mail já está cadastrado.' },
       };
       authServiceMock.signUp.mockReturnValue(throwError(() => duplicateError));
+    });
 
+    it('should show "Este e-mail já está cadastrado." in the e-mail field, with the way to sign in', () => {
       component.onSubmit();
       fixture.detectChanges();
 
-      const errorAlert = element.querySelector('#sign-up-error');
-      expect(errorAlert?.textContent).toContain('Acesse sua conta existente');
+      const fieldError = element.querySelector('#email-error');
+      expect(fieldError?.textContent).toContain('Este e-mail já está cadastrado.');
+      expect(fieldError?.querySelector('a')?.getAttribute('href')).toBe('/auth/sign-in');
+      expect(element.querySelector('#sign-up-error')?.textContent).toContain(
+        'Acesse sua conta existente',
+      );
       expect(element.querySelector('[data-testid="resend-mailbox"]')).toBeNull();
     });
 
-    it('should display access guidance and offer resend when existing account is pending confirmation', () => {
-      const pendingAccount: MockAuthAccount = {
-        id: 'acc-pending',
-        email: 'ana@exemplo.com',
-        emailConfirmedAt: null,
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-pending',
-      };
-
-      component.form.setValue({
-        firstName: 'Ana',
-        lastName: 'Paula',
-        email: '  ANA@EXEMPLO.COM  ',
-        password: 'senhaForte123',
-        confirmPassword: 'senhaForte123',
-      });
-      fixture.detectChanges();
-
-      const duplicatePendingError: AuthError = {
-        code: 'EMAIL_ALREADY_EXISTS_PENDING',
-        message:
-          'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
-        fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-      };
-
-      authServiceMock.signUp.mockImplementation(() => {
-        currentAccountSignal.set(pendingAccount);
-        lastDeliveryStatusSignal.set(null);
-        return throwError(() => duplicatePendingError);
-      });
-
+    it('should drop the e-mail field error on the next attempt', () => {
       component.onSubmit();
       fixture.detectChanges();
 
-      const errorAlert = element.querySelector('#sign-up-error');
-      expect(errorAlert?.textContent).toContain('Acesse sua conta existente');
-      expect(errorAlert?.textContent).toContain('reenvio');
-
-      const resendButton = element.querySelector<HTMLButtonElement>(
-        '[data-testid="resend-mailbox"]',
-      );
-      expect(resendButton).toBeTruthy();
-
-      const resentAccount: MockAuthAccount = {
-        ...pendingAccount,
-        confirmationLinks: [
-          {
-            token: 'tok-resent',
-            issuedAt: '2026-11-28T13:00:00.000Z',
-            expiresAt: '2026-11-29T13:00:00.000Z',
-            status: 'active',
-          },
-        ],
-        lastMessage: {
-          recipient: 'ana@exemplo.com',
-          link: '/auth/confirm-email?token=tok-resent',
-          sentAt: '2026-11-28T13:00:00.000Z',
-        },
-      };
-
-      authServiceMock.resendConfirmation.mockImplementation(() => {
-        currentAccountSignal.set(resentAccount);
-        lastDeliveryStatusSignal.set('delivered');
-        return of<ResendResult>({ status: 'sent', account: resentAccount });
-      });
-
-      resendButton?.click();
+      authServiceMock.signUp.mockReturnValue(new Subject<SignUpResult>().asObservable());
+      component.form.controls.email.setValue('ana.nova@exemplo.com');
+      component.onSubmit();
       fixture.detectChanges();
 
-      expect(authServiceMock.resendConfirmation).toHaveBeenCalledTimes(1);
-      expect(element.querySelector('[data-testid="delivery-success"]')).toBeTruthy();
-      expect(element.querySelector('#sign-up-error')).toBeNull();
+      expect(element.querySelector('#email-error')).toBeNull();
     });
   });
 });
 
-describe('SignUp (CA12 — Tarefa 10: retomada integrada com AuthService e MockAuthData)', () => {
+describe('SignUp (#22 — criar conta pelo Supabase, com o AuthService de verdade)', () => {
   const baseUrl = 'http://localhost:3000';
   const formData = {
     firstName: 'Lucas',
@@ -729,28 +431,26 @@ describe('SignUp (CA12 — Tarefa 10: retomada integrada com AuthService e MockA
 
   let fixture: ComponentFixture<SignUp>;
   let component: SignUp;
-  let element: HTMLElement;
   let httpMock: HttpTestingController;
+  let supabase: FakeSupabase;
 
   beforeEach(async () => {
+    supabase = createFakeSupabase();
+
     await TestBed.configureTestingModule({
       imports: [SignUp],
       providers: [
-        provideRouter([]),
+        provideRouter(routes),
         provideHttpClient(),
         provideHttpClientTesting(),
-        AuthService,
-        MockAuthData,
         { provide: AUTH_API_URL, useValue: baseUrl },
-        { provide: AUTH_CLOCK, useValue: () => new Date('2026-11-27T12:00:00.000Z') },
-        { provide: AUTH_TOKEN_GENERATOR, useValue: () => 'tok-resumed' },
+        { provide: SUPABASE_CLIENT, useValue: supabase.client },
       ],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(SignUp);
     component = fixture.componentInstance;
-    element = fixture.nativeElement;
     fixture.detectChanges();
   });
 
@@ -758,82 +458,41 @@ describe('SignUp (CA12 — Tarefa 10: retomada integrada com AuthService e MockA
     httpMock.verify();
   });
 
-  function fillAndSubmit(): void {
-    component.form.setValue(formData);
-    fixture.detectChanges();
-    component.onSubmit();
-    fixture.detectChanges();
-  }
-
-  it('should end loading with uncertainty on a lost response, then resume after leaving the page without duplicating the account', async () => {
-    fillAndSubmit();
-
-    httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
-
-    // O resumo da senha é calculado (Web Crypto) antes do POST da conta.
-    const postAccount = await vi.waitFor(() => httpMock.expectOne(`${baseUrl}/mockAuthAccounts`));
-    expect(postAccount.request.method).toBe('POST');
-    expect(postAccount.request.body.email).toBe(formData.email);
-    const persistedAccount: MockAuthAccount = postAccount.request.body;
-    postAccount.flush(persistedAccount);
-
-    httpMock
-      .expectOne(`${baseUrl}/users`)
-      .error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
-
-    fixture.detectChanges();
-
-    expect(component.isLoading()).toBe(false);
-    expect(element.querySelector('[data-testid="sign-up-unknown"]')?.textContent).toContain(
-      'Não foi possível confirmar',
-    );
-    expect(element.querySelector('[data-testid="delivery-success"]')).toBeNull();
-    expect(element.querySelector('[data-testid="delivery-failure"]')).toBeNull();
-    expect(element.querySelector('button[type="submit"]')?.hasAttribute('disabled')).toBe(false);
-
-    fixture.destroy();
-
-    fixture = TestBed.createComponent(SignUp);
-    component = fixture.componentInstance;
-    element = fixture.nativeElement;
-    fixture.detectChanges();
-
-    fillAndSubmit();
-
-    httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([persistedAccount]);
-    httpMock.expectOne(`${baseUrl}/users`).flush([]);
-
-    const postUser = httpMock.expectOne(`${baseUrl}/users`);
-    expect(postUser.request.method).toBe('POST');
-    expect(postUser.request.body.authUserId).toBe(persistedAccount.id);
-    const existingUser: User = postUser.request.body;
-    postUser.flush(existingUser);
-
-    fixture.detectChanges();
-
-    httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
-
-    expect(element.querySelector('#sign-up-error')?.textContent).toContain(
-      'Acesse sua conta existente',
-    );
-    expect(element.querySelector('#sign-up-error')?.textContent).toContain('reenvio');
-
-    const resendButton = element.querySelector<HTMLButtonElement>('[data-testid="resend-mailbox"]');
-    expect(resendButton).toBeTruthy();
-
-    resendButton?.click();
-    fixture.detectChanges();
-
-    const resendRequest = httpMock.expectOne(`${baseUrl}/mockAuthAccounts/${persistedAccount.id}`);
-    expect(resendRequest.request.method).toBe('PATCH');
-    resendRequest.flush({
-      ...persistedAccount,
-      ...resendRequest.request.body,
+  it('should create the account in Supabase, create the linked profile and enter the trip search connected (CA6)', async () => {
+    supabase.auth.signUp.mockImplementationOnce(async ({ email, options }) => {
+      const user = supabaseUser({ id: 'sb-lucas', email, user_metadata: options?.data ?? {} });
+      return { data: { user, session: supabaseSession(user, 'token-lucas') }, error: null };
     });
-    fixture.detectChanges();
 
-    expect(element.querySelector('[data-testid="delivery-success"]')?.textContent).toContain(
-      formData.email,
+    component.form.setValue(formData);
+    component.onSubmit();
+
+    const findProfile = await vi.waitFor(() =>
+      httpMock.expectOne((request) => request.url === `${baseUrl}/users`),
     );
+    expect(findProfile.request.params.get('authUserId')).toBe('sb-lucas');
+    findProfile.flush([]);
+
+    const createProfile = httpMock.expectOne({ method: 'POST', url: `${baseUrl}/users` });
+    const profile = createProfile.request.body as User;
+    expect(profile).toEqual(
+      expect.objectContaining({ firstName: 'Lucas', lastName: 'Menezes', authUserId: 'sb-lucas' }),
+    );
+    expect(JSON.stringify(profile)).not.toContain(formData.password);
+    createProfile.flush(profile);
+    await fixture.whenStable();
+
+    const authService = TestBed.inject(AuthService);
+    expect(supabase.auth.signUp).toHaveBeenCalledWith({
+      email: formData.email,
+      password: formData.password,
+      options: { data: { firstName: 'Lucas', lastName: 'Menezes' } },
+    });
+    expect(authService.isSignedIn()).toBe(true);
+    expect(authService.currentUser()).toEqual(profile);
+    expect(authService.accessToken()).toBe('token-lucas');
+    expect(TestBed.inject(Router).url).toBe('/trips');
+    // Nada é gravado nas contas simuladas do json-server.
+    httpMock.expectNone(`${baseUrl}/mockAuthAccounts`);
   });
 });

@@ -17,7 +17,7 @@ import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { AuthService } from '../../../core/auth/auth';
 import { MockAuthAccount, User } from '../../../core/auth/auth.model';
 import { MockAuthData } from '../../../core/auth/mock-auth-data';
-import { hashPassword } from '../../../core/auth/password-hash';
+import { provideFakeSupabase, supabaseUser } from '../../../core/auth/testing/supabase-client.stub';
 import { RideService } from '../../../core/rides/ride.service';
 import { CancellationService } from '../../../core/rides/cancellation.service';
 import {
@@ -94,13 +94,10 @@ const ALREADY_CANCELLED_MESSAGE = 'Este compromisso já foi cancelado.';
 class SignInStub {}
 
 const PASSWORD = 'demo1234';
-const SALT = 'sal-trip-detail';
 
 /** Conta e perfil da pessoa que entra nos testes; o `AuthService` é o de verdade. */
 let account: MockAuthAccount;
 let user: User;
-/** Resumo da senha, calculado uma vez: um `await` a mais no `beforeEach` muda o tempo dos testes do mapa. */
-let passwordHash: string;
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -128,10 +125,6 @@ describe('TripDetailPage', () => {
   let httpMock: HttpTestingController;
   let harness: RouterTestingHarness;
 
-  beforeAll(async () => {
-    passwordHash = await hashPassword(PASSWORD, SALT);
-  });
-
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
@@ -144,8 +137,6 @@ describe('TripDetailPage', () => {
       confirmationLinks: [],
       lastMessage: null,
       registrationId: 'registration-1',
-      passwordSalt: SALT,
-      passwordHash,
       blockedUntil: null,
     };
     user = {
@@ -170,13 +161,21 @@ describe('TripDetailPage', () => {
         ),
         provideHttpClient(),
         provideHttpClientTesting(),
-        // Só os dados simulados da conta são dublê: o AuthService decide sessão e permissões.
+        // Só o Supabase e os dados simulados são dublê: o AuthService decide sessão e permissões.
+        // A conta do Supabase é lida na hora de entrar, já com as mudanças do teste.
+        provideFakeSupabase(() => [
+          {
+            user: supabaseUser({
+              id: account.id,
+              email: account.email,
+              email_confirmed_at: account.emailConfirmedAt ?? undefined,
+            }),
+            password: PASSWORD,
+          },
+        ]),
         {
           provide: MockAuthData,
-          useValue: {
-            findAccountByEmail: vi.fn(() => of(account)),
-            findUserByAuthUserId: vi.fn(() => of(user)),
-          },
+          useValue: { findUserByAuthUserId: vi.fn(() => of(user)) },
         },
       ],
     });
@@ -219,13 +218,20 @@ describe('TripDetailPage', () => {
   ): Promise<void> {
     Object.assign(account, changes.account);
     Object.assign(user, changes.user);
+    const authService = TestBed.inject(AuthService);
     await firstValueFrom(
-      TestBed.inject(AuthService).signIn({
+      authService.signIn({
         email: account.email,
         password: PASSWORD,
         rememberMe: false,
       }),
     );
+    if (account.blockedUntil) {
+      // O bloqueio (RN18) ainda não tem fonte real: para contas do Supabase ele vem vazio
+      // (TODO #14). Para provar o botão da conta bloqueada, o teste o põe na conta conectada.
+      const blockedUntil = account.blockedUntil;
+      authService.currentAccount.update((current) => current && { ...current, blockedUntil });
+    }
   }
 
   /** Reserva confirmada de `passengerId` na viagem do teste, como gravada no json-server. */

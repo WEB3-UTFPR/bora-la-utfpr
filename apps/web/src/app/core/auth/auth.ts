@@ -1,6 +1,12 @@
 import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, ErrorHandler, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, ErrorHandler, inject, Injectable, signal } from '@angular/core';
+import {
+  AuthError as SupabaseAuthError,
+  isAuthError as isSupabaseAuthError,
+  Session,
+  User as SupabaseUser,
+} from '@supabase/supabase-js';
 import {
   catchError,
   defer,
@@ -30,16 +36,15 @@ import {
   User,
 } from './auth.model';
 import { AUTH_CLOCK } from './auth-clock';
-import { createUnknownOutcomeError, MockAuthData } from './mock-auth-data';
+import { MockAuthData } from './mock-auth-data';
 import { normalizeEmail } from './normalize-email';
-import { hashPassword } from './password-hash';
-import { SessionStore, StoredSession } from './session-store';
+import { RememberMeStorage } from './remember-me-storage';
+import { SUPABASE_CLIENT } from './supabase-client';
 
 export type { ConfirmationResult, ConfirmationStatus } from './auth.model';
 
-// TODO #22: Serviço de Autenticação para MVP (E2).
-// Concentra operações de cadastro, confirmação e estado simulado.
-// Na E3 será substituído pela integração com o Supabase Auth.
+// Serviço de Autenticação. Criar conta, entrar, lembrar e sair já passam pelo Supabase Auth (#22).
+// TODO #22: confirmação de e-mail, reenvio e redefinição de senha seguem simulados no json-server.
 
 const CONFIRMATION_TIMEOUT_MS = 15_000;
 const RESEND_TIMEOUT_MS = 15_000;
@@ -66,26 +71,66 @@ function createSignInFailedError(): AuthError {
   };
 }
 
-// Só falha do serviço (HTTP ou tempo esgotado) vira SIGN_IN_FAILED; defeito
-// interno segue adiante sem disfarce.
-function normalizeSignInError(error: unknown): unknown {
-  if (error instanceof HttpErrorResponse || error instanceof TimeoutError) {
-    return createSignInFailedError();
-  }
-
-  return error;
+// Falha do serviço (Supabase, HTTP ou tempo esgotado). Defeito interno não entra aqui.
+function isServiceFailure(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse ||
+    error instanceof TimeoutError ||
+    isSupabaseAuthError(error)
+  );
 }
 
-// TODO #22: comparação simulada do resumo da senha; na E3 o Supabase Auth verifica a senha.
-async function matchesPassword(
-  account: MockAuthAccount | null,
-  password: string,
-): Promise<boolean> {
-  if (!account?.passwordHash || !account.passwordSalt) {
-    return false;
-  }
+// Só falha do serviço vira SIGN_IN_FAILED; defeito interno segue adiante sem disfarce.
+function normalizeSignInError(error: unknown): unknown {
+  return isServiceFailure(error) ? createSignInFailedError() : error;
+}
 
-  return (await hashPassword(password, account.passwordSalt)) === account.passwordHash;
+// E-mail ou senha errados (CA2); qualquer outro erro do Supabase é falha do serviço (CA3).
+function fromSupabaseSignInError(error: SupabaseAuthError): AuthError {
+  return error.code === 'invalid_credentials' || error.message === 'Invalid login credentials'
+    ? createInvalidCredentialsError()
+    : createSignInFailedError();
+}
+
+// A conta do app montada da sessão do Supabase: sem senha nem links simulados.
+function toAccount(supabaseUser: SupabaseUser): MockAuthAccount {
+  return {
+    id: supabaseUser.id,
+    email: supabaseUser.email ?? '',
+    emailConfirmedAt: supabaseUser.email_confirmed_at ?? null,
+    confirmationLinks: [],
+    lastMessage: null,
+    registrationId: '',
+    // TODO #14: o bloqueio (RN18) ainda não tem fonte real; para contas do Supabase vem vazio.
+    blockedUntil: null,
+  };
+}
+
+// Nome guardado nos metadados do usuário do Supabase no cadastro (CA10).
+function metadataName(supabaseUser: SupabaseUser, key: 'firstName' | 'lastName'): string {
+  const value: unknown = supabaseUser.user_metadata?.[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function createSignUpFailedError(): AuthError {
+  return {
+    code: 'NETWORK_ERROR',
+    message:
+      'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
+  };
+}
+
+// E-mail já cadastrado no Supabase (CA7); qualquer outro erro do Supabase é falha (CA3).
+function fromSupabaseSignUpError(error: SupabaseAuthError): AuthError {
+  if (error.code === 'user_already_exists' || error.message === 'User already registered') {
+    return {
+      code: 'EMAIL_ALREADY_EXISTS',
+      message:
+        'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
+      fieldErrors: { email: 'Este e-mail já está cadastrado.' },
+    };
+  }
+  return createSignUpFailedError();
 }
 
 function createResetRequestFailedError(): AuthError {
@@ -226,21 +271,20 @@ export function deriveAccountPermissions(
 export class AuthService {
   private readonly mockAuthData = inject(MockAuthData);
   private readonly clock = inject(AUTH_CLOCK);
-  private readonly sessionStore = inject(SessionStore);
+  private readonly supabase = inject(SUPABASE_CLIENT);
+  private readonly rememberMeStorage = inject(RememberMeStorage);
   private readonly errorHandler = inject(ErrorHandler);
 
   readonly currentUser = signal<User | null>(null);
   readonly currentAccount = signal<MockAuthAccount | null>(null);
+  /** Token de acesso do Supabase de quem entrou, ou `null`. */
+  readonly accessToken = signal<string | null>(null);
   readonly lastDeliveryStatus = signal<SignUpDeliveryStatus | null>(null);
   readonly simulateDeliveryFailure = signal<boolean>(false);
 
-  // Reutilizado na retomada de um cadastro cuja resposta não foi confirmada,
-  // para que a nova tentativa não repita cegamente as gravações (CA12).
-  private pendingRegistration: { email: string; registrationId: string } | null = null;
-
   // Conta cuja senha foi conferida por signIn, ou recém-criada pela própria pessoa.
-  // currentAccount também serve ao cadastro e à confirmação da US01 (caixa de
-  // demonstração e reenvio) e pode guardar a conta de outra pessoa; por isso não
+  // currentAccount também serve à confirmação da US01 (caixa de demonstração e
+  // reenvio) e pode guardar a conta de outra pessoa; por isso não
   // basta para dizer quem está conectado.
   private readonly signedInAccountId = signal<string | null>(null);
 
@@ -294,71 +338,61 @@ export class AuthService {
       : { kind: 'email-pending', message: PENDING_EMAIL_NOTICE };
   });
 
+  constructor() {
+    // O Supabase renova o token sozinho e avisa quando a sessão acaba (expirou e não renovou).
+    const { data } = this.supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        this.clearSession();
+      } else if (event === 'TOKEN_REFRESHED' && session && this.isSignedIn()) {
+        this.accessToken.set(session.access_token);
+      }
+    });
+    inject(DestroyRef).onDestroy(() => data.subscription.unsubscribe());
+  }
+
   signIn(payload: SignInPayload): Observable<User> {
     const { password, rememberMe } = payload;
-    const normalizedEmail = normalizeEmail(payload.email);
+    const email = normalizeEmail(payload.email);
 
-    return this.mockAuthData.findAccountByEmail(normalizedEmail).pipe(
-      switchMap((account) =>
-        from(matchesPassword(account, password)).pipe(
-          map((matches) => {
-            if (!account || !matches) {
-              throw createInvalidCredentialsError();
-            }
-            return account;
-          }),
-        ),
-      ),
-      switchMap((account) =>
-        this.mockAuthData.findUserByAuthUserId(account.id).pipe(
-          map((user) => {
-            // Conta sem perfil é dado inconsistente no serviço, não credencial errada.
-            if (!user) {
-              throw createSignInFailedError();
-            }
-            return { account, user };
-          }),
-        ),
-      ),
-      timeout(SIGN_IN_TIMEOUT_MS),
-      tap(({ account, user }) => {
-        this.startSession(account, user);
-        this.sessionStore.save({ accountId: account.id, userId: user.id }, rememberMe);
+    return defer(() => {
+      // A gaveta da sessão (CA4) precisa estar escolhida antes de o Supabase gravá-la.
+      this.rememberMeStorage.setRememberMe(rememberMe);
+      return from(this.supabase.auth.signInWithPassword({ email, password }));
+    }).pipe(
+      map(({ data, error }) => {
+        if (error) {
+          throw fromSupabaseSignInError(error);
+        }
+        if (!data.session) {
+          throw createSignInFailedError();
+        }
+        return data.session;
       }),
-      // A tela recebe só o perfil; a conta simulada (resumo, sal, links) fica no serviço.
+      switchMap((session) => this.loadProfile(session)),
+      timeout(SIGN_IN_TIMEOUT_MS),
+      tap(({ session, user }) => this.startSupabaseSession(session, user)),
       map(({ user }) => user),
       catchError((error: unknown) => throwError(() => normalizeSignInError(error))),
     );
   }
 
   /**
-   * Retoma, ao abrir o app, a sessão guardada no navegador (CA2, CA3). Nunca falha:
-   * - bilhete estragado, conta apagada ou perfil de outra pessoa: descarta o bilhete;
-   * - falha de rede ou tempo esgotado: mantém o bilhete para a próxima abertura;
-   * - defeito interno: vai ao ErrorHandler e também mantém o bilhete.
-   * Em todos esses casos a pessoa segue desconectada.
+   * Retoma, ao abrir o app, a sessão guardada pelo Supabase na gaveta do "Lembrar de mim"
+   * (CA4). Nunca falha: sem sessão, falha do serviço ou tempo esgotado, a pessoa segue
+   * desconectada; defeito interno vai ao ErrorHandler.
    */
   restoreSession(): Observable<void> {
-    return defer(() => {
-      const session = this.sessionStore.read();
-      if (!session) {
-        this.sessionStore.clear();
-        return EMPTY;
-      }
-
-      return this.loadSession(session).pipe(
-        timeout(RESTORE_SESSION_TIMEOUT_MS),
-        map((found) => {
-          if (found) {
-            this.startSession(found.account, found.user);
-          } else {
-            this.sessionStore.clear();
-          }
-        }),
-      );
-    }).pipe(
+    return defer(() => from(this.supabase.auth.getSession())).pipe(
+      switchMap(({ data, error }) => {
+        if (error) {
+          throw error;
+        }
+        return data.session ? this.loadProfile(data.session) : EMPTY;
+      }),
+      timeout(RESTORE_SESSION_TIMEOUT_MS),
+      map(({ session, user }) => this.startSupabaseSession(session, user)),
       catchError((error: unknown) => {
-        if (!(error instanceof HttpErrorResponse || error instanceof TimeoutError)) {
+        if (!isServiceFailure(error)) {
           this.errorHandler.handleError(error);
         }
         return EMPTY;
@@ -366,33 +400,41 @@ export class AuthService {
     );
   }
 
-  /** "Sair": esvazia as duas gavetas, mesmo com "Lembrar de mim" (CA4), e os sinais. */
+  /**
+   * "Sair": encerra a sessão no Supabase e apaga a das duas gavetas, mesmo com
+   * "Lembrar de mim" (CA5), e zera os sinais na hora.
+   */
   signOut(): void {
-    this.sessionStore.clear();
     this.clearSession();
+    // `local`: apaga a sessão do navegador primeiro e só então revoga no Supabase, então
+    // a pessoa sai mesmo sem rede.
+    this.supabase.auth
+      .signOut({ scope: 'local' })
+      .catch((error: unknown) => this.errorHandler.handleError(error));
   }
 
-  // Conta e perfil do bilhete, ou null quando não existem mais ou não são da mesma pessoa.
-  private loadSession(
-    session: StoredSession,
-  ): Observable<{ account: MockAuthAccount; user: User } | null> {
-    return this.mockAuthData.findAccountById(session.accountId).pipe(
-      switchMap((account) => {
-        if (!account || account.id !== session.accountId) {
-          return of(null);
-        }
+  // Perfil ligado ao usuário do Supabase; se o cadastro não chegou a gravá-lo, cria
+  // com o nome dos metadados (CA10).
+  private loadProfile(session: Session): Observable<{ session: Session; user: User }> {
+    const supabaseUser = session.user;
 
-        return this.mockAuthData
-          .findUserByAuthUserId(account.id)
-          .pipe(
-            map((user) =>
-              user && user.authUserId === account.id && user.id === session.userId
-                ? { account, user }
-                : null,
-            ),
-          );
-      }),
+    return this.mockAuthData.findUserByAuthUserId(supabaseUser.id).pipe(
+      switchMap((user) =>
+        user
+          ? of(user)
+          : this.mockAuthData.createUser({
+              firstName: metadataName(supabaseUser, 'firstName'),
+              lastName: metadataName(supabaseUser, 'lastName'),
+              authUserId: supabaseUser.id,
+            }),
+      ),
+      map((user) => ({ session, user })),
     );
+  }
+
+  private startSupabaseSession(session: Session, user: User): void {
+    this.startSession(toAccount(session.user), user);
+    this.accessToken.set(session.access_token);
   }
 
   // Único ponto que conecta alguém: crachá, conta e perfil da mesma pessoa, juntos.
@@ -403,14 +445,13 @@ export class AuthService {
   }
 
   // O avesso de startSession: zera crachá, conta e perfil, e o estado do último envio
-  // de confirmação, que fala da conta que saiu. O cadastro pendente deste aparelho
-  // (pendingRegistration) fica: é de uma tentativa de cadastro, não da sessão, e
-  // apagá-lo faria a nova tentativa duplicar a conta (US01, CA12).
+  // de confirmação, que fala da conta que saiu.
   private clearSession(): void {
     this.signedInAccountId.set(null);
     this.currentAccount.set(null);
     this.currentUser.set(null);
     this.lastDeliveryStatus.set(null);
+    this.accessToken.set(null);
   }
 
   setSimulateDeliveryFailure(shouldFail: boolean): void {
@@ -574,118 +615,47 @@ export class AuthService {
     return { status: 'sent', account: saved };
   }
 
+  /**
+   * Cria a conta no Supabase com o nome nos metadados (para o perfil nascer depois, se
+   * faltar: CA10), cria o perfil e já conecta a pessoa (CA6). E-mail repetido vira erro do
+   * campo (CA7); qualquer outra falha ou o tempo esgotado viram NETWORK_ERROR (CA3).
+   */
   signUp(payload: SignUpPayload): Observable<SignUpResult> {
-    const { firstName, lastName, email, password } = payload;
-    const normalizedEmail = normalizeEmail(email);
-    const registrationId = this.registrationIdFor(normalizedEmail);
+    const { firstName, lastName, password } = payload;
+    const email = normalizeEmail(payload.email);
 
-    this.pendingRegistration = { email: normalizedEmail, registrationId };
-
-    return this.mockAuthData
-      .registerOrReconcileAccount({ firstName, lastName, email, password, registrationId })
-      .pipe(
-        switchMap((registration) => {
-          if (registration.status === 'existing-confirmed') {
-            this.pendingRegistration = null;
-
-            const confirmedError: AuthError = {
-              code: 'EMAIL_ALREADY_EXISTS',
-              message:
-                'Já existe uma conta cadastrada com este e-mail. Acesse sua conta existente para continuar.',
-              fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-            };
-            return throwError(() => confirmedError);
-          }
-
-          if (registration.status === 'existing-pending') {
-            this.pendingRegistration = null;
-            this.currentUser.set(registration.user);
-            this.currentAccount.set(registration.authAccount);
-            this.lastDeliveryStatus.set(null);
-
-            const pendingError: AuthError = {
-              code: 'EMAIL_ALREADY_EXISTS_PENDING',
-              message:
-                'Já existe uma conta cadastrada com este e-mail, aguardando confirmação. Acesse sua conta existente ou solicite o reenvio do link de confirmação.',
-              fieldErrors: { email: 'Este e-mail já está cadastrado.' },
-            };
-            return throwError(() => pendingError);
-          }
-
-          // Ramo "created": a pessoa acabou de criar a própria conta com a própria senha,
-          // então entra; o cadastro não grava bilhete de sessão no navegador.
-          const { authAccount, user } = registration;
-
-          if (this.simulateDeliveryFailure()) {
-            this.pendingRegistration = null;
-            this.startSession(authAccount, user);
-            this.lastDeliveryStatus.set('failed');
-
-            const failedResult: SignUpResult = {
-              user,
-              authAccount,
-              deliveryStatus: 'failed',
-            };
-            return of(failedResult);
-          }
-
-          return this.mockAuthData.sendConfirmationMessage(authAccount).pipe(
-            map((updatedAccount) => {
-              this.pendingRegistration = null;
-              this.startSession(updatedAccount, user);
-              this.lastDeliveryStatus.set('delivered');
-
-              const result: SignUpResult = {
-                user,
-                authAccount: updatedAccount,
-                deliveryStatus: 'delivered',
-              };
-              return result;
-            }),
-            catchError(() => {
-              this.pendingRegistration = null;
-              this.startSession(authAccount, user);
-              this.lastDeliveryStatus.set('failed');
-
-              const failedResult: SignUpResult = {
-                user,
-                authAccount,
-                deliveryStatus: 'failed',
-              };
-              return of(failedResult);
-            }),
-          );
-        }),
-        timeout(SIGN_UP_TIMEOUT_MS),
-        catchError((error: unknown) => {
-          if (isAuthError(error)) {
-            if (error.code === 'UNKNOWN_OUTCOME') {
-              this.lastDeliveryStatus.set('unknown');
-            }
-            return throwError(() => error);
-          }
-
-          if (error instanceof TimeoutError) {
-            this.lastDeliveryStatus.set('unknown');
-            return throwError(() => createUnknownOutcomeError());
-          }
-
-          const authError: AuthError = {
-            code: 'NETWORK_ERROR',
-            message:
-              'Não foi possível concluir o cadastro devido a uma falha de conexão. Verifique sua internet e tente novamente.',
-          };
-          return throwError(() => authError);
-        }),
+    return defer(() => {
+      // O cadastro não oferece "Lembrar de mim": a sessão fica só nesta aba (CA4).
+      this.rememberMeStorage.setRememberMe(false);
+      return from(
+        this.supabase.auth.signUp({ email, password, options: { data: { firstName, lastName } } }),
       );
-  }
-
-  private registrationIdFor(normalizedEmail: string): string {
-    const pending = this.pendingRegistration;
-    if (pending && pending.email === normalizedEmail) {
-      return pending.registrationId;
-    }
-
-    return crypto.randomUUID();
+    }).pipe(
+      map(({ data, error }) => {
+        if (error) {
+          throw fromSupabaseSignUpError(error);
+        }
+        // Com a confirmação de e-mail desligada, a conta nova sempre vem com sessão.
+        if (!data.session) {
+          throw createSignUpFailedError();
+        }
+        return data.session;
+      }),
+      switchMap((session) => this.loadProfile(session)),
+      timeout(SIGN_UP_TIMEOUT_MS),
+      tap(({ session, user }) => this.startSupabaseSession(session, user)),
+      map(
+        ({ session, user }): SignUpResult => ({
+          user,
+          authAccount: toAccount(session.user),
+          // TODO #22: campo da confirmação simulada (US01); com a confirmação desligada no
+          // Supabase nenhum e-mail sai e a conta já nasce confirmada.
+          deliveryStatus: 'delivered',
+        }),
+      ),
+      catchError((error: unknown) =>
+        throwError(() => (isAuthError(error) ? error : createSignUpFailedError())),
+      ),
+    );
   }
 }
