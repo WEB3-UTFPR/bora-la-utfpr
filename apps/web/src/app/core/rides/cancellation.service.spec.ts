@@ -302,6 +302,42 @@ describe('CancellationService', () => {
       expect(retry.result).toEqual({ infractionRecorded: false });
       expect(retry.error).toBeNull();
     });
+
+    it('should record its own cancellation, with actor and reason, even when an automatic one was left over by an interrupted auto-cancelling (CA9, CA10)', () => {
+      const outcome = cancel('req-1', REASON);
+      const automatic: Cancellation = {
+        id: 'cancel-auto',
+        actorId: null,
+        rideRequestId: 'req-1',
+        tripId: null,
+        reason: null,
+        cancelledAt: NOW.toISOString(),
+        isAutomatic: true,
+        isLate: false,
+      };
+
+      flushReads(rideRequest(), tripRecord(), [automatic]);
+
+      // O automático é de outra operação: o manual é gravado com quem cancelou e o motivo.
+      const post = httpMock.expectOne(`${API}/cancellations`);
+      expect(post.request.method).toBe('POST');
+      expect(post.request.body).toEqual({
+        actorId: PASSENGER.id,
+        rideRequestId: 'req-1',
+        tripId: null,
+        reason: REASON,
+        cancelledAt: NOW.toISOString(),
+        isAutomatic: false,
+        isLate: false,
+      });
+      post.flush(savedCancellation());
+      httpMock
+        .expectOne(`${API}/rideRequests/req-1`)
+        .flush(rideRequest({ status: 'cancelled', decidedAt: NOW.toISOString() }));
+
+      expect(outcome.result).toEqual({ infractionRecorded: false } satisfies CancellationResult);
+      expect(outcome.error).toBeNull();
+    });
   });
 
   describe('cancelRequest on a confirmed reservation', () => {

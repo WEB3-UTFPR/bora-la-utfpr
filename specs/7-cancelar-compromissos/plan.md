@@ -66,10 +66,10 @@
   - Teste primeiro: `trip-detail-page.spec.ts` prova que o botão só aparece para o motorista da viagem; que "Apenas hoje" só aparece em viagem de programação e é repassada ao serviço; a mensagem "Viagem cancelada. Os passageiros foram avisados." e a da infração; as de já cancelada e já saiu; falha com nova tentativa e botão desabilitado durante o envio. `trip.service.spec.ts` prova o `isRecurring` no `PublicTrip`.
   - Arquivos previstos: `features/trips/trip-detail/trip-detail-page.ts`, `.html`, `.spec.ts`, `core/trips/trip.model.ts`, `trip.service.ts`, `.spec.ts`. Revisão com um revisor só (conformidade), por decisão de Gabriel para economizar uso nas tarefas de tela.
 
-- [ ] **Tarefa 9 — Registrar o cancelamento automático sem infração e fechar o `TODO #7`**
+- [x] **Tarefa 9 — Registrar o cancelamento automático sem infração e fechar o `TODO #7`**
   - Cobre: CA9 e a dívida `// TODO #7` da US08.
   - Teste primeiro: `ride.service.spec.ts` prova que, ao confirmar uma reserva faltando menos de 15 minutos, cada pedido do mesmo horário cancelado automaticamente ganha um cancelamento `isAutomatic: true`, sem `actorId`, sem motivo, `isLate: false` e sem infração, e que a nova tentativa não o duplica; e que aceitar ou confirmar numa viagem `cancelled` dá `TRIP_CANCELLED`, enquanto `active` ou `completed` dá `TRIP_DEPARTED`.
-  - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`.
+  - Arquivos previstos: `core/rides/ride.service.ts`, `.spec.ts`; e, pelo apontamento 1 aceito na revisão, `core/rides/cancellation.service.ts` e `.spec.ts` (só reaproveitar o cancelamento do mesmo tipo).
 
 ## Critérios sem tarefa
 

@@ -354,9 +354,9 @@ export class CancellationService {
   }
 
   /**
-   * Relê o pedido, a sua viagem, o cancelamento já gravado para ele e, se o pedido foi aceito, a
-   * reserva ainda confirmada: a decisão vale para o que está gravado agora, não para o que a tela
-   * mostrava.
+   * Relê o pedido, a sua viagem, o cancelamento manual já gravado para ele e, se o pedido foi
+   * aceito, a reserva ainda confirmada: a decisão vale para o que está gravado agora, não para o que
+   * a tela mostrava. Um registro automático do pedido é de outra operação e não é reaproveitado.
    */
   private loadRequest(requestId: string): Observable<{
     request: RideRequest;
@@ -372,9 +372,9 @@ export class CancellationService {
           trip: this.http.get<TripRecord>(
             `${this.apiBaseUrl}/trips/${encodeURIComponent(request.tripId)}`,
           ),
-          cancellations: this.http.get<Cancellation[]>(
-            `${this.apiBaseUrl}/cancellations?rideRequestId=${id}`,
-          ),
+          cancellations: this.http
+            .get<Cancellation[]>(`${this.apiBaseUrl}/cancellations?rideRequestId=${id}`)
+            .pipe(map((saved) => saved.filter((cancellation) => !cancellation.isAutomatic))),
           reservations:
             request.status === 'accepted'
               ? this.http.get<Reservation[]>(

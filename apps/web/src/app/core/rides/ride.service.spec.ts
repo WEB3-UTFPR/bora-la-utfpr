@@ -245,17 +245,18 @@ describe('RideService', () => {
       httpMock.expectNone(`${API}/rideRequests`);
     });
 
-    it.each(['cancelled', 'active', 'completed'] as const)(
-      'should refuse a request on a trip whose status is %s, without writing',
-      (status) => {
+    it.each([
+      ['cancelled', 'TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE],
+      ['active', 'TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE],
+      ['completed', 'TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE],
+    ] as const)(
+      'should refuse a request on a trip whose status is %s with %s, without writing',
+      (status, code, message) => {
         const outcome = request('trip-a');
 
         httpMock.expectOne(`${API}/trips/trip-a`).flush(tripRecord('trip-a', { status }));
 
-        expect(outcome.error).toEqual({
-          code: 'TRIP_CANCELLED',
-          message: TRIP_CANCELLED_MESSAGE,
-        } satisfies RideServiceError);
+        expect(outcome.error).toEqual({ code, message } satisfies RideServiceError);
         expect(TRIP_CANCELLED_MESSAGE).toBe('Esta viagem foi cancelada.');
         httpMock.expectNone(`${API}/rideRequests`);
       },
@@ -873,6 +874,40 @@ describe('RideService', () => {
         ]);
       });
 
+      it('should show the passenger cancellation of a cancelled request, not an automatic one left over by an interrupted auto-cancelling (CA9, CA10)', () => {
+        const outcome = list(service.listMyRequests());
+
+        httpMock
+          .expectOne(`${API}/rideRequests?passengerId=${PASSENGER.id}`)
+          .flush([rideRequest('req-1', 'trip-a', PASSENGER.id, 'cancelled')]);
+        httpMock.expectOne(`${API}/trips?id:in=trip-a`).flush([tripRecord('trip-a')]);
+        httpMock
+          .expectOne(`${API}/users?id:in=user-driver-3`)
+          .flush([profile('user-driver-3', 'Carlos', 'Souza')]);
+        httpMock.expectOne(`${API}/cancellations?rideRequestId:in=req-1`).flush([
+          {
+            id: 'cancel-auto',
+            actorId: null,
+            rideRequestId: 'req-1',
+            tripId: null,
+            reason: null,
+            cancelledAt: NOW.toISOString(),
+            isAutomatic: true,
+            isLate: false,
+          } satisfies Cancellation,
+          cancellation('cancel-1', { rideRequestId: 'req-1' }, PASSENGER.id, PASSENGER_REASON),
+        ]);
+        httpMock.expectOne(`${API}/cancellations?tripId:in=trip-a`).flush([]);
+
+        expect(shown(outcome.summaries)).toEqual([
+          {
+            id: 'req-1',
+            situation: 'cancelled-by-passenger',
+            cancellationReason: PASSENGER_REASON,
+          },
+        ]);
+      });
+
       it('should keep a cancelled request as cancelled after the departure, not as expired', () => {
         const outcome = list(service.listMyRequests());
 
@@ -1022,6 +1057,55 @@ describe('RideService', () => {
       expect(httpMock.match((req) => req.method !== 'GET')).toEqual([]);
     }
 
+    /** Viagem cancelada (US11) ou que já saiu (`active`, `completed`): o erro de cada uma. */
+    const TRIP_STATUS_REFUSALS = [
+      ['cancelled', 'TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE],
+      ['active', 'TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE],
+      ['completed', 'TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE],
+    ] as const;
+
+    /** Cancelamento automático esperado de um pedido (CA9): sem autor, sem motivo, nunca tardio. */
+    function automaticCancellation(rideRequestId: string): Omit<Cancellation, 'id'> {
+      return {
+        actorId: null,
+        rideRequestId,
+        tripId: null,
+        reason: null,
+        cancelledAt: NOW.toISOString(),
+        isAutomatic: true,
+        isLate: false,
+      };
+    }
+
+    /**
+     * Responde ao cancelamento automático dos pedidos `ids` (CA5, CA9): a leitura dos cancelamentos
+     * já gravados, a gravação dos que faltam e, por último, a mudança de cada pedido.
+     */
+    function flushAutoCancelling(ids: string[], alreadySaved: Cancellation[] = []): void {
+      httpMock
+        .expectOne(`${API}/cancellations?rideRequestId:in=${ids.join(',')}`)
+        .flush(alreadySaved);
+      const missing = ids.filter(
+        (id) => !alreadySaved.some((saved) => saved.rideRequestId === id && saved.isAutomatic),
+      );
+      const posts = httpMock.match(
+        (req) => req.method === 'POST' && req.url === `${API}/cancellations`,
+      );
+      expect(posts.map((post) => post.request.body)).toEqual(missing.map(automaticCancellation));
+      for (const post of posts) {
+        post.flush({ id: `can-${post.request.body.rideRequestId}`, ...post.request.body });
+      }
+      for (const id of ids) {
+        const cancel = httpMock.expectOne(`${API}/rideRequests/${id}`);
+        expect(cancel.request.method).toBe('PATCH');
+        expect(cancel.request.body).toEqual({
+          status: 'auto-cancelled',
+          decidedAt: NOW.toISOString(),
+        });
+        cancel.flush({});
+      }
+    }
+
     describe('accept', () => {
       it('should create the reservation, accept the request and auto-cancel the other active requests at the same time (CA3, CA5)', () => {
         const outcome = decide(service.accept('req-1'));
@@ -1062,15 +1146,7 @@ describe('RideService', () => {
             tripRecord('trip-c', { driverId: 'user-driver-6' }),
             tripRecord('trip-d', { departureAt: '2099-01-15T11:30:00.000Z' }),
           ]);
-        for (const id of ['req-2', 'req-3']) {
-          const cancel = httpMock.expectOne(`${API}/rideRequests/${id}`);
-          expect(cancel.request.method).toBe('PATCH');
-          expect(cancel.request.body).toEqual({
-            status: 'auto-cancelled',
-            decidedAt: NOW.toISOString(),
-          });
-          cancel.flush({});
-        }
+        flushAutoCancelling(['req-2', 'req-3']);
         // Outro horário não é tocado.
         httpMock.expectNone(`${API}/rideRequests/req-4`);
 
@@ -1156,17 +1232,14 @@ describe('RideService', () => {
         },
       );
 
-      it.each(['cancelled', 'active', 'completed'] as const)(
-        'should refuse a trip whose status is %s with TRIP_CANCELLED, without writing (CA7)',
-        (status) => {
+      it.each(TRIP_STATUS_REFUSALS)(
+        'should refuse a trip whose status is %s with %s, without writing (CA7, US11)',
+        (status, code, message) => {
           const outcome = decide(service.accept('req-1'));
 
           flushAcceptReads(pendingRequest(), ownTrip({ status }));
 
-          expect(outcome.error).toEqual({
-            code: 'TRIP_CANCELLED',
-            message: TRIP_CANCELLED_MESSAGE,
-          } satisfies RideServiceError);
+          expect(outcome.error).toEqual({ code, message } satisfies RideServiceError);
           expectNothingWritten();
         },
       );
@@ -1254,12 +1327,7 @@ describe('RideService', () => {
           .expectOne(riderActiveRequests)
           .flush([pendingRequest({ id: 'req-2', tripId: 'trip-b' })]);
         httpMock.expectOne(`${API}/trips?id:in=trip-b`).flush([tripRecord('trip-b')]);
-        const cancel = httpMock.expectOne(`${API}/rideRequests/req-2`);
-        expect(cancel.request.body).toEqual({
-          status: 'auto-cancelled',
-          decidedAt: NOW.toISOString(),
-        });
-        cancel.flush({});
+        flushAutoCancelling(['req-2']);
         // Nem reserva repetida, nem nova mudança do pedido já aceito.
         httpMock.expectNone(`${API}/reservations`);
         httpMock.expectNone(`${API}/rideRequests/req-1`);
@@ -1275,7 +1343,9 @@ describe('RideService', () => {
         ['accepting the request', 3],
         ['reading the other requests', 4],
         ['reading the other trips', 5],
-        ['auto-cancelling another request', 6],
+        ['reading the saved cancellations', 6],
+        ['saving the automatic cancellation', 7],
+        ['auto-cancelling another request', 8],
       ])('should turn a failure while %s into RIDE_FAILED', (_label, failingStep) => {
         const outcome = decide(service.accept('req-1'));
         const steps: [string, unknown][] = [
@@ -1285,6 +1355,8 @@ describe('RideService', () => {
           [`${API}/rideRequests/req-1`, pendingRequest({ status: 'accepted' })],
           [riderActiveRequests, [pendingRequest({ id: 'req-2', tripId: 'trip-b' })]],
           [`${API}/trips?id:in=trip-b`, [tripRecord('trip-b')]],
+          [`${API}/cancellations?rideRequestId:in=req-2`, []],
+          [`${API}/cancellations`, { id: 'can-1' }],
           [`${API}/rideRequests/req-2`, {}],
         ];
 
@@ -1484,17 +1556,103 @@ describe('RideService', () => {
               tripRecord('trip-c', { driverId: 'user-driver-6', departureAt: LAST_MINUTE }),
               tripRecord('trip-d', { departureAt: DEPARTURE }),
             ]);
-          for (const id of ['req-2', 'req-3']) {
-            const cancel = httpMock.expectOne(`${API}/rideRequests/${id}`);
-            expect(cancel.request.method).toBe('PATCH');
-            expect(cancel.request.body).toEqual({
-              status: 'auto-cancelled',
-              decidedAt: NOW.toISOString(),
-            });
-            cancel.flush({});
-          }
+          flushAutoCancelling(['req-2', 'req-3']);
           // Outro horário não é tocado.
           httpMock.expectNone(`${API}/rideRequests/req-4`);
+
+          expect(outcome.error).toBeNull();
+          expect(outcome.saved).toEqual(accepted);
+        });
+
+        it('should record each auto-cancelled request as automatic, without actor, reason or infraction, with less than 15 minutes left (CA9)', () => {
+          const soon = '2099-01-15T09:05:00.000Z';
+          const outcome = decide(service.confirm('req-1'));
+
+          flushAcceptReads(awaitingRequest(), lastMinuteTrip({ departureAt: soon }));
+          httpMock.expectOne(`${API}/reservations`).flush({ id: 'res-1' });
+          const accepted = awaitingRequest({ status: 'accepted', decidedAt: NOW.toISOString() });
+          httpMock.expectOne(`${API}/rideRequests/req-1`).flush(accepted);
+          httpMock
+            .expectOne(myActiveRequests)
+            .flush([
+              awaitingRequest({ id: 'req-2', tripId: 'trip-b', status: 'pending' }),
+              awaitingRequest({ id: 'req-3', tripId: 'trip-c' }),
+            ]);
+          httpMock
+            .expectOne(`${API}/trips?id:in=trip-b,trip-c`)
+            .flush([
+              tripRecord('trip-b', { departureAt: soon }),
+              tripRecord('trip-c', { departureAt: soon }),
+            ]);
+
+          // Um cancelamento por pedido, gravado antes da mudança de situação.
+          flushAutoCancelling(['req-2', 'req-3']);
+
+          // Nenhuma infração e nenhum contador mexido (RN19).
+          httpMock.expectNone((req) => req.url.startsWith(`${API}/infractions`));
+          httpMock.expectNone((req) => req.url.startsWith(`${API}/users`));
+          expect(outcome.error).toBeNull();
+          expect(outcome.saved).toEqual(accepted);
+        });
+
+        it('should not duplicate the automatic cancellation when retrying after the auto-cancelling failed (CA9, CA10)', () => {
+          const first = decide(service.confirm('req-1'));
+          flushAcceptReads(awaitingRequest(), lastMinuteTrip());
+          httpMock.expectOne(`${API}/reservations`).flush({ id: 'res-1' });
+          const accepted = awaitingRequest({ status: 'accepted', decidedAt: NOW.toISOString() });
+          httpMock.expectOne(`${API}/rideRequests/req-1`).flush(accepted);
+          const other = awaitingRequest({ id: 'req-2', tripId: 'trip-b', status: 'pending' });
+          httpMock.expectOne(myActiveRequests).flush([other]);
+          httpMock
+            .expectOne(`${API}/trips?id:in=trip-b`)
+            .flush([tripRecord('trip-b', { departureAt: LAST_MINUTE })]);
+          httpMock.expectOne(`${API}/cancellations?rideRequestId:in=req-2`).flush([]);
+          const post = httpMock.expectOne(`${API}/cancellations`);
+          expect(post.request.body).toEqual(automaticCancellation('req-2'));
+          const saved: Cancellation = { id: 'can-1', ...automaticCancellation('req-2') };
+          post.flush(saved);
+          httpMock
+            .expectOne(`${API}/rideRequests/req-2`)
+            .flush(null, { status: 0, statusText: 'Unknown Error' });
+          expect((first.error as RideServiceError).code).toBe('RIDE_FAILED');
+
+          const retry = decide(service.confirm('req-1'));
+          flushAcceptReads(accepted, lastMinuteTrip(), [reservation('res-1', 'req-1')]);
+          httpMock.expectOne(myActiveRequests).flush([other]);
+          httpMock
+            .expectOne(`${API}/trips?id:in=trip-b`)
+            .flush([tripRecord('trip-b', { departureAt: LAST_MINUTE })]);
+          // O cancelamento já gravado é reaproveitado: só a mudança do pedido é refeita.
+          flushAutoCancelling(['req-2'], [saved]);
+
+          expect(retry.error).toBeNull();
+          expect(retry.saved).toEqual(accepted);
+        });
+
+        it('should record the automatic cancellation even when a manual one was left over by an interrupted cancelling (CA9, CA10)', () => {
+          const outcome = decide(service.confirm('req-1'));
+          flushAcceptReads(awaitingRequest(), lastMinuteTrip());
+          httpMock.expectOne(`${API}/reservations`).flush({ id: 'res-1' });
+          const accepted = awaitingRequest({ status: 'accepted', decidedAt: NOW.toISOString() });
+          httpMock.expectOne(`${API}/rideRequests/req-1`).flush(accepted);
+          const other = awaitingRequest({ id: 'req-2', tripId: 'trip-b', status: 'pending' });
+          httpMock.expectOne(myActiveRequests).flush([other]);
+          httpMock
+            .expectOne(`${API}/trips?id:in=trip-b`)
+            .flush([tripRecord('trip-b', { departureAt: LAST_MINUTE })]);
+          // Cancelamento manual cujo PATCH final não chegou: não é o registro desta operação.
+          const manual: Cancellation = {
+            id: 'can-manual',
+            actorId: PASSENGER.id,
+            rideRequestId: 'req-2',
+            tripId: null,
+            reason: 'Minha aula foi cancelada hoje',
+            cancelledAt: NOW.toISOString(),
+            isAutomatic: false,
+            isLate: false,
+          };
+
+          flushAutoCancelling(['req-2'], [manual]);
 
           expect(outcome.error).toBeNull();
           expect(outcome.saved).toEqual(accepted);
@@ -1515,17 +1673,14 @@ describe('RideService', () => {
           expectNothingWritten();
         });
 
-        it.each(['cancelled', 'active', 'completed'] as const)(
-          'should refuse a trip whose status is %s with TRIP_CANCELLED, without writing (CA7)',
-          (status) => {
+        it.each(TRIP_STATUS_REFUSALS)(
+          'should refuse a trip whose status is %s with %s, without writing (CA7, US11)',
+          (status, code, message) => {
             const outcome = decide(service.confirm('req-1'));
 
             flushAcceptReads(awaitingRequest(), lastMinuteTrip({ status }));
 
-            expect(outcome.error).toEqual({
-              code: 'TRIP_CANCELLED',
-              message: TRIP_CANCELLED_MESSAGE,
-            } satisfies RideServiceError);
+            expect(outcome.error).toEqual({ code, message } satisfies RideServiceError);
             expectNothingWritten();
           },
         );
@@ -1591,12 +1746,7 @@ describe('RideService', () => {
           httpMock
             .expectOne(`${API}/trips?id:in=trip-b`)
             .flush([tripRecord('trip-b', { departureAt: LAST_MINUTE })]);
-          const cancel = httpMock.expectOne(`${API}/rideRequests/req-2`);
-          expect(cancel.request.body).toEqual({
-            status: 'auto-cancelled',
-            decidedAt: NOW.toISOString(),
-          });
-          cancel.flush({});
+          flushAutoCancelling(['req-2']);
           // Nem reserva repetida, nem nova mudança do pedido já aceito.
           httpMock.expectNone(`${API}/reservations`);
           httpMock.expectNone(`${API}/rideRequests/req-1`);

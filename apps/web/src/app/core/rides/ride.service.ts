@@ -124,14 +124,17 @@ function situationOf(
 /**
  * Quem cancelou o pedido e o motivo (US11, CA1 a CA3), pelo alvo do cancelamento gravado: o
  * próprio pedido foi cancelado pelo passageiro; a viagem, pelo motorista. O cancelamento do pedido
- * vale antes do da viagem, porque a viagem cancelada depois não mexe em pedido já cancelado.
+ * vale antes do da viagem, porque a viagem cancelada depois não mexe em pedido já cancelado. Um
+ * registro automático do pedido (sobra de um cancelamento automático interrompido) não conta.
  * Pedido `cancelled` sem cancelamento gravado é dado inconsistente: defeito, não falha de conexão.
  */
 function shownCancellation(
   request: RideRequest,
   cancellations: readonly Cancellation[],
 ): Pick<RideRequestSummary, 'situation' | 'cancellationReason'> {
-  const ofRequest = cancellations.find((saved) => saved.rideRequestId === request.id);
+  const ofRequest = cancellations.find(
+    (saved) => saved.rideRequestId === request.id && !saved.isAutomatic,
+  );
   if (ofRequest) {
     return { situation: 'cancelled-by-passenger', cancellationReason: ofRequest.reason };
   }
@@ -151,10 +154,22 @@ export function hasDeparted(trip: { departureAt: string }, now: Date): boolean {
 }
 
 /**
+ * A viagem ainda está aberta? `null` quando sim. Cancelada (`cancelled`, US11) dá `TRIP_CANCELLED`;
+ * em andamento ou concluída (`active`, `completed`), ou com a saída já passada, já saiu (CA8).
+ */
+function closedTripRefusal(trip: TripRecord, now: Date): RideServiceError | null {
+  if (trip.status === 'cancelled') {
+    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
+  }
+  if (trip.status !== 'scheduled' || hasDeparted(trip, now)) {
+    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
+  }
+  return null;
+}
+
+/**
  * A viagem ainda comporta a reserva deste pedido? `null` quando sim (CA7, CA8). A reserva que uma
  * tentativa anterior do mesmo pedido já gravou não conta como vaga de outra pessoa.
- *
- * TODO #7: "Cancelada" é qualquer status além de `scheduled` até a US11 definir os status.
  */
 function seatRefusal(
   trip: TripRecord,
@@ -162,11 +177,9 @@ function seatRefusal(
   requestId: string,
   now: Date,
 ): RideServiceError | null {
-  if (trip.status !== 'scheduled') {
-    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
-  }
-  if (hasDeparted(trip, now)) {
-    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
+  const closed = closedTripRefusal(trip, now);
+  if (closed) {
+    return closed;
   }
   const taken = reservations.filter((saved) => saved.rideRequestId !== requestId).length;
   if (taken >= trip.offeredSeats) {
@@ -175,22 +188,12 @@ function seatRefusal(
   return null;
 }
 
-/**
- * A viagem aceita pedidos desta pessoa? `null` quando sim.
- *
- * TODO #7: "Cancelada" é qualquer status além de `scheduled` até a US11 definir os status.
- */
+/** A viagem aceita pedidos desta pessoa? `null` quando sim. */
 function tripRefusal(trip: TripRecord, passengerId: string, now: Date): RideServiceError | null {
   if (trip.driverId === passengerId) {
     return rideError('OWN_TRIP', OWN_TRIP_MESSAGE);
   }
-  if (trip.status !== 'scheduled') {
-    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
-  }
-  if (hasDeparted(trip, now)) {
-    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
-  }
-  return null;
+  return closedTripRefusal(trip, now);
 }
 
 /**
@@ -498,7 +501,14 @@ export class RideService {
     );
   }
 
-  /** Cancela automaticamente, sem punição, os outros pedidos ativos do passageiro com a mesma saída. */
+  /**
+   * Cancela automaticamente, sem punição, os outros pedidos ativos do passageiro com a mesma saída
+   * (CA5 da US08). Cada um ganha antes um cancelamento automático, sem autor, sem motivo e nunca
+   * tardio, mesmo faltando menos de 15 minutos: não nasce infração (CA9, RN19). A nova tentativa
+   * reaproveita o cancelamento já gravado e só muda o pedido que ainda está ativo.
+   *
+   * TODO #22: Sem transação: na E3, o registro e a mudança do pedido são uma única transação.
+   */
   private cancelOthersAtSameTime(
     request: RideRequest,
     trip: TripRecord,
@@ -529,13 +539,58 @@ export class RideService {
               if (toCancel.length === 0) {
                 return of([]);
               }
-              return forkJoin(
-                toCancel.map((other) => this.updateRequest(other.id, 'auto-cancelled', now)),
+              return this.saveAutomaticCancellations(toCancel, now).pipe(
+                switchMap(() =>
+                  forkJoin(
+                    toCancel.map((other) => this.updateRequest(other.id, 'auto-cancelled', now)),
+                  ),
+                ),
               );
             }),
           );
         }),
         catchError(toRideFailed),
+      );
+  }
+
+  /**
+   * Grava o cancelamento automático de cada pedido que ainda não tem um (CA9, CA10). Só reaproveita
+   * o registro automático: um manual interrompido é de outra operação.
+   */
+  private saveAutomaticCancellations(
+    requests: readonly RideRequest[],
+    now: Date,
+  ): Observable<unknown> {
+    const requestIds = idsFilter(requests.map((request) => request.id));
+    return this.http
+      .get<Cancellation[]>(`${this.apiBaseUrl}/cancellations?rideRequestId:in=${requestIds}`)
+      .pipe(
+        switchMap((saved) => {
+          const missing = requests.filter(
+            (request) =>
+              !saved.some(
+                (cancellation) =>
+                  cancellation.rideRequestId === request.id && cancellation.isAutomatic,
+              ),
+          );
+          if (missing.length === 0) {
+            return of([]);
+          }
+          return forkJoin(
+            missing.map((request) => {
+              const automatic: Omit<Cancellation, 'id'> = {
+                actorId: null,
+                rideRequestId: request.id,
+                tripId: null,
+                reason: null,
+                cancelledAt: now.toISOString(),
+                isAutomatic: true,
+                isLate: false,
+              };
+              return this.http.post<Cancellation>(`${this.apiBaseUrl}/cancellations`, automatic);
+            }),
+          );
+        }),
       );
   }
 
