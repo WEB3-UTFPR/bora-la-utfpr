@@ -1,6 +1,17 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { catchError, defer, forkJoin, map, Observable, of, switchMap, throwError } from 'rxjs';
+import {
+  catchError,
+  concat,
+  defer,
+  forkJoin,
+  map,
+  Observable,
+  of,
+  switchMap,
+  throwError,
+  toArray,
+} from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
 import { AuthService } from '../auth/auth';
 import { hasValidReason } from './cancellation-reason';
@@ -22,6 +33,15 @@ interface TripRecord {
   driverId: string;
   departureAt: string;
   status: 'scheduled' | 'active' | 'completed' | 'cancelled';
+  /** Programação que gerou a viagem (US06); viagens avulsas não têm. */
+  recurringScheduleId?: string | null;
+}
+
+/** O que a viagem cancelada leva junto: o cancelamento já gravado para ela, reservas e pedidos. */
+interface TripCommitments {
+  cancellations: Cancellation[];
+  reservations: Reservation[];
+  requests: RideRequest[];
 }
 
 /** Só o que o cancelamento grava e lê da coleção `infractions`; não sai deste arquivo. */
@@ -159,14 +179,19 @@ export class CancellationService {
    * `infractionCount` recontado (CA7, CA8); (3) as reservas `cancelled`; (4) os pedidos
    * `cancelled`; e por último a viagem `cancelled`. Só a viagem com ao menos uma reserva confirmada
    * torna o cancelamento tardio, decidido na primeira tentativa. Só erro HTTP vira `RIDE_FAILED`.
-   * `onlyToday` só vale para ocorrência de programação (Tarefa 6); aqui, ainda não é lido.
+   *
+   * Numa ocorrência de programação sem `onlyToday` (CA5, RN12), repete o mesmo cancelamento, com o
+   * mesmo motivo, em cada ocorrência seguinte ainda agendada da mesma programação, e só depois na
+   * escolhida; as anteriores e a `RecurringSchedule` não mudam. Com `onlyToday` (CA4), ou na viagem
+   * avulsa, só a escolhida é cancelada. Cada viagem tem o seu cancelamento e, se tardio, a sua
+   * infração (CA8); o resultado diz se alguma delas gerou infração.
    *
    * TODO #22: Sem transação no json-server: se um passo falhar, os anteriores ficam gravados e a
-   * nova tentativa reaproveita o cancelamento e a infração e completa só o que falta (CA10). Na E3
-   * tudo vira uma função do banco chamada por RPC.
+   * nova tentativa reaproveita o cancelamento e a infração e completa só o que falta (CA10). Como a
+   * escolhida é a última, ela continua agendada até tudo terminar, e a nova tentativa volta a
+   * achar as seguintes que faltaram. Na E3 tudo vira uma função do banco chamada por RPC.
    */
   cancelTrip(tripId: string, reason: string, onlyToday: boolean): Observable<CancellationResult> {
-    void onlyToday;
     return defer(() => {
       const driverId = this.sessionUserId();
       if (!hasValidReason(reason)) {
@@ -174,7 +199,7 @@ export class CancellationService {
       }
 
       return this.loadTrip(tripId).pipe(
-        switchMap(({ trip, cancellations, reservations, requests }) => {
+        switchMap(({ trip, ...commitments }) => {
           const now = this.clock();
           if (trip.driverId !== driverId) {
             throw new Error(`Cancelamento da viagem ${trip.id} por quem não é o motorista.`);
@@ -188,24 +213,85 @@ export class CancellationService {
             return throwError(() => cancellationError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE));
           }
 
-          const newCancellation: Omit<Cancellation, 'id'> = {
-            actorId: driverId,
-            rideRequestId: null,
-            tripId: trip.id,
-            reason: reason.trim(),
-            cancelledAt: now.toISOString(),
-            isAutomatic: false,
-            isLate: reservations.length > 0 && isLateFor(trip, now),
-          };
-          return this.carryOut(driverId, cancellations, newCancellation, reservations, now, () =>
-            this.cancelRequestStatuses(
-              requests.map((request) => request.id),
-              now,
-            ).pipe(switchMap(() => this.cancelTripStatus(trip.id))),
+          const cancelChosen = this.cancelOneTrip(driverId, trip, reason, commitments, now);
+          const scheduleId = trip.recurringScheduleId;
+          if (onlyToday || !scheduleId) {
+            return cancelChosen;
+          }
+          return this.followingOccurrences(trip, scheduleId).pipe(
+            switchMap((following) =>
+              concat(
+                ...following.map((occurrence) =>
+                  this.loadTripCommitments(occurrence.id).pipe(
+                    switchMap((loaded) =>
+                      this.cancelOneTrip(driverId, occurrence, reason, loaded, now),
+                    ),
+                  ),
+                ),
+                cancelChosen,
+              ),
+            ),
+            toArray(),
+            map(
+              (results): CancellationResult => ({
+                infractionRecorded: results.some((result) => result.infractionRecorded),
+              }),
+            ),
           );
         }),
       );
     });
+  }
+
+  /**
+   * Cancelamento de uma viagem já conferida: grava o cancelamento com alvo = viagem, a infração se
+   * tardio, as reservas e os pedidos `cancelled` e, por último, a viagem `cancelled`.
+   */
+  private cancelOneTrip(
+    driverId: string,
+    trip: TripRecord,
+    reason: string,
+    { cancellations, reservations, requests }: TripCommitments,
+    now: Date,
+  ): Observable<CancellationResult> {
+    const newCancellation: Omit<Cancellation, 'id'> = {
+      actorId: driverId,
+      rideRequestId: null,
+      tripId: trip.id,
+      reason: reason.trim(),
+      cancelledAt: now.toISOString(),
+      isAutomatic: false,
+      isLate: reservations.length > 0 && isLateFor(trip, now),
+    };
+    return this.carryOut(driverId, cancellations, newCancellation, reservations, now, () =>
+      this.cancelRequestStatuses(
+        requests.map((request) => request.id),
+        now,
+      ).pipe(switchMap(() => this.cancelTripStatus(trip.id))),
+    );
+  }
+
+  /**
+   * Ocorrências da mesma programação ainda agendadas que saem no mesmo horário ou depois da
+   * escolhida, sem ela, da mais próxima para a mais distante (CA5). As já canceladas ou que não
+   * estão mais agendadas ficam de fora; as anteriores não mudam.
+   */
+  private followingOccurrences(chosen: TripRecord, scheduleId: string): Observable<TripRecord[]> {
+    const chosenAt = new Date(chosen.departureAt).getTime();
+    return this.http
+      .get<
+        TripRecord[]
+      >(`${this.apiBaseUrl}/trips?recurringScheduleId=${encodeURIComponent(scheduleId)}&status=scheduled`)
+      .pipe(
+        map((trips) =>
+          trips
+            .filter(
+              (trip) => trip.id !== chosen.id && new Date(trip.departureAt).getTime() >= chosenAt,
+            )
+            .sort((a, b) => new Date(a.departureAt).getTime() - new Date(b.departureAt).getTime()),
+        ),
+        catchError(toRideFailed),
+      );
   }
 
   /**
@@ -243,15 +329,20 @@ export class CancellationService {
    * Relê a viagem, o cancelamento já gravado para ela, as reservas ainda confirmadas e os pedidos
    * que ainda não terminaram: a decisão vale para o que está gravado agora.
    */
-  private loadTrip(tripId: string): Observable<{
-    trip: TripRecord;
-    cancellations: Cancellation[];
-    reservations: Reservation[];
-    requests: RideRequest[];
-  }> {
+  private loadTrip(tripId: string): Observable<{ trip: TripRecord } & TripCommitments> {
+    return forkJoin({
+      trip: this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${encodeURIComponent(tripId)}`),
+      commitments: this.loadTripCommitments(tripId),
+    }).pipe(
+      map(({ trip, commitments }) => ({ trip, ...commitments })),
+      catchError(toRideFailed),
+    );
+  }
+
+  /** O cancelamento já gravado para a viagem, as reservas ainda confirmadas e os pedidos ativos. */
+  private loadTripCommitments(tripId: string): Observable<TripCommitments> {
     const id = encodeURIComponent(tripId);
     return forkJoin({
-      trip: this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${id}`),
       cancellations: this.http.get<Cancellation[]>(`${this.apiBaseUrl}/cancellations?tripId=${id}`),
       reservations: this.http.get<Reservation[]>(
         `${this.apiBaseUrl}/reservations?tripId=${id}&status=confirmed`,

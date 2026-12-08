@@ -51,7 +51,7 @@
   - Teste primeiro: `cancellation.service.spec.ts` prova que `cancelTrip` grava um cancelamento com alvo = viagem, cancela as reservas confirmadas e os pedidos pendentes, aguardando e aceitos, e por último muda a viagem para `cancelled`; que com reserva confirmada e menos de 15 minutos grava uma única infração para o motorista, mesmo com 3 passageiros; que sem reserva confirmada não há infração; que só o motorista cancela (outra pessoa é defeito); que viagem já cancelada ou já saída é barrada; e que a nova tentativa não duplica nada.
   - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`.
 
-- [ ] **Tarefa 6 — Cancelar ocorrência recorrente: "Apenas hoje" ou as seguintes**
+- [x] **Tarefa 6 — Cancelar ocorrência recorrente: "Apenas hoje" ou as seguintes**
   - Cobre: CA4, CA5 e CA8 (programação).
   - Teste primeiro: `cancellation.service.spec.ts` prova que, numa ocorrência de programação, `onlyToday = true` cancela só ela; que `onlyToday = false` cancela ela e as seguintes ainda agendadas da mesma programação, cada uma com seu cancelamento e seus pedidos, sem tocar nas anteriores nem em outra programação; e que a infração tardia aparece no máximo uma vez por viagem.
   - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`.
