@@ -11,6 +11,8 @@ import { MockAuthAccount, User } from './core/auth/auth.model';
 import { hashPassword } from './core/auth/password-hash';
 import { SUPABASE_CLIENT } from './core/auth/supabase-client';
 import {
+  FakeDatabase,
+  fakeSupabaseOf,
   FakeSupabaseAccount,
   provideFakeSupabase,
   SUPABASE_STORAGE_KEY,
@@ -212,6 +214,17 @@ async function signInAs(
   applyBlock(account);
 }
 
+/** O banco do Supabase de mentira por trás do `SUPABASE_CLIENT` do teste. */
+function fakeDatabase(): FakeDatabase {
+  return fakeSupabaseOf(TestBed.inject(SUPABASE_CLIENT)).database;
+}
+
+/** Responde que a pessoa não tem veículos no Supabase e deixa a resposta chegar ao serviço. */
+async function answerNoVehicles(): Promise<void> {
+  fakeDatabase().expectOne('vehicles', 'select').respond([]);
+  await new Promise((resolve) => setTimeout(resolve));
+}
+
 describe('App', () => {
   let httpMock: HttpTestingController;
 
@@ -235,6 +248,7 @@ describe('App', () => {
 
   afterEach(() => {
     httpMock.verify();
+    fakeDatabase().verify();
     localStorage.clear();
     sessionStorage.clear();
   });
@@ -284,7 +298,7 @@ describe('App', () => {
     await router.navigateByUrl('/vehicles');
     fixture.detectChanges();
     await fixture.whenStable();
-    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    await answerNoVehicles();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -320,7 +334,7 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     await fixture.whenStable();
-    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    await answerNoVehicles();
     httpMock.expectNone('http://localhost:3000/trips/new');
     fixture.detectChanges();
     await fixture.whenStable();
@@ -337,8 +351,7 @@ describe('App', () => {
     await router.navigateByUrl('/vehicles');
     fixture.detectChanges();
     await fixture.whenStable();
-    const req = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    req.flush([]);
+    await answerNoVehicles();
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -444,12 +457,12 @@ describe('App', () => {
       await settle(fixture);
 
       expect(router.url).toBe('/auth/sign-in?returnUrl=%2Fvehicles');
-      httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
+      fakeDatabase().expectNone('vehicles');
 
       await submitSignIn(fixture, account);
       await vi.waitFor(() => expect(router.url).toBe('/vehicles'));
       await settle(fixture);
-      httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+      await answerNoVehicles();
       await settle(fixture);
 
       expect((fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent).toContain(
@@ -478,7 +491,7 @@ describe('App', () => {
       await submitSignIn(fixture, account);
       await vi.waitFor(() => expect(router.url).toBe('/trips/new'));
       await settle(fixture);
-      httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+      await answerNoVehicles();
       await settle(fixture);
 
       expect((fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent).toContain(
@@ -542,7 +555,7 @@ describe('App', () => {
         ).find((button) => button.textContent?.trim() === 'Reenviar link de confirmação');
         expect(resend).toBeTruthy();
       }
-      httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
+      fakeDatabase().expectNone('vehicles');
     });
 
     it('should take a blocked person to the search with the blocked notice instead of /vehicles or /trips/new (CA6, RN18)', async () => {
@@ -566,7 +579,7 @@ describe('App', () => {
           ),
         ).toBe(true);
       }
-      httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
+      fakeDatabase().expectNone('vehicles');
     });
   });
 

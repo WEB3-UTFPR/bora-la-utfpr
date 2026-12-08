@@ -36,6 +36,8 @@ import { AddressService } from '../../../core/address/address.service';
 import { LAST_TRIP_SEARCH_KEY, TripSearchStore } from '../../../core/trips/trip-search.store';
 import { AuthService } from '../../../core/auth/auth';
 import { User } from '../../../core/auth/auth.model';
+import { SUPABASE_CLIENT } from '../../../core/auth/supabase-client';
+import { createFakeSupabase, FakeDatabase } from '../../../core/auth/testing/supabase-client.stub';
 
 /** Sessão de quem entrou: as telas de motorista só abrem com login (US02). */
 const SIGNED_IN_SESSION = {
@@ -54,7 +56,6 @@ const SIGNED_IN_SESSION = {
   },
 };
 
-const VEHICLES_URL = 'http://localhost:3000/vehicles?userId=user-demo-1';
 const PLACES_URL = 'http://localhost:3000/places';
 const PAST_DEPARTURE_MESSAGE = 'A saída precisa ser depois de agora.';
 
@@ -90,16 +91,40 @@ const VEHICLES: Vehicle[] = [
   },
 ];
 
+/**
+ * Responde a listagem de veículos no Supabase de mentira como o banco faria: só as linhas
+ * da dona da sessão (`owner_id`), em snake_case.
+ */
+function answerVehicles(database: FakeDatabase, vehicles: Vehicle[]): void {
+  const query = database.expectOne('vehicles', 'select');
+  expect(query.filters).toEqual([{ column: 'owner_id', value: 'auth-demo-driver' }]);
+  query.respond(
+    vehicles
+      .filter((vehicle) => vehicle.userId === 'user-demo-1')
+      .map((vehicle) => ({
+        id: vehicle.id,
+        user_id: vehicle.userId,
+        license_plate: vehicle.licensePlate,
+        color: vehicle.color,
+        passenger_capacity: vehicle.passengerCapacity,
+      })),
+  );
+}
+
 describe('TripFormPage', () => {
   let httpMock: HttpTestingController;
+  let database: FakeDatabase;
 
   beforeEach(async () => {
+    const supabase = createFakeSupabase();
+    database = supabase.database;
     await TestBed.configureTestingModule({
       imports: [TripFormPage],
       providers: [
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: SUPABASE_CLIENT, useValue: supabase.client },
         SIGNED_IN_SESSION,
       ],
     }).compileComponents();
@@ -109,6 +134,7 @@ describe('TripFormPage', () => {
 
   afterEach(() => {
     httpMock.verify();
+    database.verify();
     vi.unstubAllGlobals();
     // A programação publicada lembra a busca no navegador: não vaza para outros testes.
     localStorage.removeItem(LAST_TRIP_SEARCH_KEY);
@@ -121,7 +147,9 @@ describe('TripFormPage', () => {
   ): Promise<ComponentFixture<TripFormPage>> {
     const fixture = TestBed.createComponent(TripFormPage);
     fixture.detectChanges();
-    httpMock.expectOne(VEHICLES_URL).flush(vehicles);
+    answerVehicles(database, vehicles);
+    // A resposta do Supabase é uma promessa: deixa ela chegar ao serviço.
+    await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
     await fixture.whenStable();
     if (vehicles.length > 0 && answerPlaces) {
@@ -158,7 +186,7 @@ describe('TripFormPage', () => {
 
     expect(compiled.textContent).not.toContain(NO_VEHICLE_MESSAGE);
     expect(compiled.querySelector('form')).toBeNull();
-    httpMock.expectOne(VEHICLES_URL).flush([]);
+    answerVehicles(database, []);
   });
 
   it('should show the form and offer only the vehicles of the person (CA9, ID15)', async () => {

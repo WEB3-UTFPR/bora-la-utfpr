@@ -17,7 +17,7 @@
   - Teste primeiro: o script `scripts/verificar-rls-veiculos.mjs` cria duas contas de teste, a conta A cadastra um veículo, e o script confere que a conta B não altera nem exclui esse veículo e que um visitante sem login não lê nenhum. Ele falha antes da migração e passa depois.
   - Arquivos previstos: `supabase/migrations/<data>_vehicles.sql`, `scripts/verificar-rls-veiculos.mjs`
 
-- [ ] **Tarefa 2 — VehicleService no Supabase**
+- [x] **Tarefa 2 — VehicleService no Supabase**
   - Cobre: CA1, CA5
   - Teste primeiro: `vehicle.service.spec.ts` com o dublê do Supabase: lista os veículos da pessoa, cadastra gravando no Supabase, bloqueia o quarto e a placa repetida sem chamar o Supabase, exclui quando não há viagem futura, e devolve `NETWORK_ERROR` quando o Supabase falha.
   - Arquivos previstos: `core/vehicles/vehicle.service.ts` (+ spec), specs das telas que usam veículos, se precisarem do dublê

@@ -1,6 +1,6 @@
 // Prova de RLS da tabela `vehicles` (issue #36, CA2 e CA3), rodada contra o projeto Supabase.
 // Cria duas contas de teste: a conta A cadastra um veículo; a conta B tenta alterar e excluir
-// esse veículo; um visitante sem login tenta ler a tabela. Sai com código 1 se algo falhar.
+// esse veículo; um visitante sem login tenta ler a tabela. Termina com código 1 se algo falhar.
 // Uso: npm run verify:rls  (ou: node scripts/verificar-rls-veiculos.mjs)
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
@@ -16,6 +16,10 @@ const fallback = readEnvironment();
 const SUPABASE_URL = process.env.SUPABASE_URL ?? fallback.url;
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ?? fallback.key;
 
+// O Supabase recusa domínios inventados; a confirmação de e-mail está desligada, então
+// nenhuma mensagem é enviada para esse endereço.
+const EMAIL_DOMAIN = process.env.RLS_TEST_EMAIL_DOMAIN ?? 'gmail.com';
+
 const newClient = () =>
   createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -29,7 +33,7 @@ function check(description, passed, detail) {
 
 async function signUp(label) {
   const client = newClient();
-  const email = `rls-${label}-${Date.now()}@bora-la-teste.dev`;
+  const email = `boralautfpr.rls.${label}.${Date.now()}@${EMAIL_DOMAIN}`;
   const { data, error } = await client.auth.signUp({
     email,
     password: `Senha-${crypto.randomUUID()}`,
@@ -102,4 +106,5 @@ console.log(
     ? '\nRLS de vehicles: tudo certo.'
     : `\nRLS de vehicles: ${failures} verificação(ões) falharam.`,
 );
-process.exit(failures === 0 ? 0 : 1);
+// `exitCode` em vez de `process.exit`: sair à força derrubava o Node no Windows.
+process.exitCode = failures === 0 ? 0 : 1;
