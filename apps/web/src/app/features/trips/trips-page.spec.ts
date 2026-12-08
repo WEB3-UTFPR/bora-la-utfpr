@@ -15,7 +15,7 @@ import { firstValueFrom, Observable, of } from 'rxjs';
 import { AuthService, ResendResult } from '../../core/auth/auth';
 import { MockAuthAccount, User } from '../../core/auth/auth.model';
 import { MockAuthData } from '../../core/auth/mock-auth-data';
-import { hashPassword } from '../../core/auth/password-hash';
+import { provideFakeSupabase, supabaseUser } from '../../core/auth/testing/supabase-client.stub';
 
 const EMPTY_SEARCH_MESSAGE =
   'Nenhuma carona encontrada para esse local, sentido e data. Tente outra data ou outro local.';
@@ -56,6 +56,7 @@ describe('TripsPage', () => {
         ]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideFakeSupabase(() => []),
       ],
     }).compileComponents();
 
@@ -66,6 +67,8 @@ describe('TripsPage', () => {
     httpMock.verify();
     vi.useRealTimers();
     localStorage.clear();
+    // A sessão que o Supabase de mentira guarda ao entrar sem "Lembrar de mim".
+    sessionStorage.clear();
   });
 
   /** Consulta das reservas confirmadas que a busca faz depois de `/trips`: nenhuma, vagas intactas. */
@@ -662,11 +665,10 @@ describe('TripsPage', () => {
     }
 
     const PASSWORD = 'demo1234';
-    const SALT = 'sal-trips-page';
 
     /**
-     * Usa o `AuthService` de verdade (só os dados simulados são dublê), para que o aviso
-     * exibido seja o que o serviço monta, e não uma cópia da tela.
+     * Usa o `AuthService` de verdade (só o Supabase e os dados simulados são dublê), para que
+     * o aviso exibido seja o que o serviço monta, e não uma cópia da tela.
      */
     async function provideAuthState(state: AuthState): Promise<{
       authService: AuthService;
@@ -679,9 +681,15 @@ describe('TripsPage', () => {
         confirmationLinks: [],
         lastMessage: null,
         registrationId: 'registration-1',
-        passwordSalt: SALT,
-        passwordHash: await hashPassword(PASSWORD, SALT),
         blockedUntil: state.blockedUntil ?? null,
+      };
+      const supabaseAccount = {
+        user: supabaseUser({
+          id: account.id,
+          email: account.email,
+          email_confirmed_at: account.emailConfirmedAt ?? undefined,
+        }),
+        password: PASSWORD,
       };
       const user: User = {
         id: 'user-1',
@@ -692,7 +700,7 @@ describe('TripsPage', () => {
         infractionCount: 0,
         blockCount: 0,
       };
-      // O módulo do `beforeEach` já foi instanciado; refaz o mesmo, trocando só os dados simulados.
+      // O módulo do `beforeEach` já foi instanciado; refaz o mesmo, trocando só os dublês.
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
         imports: [TripsPage],
@@ -700,12 +708,10 @@ describe('TripsPage', () => {
           provideRouter([{ path: 'trips', component: TripsPage }]),
           provideHttpClient(),
           provideHttpClientTesting(),
+          provideFakeSupabase(() => [supabaseAccount]),
           {
             provide: MockAuthData,
-            useValue: {
-              findAccountByEmail: vi.fn(() => of(account)),
-              findUserByAuthUserId: vi.fn(() => of(user)),
-            },
+            useValue: { findUserByAuthUserId: vi.fn(() => of(user)) },
           },
         ],
       });
@@ -715,6 +721,12 @@ describe('TripsPage', () => {
         await firstValueFrom(
           authService.signIn({ email: account.email, password: PASSWORD, rememberMe: false }),
         );
+        if (account.blockedUntil) {
+          // O bloqueio (RN18) ainda não tem fonte real: para contas do Supabase ele vem vazio
+          // (TODO #14). Para provar o aviso da conta bloqueada, o teste o põe na conta conectada.
+          const blockedUntil = account.blockedUntil;
+          authService.currentAccount.update((current) => current && { ...current, blockedUntil });
+        }
       }
       const resendConfirmation = vi
         .spyOn(authService, 'resendConfirmation')

@@ -19,10 +19,11 @@
   - Teste primeiro: o `storage` do "Lembrar de mim" grava no `localStorage` quando lembrar está ligado e no `sessionStorage` quando não está; e o token `SUPABASE_CLIENT` usa a URL e a chave do environment.
   - Arquivos previstos: `package.json`, `src/environments/*`, `core/auth/supabase-client.ts`, `core/auth/remember-me-storage.ts` (+ specs)
 
-- [ ] **Tarefa 2 — Entrar, lembrar e sair pelo Supabase**
+- [x] **Tarefa 2 — Entrar, lembrar e sair pelo Supabase**
   - Cobre: CA1, CA2, CA3 (entrar), CA4, CA5, CA10
   - Teste primeiro: `auth.spec.ts` com dublê do Supabase: senha certa conecta e carrega o perfil; senha errada dá a mensagem do CA2; erro/tempo esgotado dá a mensagem do CA3; sem perfil, cria o perfil com os metadados; `signOut` chama o Supabase e limpa tudo; `restoreSession` retoma a sessão guardada.
   - Arquivos previstos: `core/auth/auth.ts`, `core/auth/auth.spec.ts`, `features/auth/sign-in/*` (só se a navegação pós-login precisar de ajuste)
+  - Ampliada em 08/12 (decisão do Gabriel): também `app.spec.ts`, `features/trips/trips-page.spec.ts` e `features/trips/trip-detail/trip-detail-page.spec.ts`, que entravam pelo login simulado e passam a usar um dublê do `SUPABASE_CLIENT`.
 
 - [ ] **Tarefa 3 — Criar conta pelo Supabase**
   - Cobre: CA6, CA7, CA3 (cadastro)

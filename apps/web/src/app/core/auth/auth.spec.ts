@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ErrorHandler } from '@angular/core';
+import { ErrorHandler, inject } from '@angular/core';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, NEVER, Observable, of, throwError } from 'rxjs';
@@ -7,7 +7,9 @@ import { AccountPermissions, AuthService, deriveAccountPermissions, ResendResult
 import { AUTH_CLOCK } from './auth-clock';
 import { AUTH_API_URL, AUTH_TOKEN_GENERATOR, MockAuthData } from './mock-auth-data';
 import { hashPassword } from './password-hash';
+import { RememberMeStorage } from './remember-me-storage';
 import { SESSION_KEY } from './session-store';
+import { SUPABASE_CLIENT } from './supabase-client';
 import {
   AuthError,
   ConfirmationLink,
@@ -18,6 +20,14 @@ import {
   SignUpResult,
   User,
 } from './auth.model';
+import { AuthApiError, AuthRetryableFetchError, User as SupabaseUser } from '@supabase/supabase-js';
+import {
+  createFakeSupabase,
+  FakeSupabase,
+  SUPABASE_STORAGE_KEY,
+  supabaseSession,
+  supabaseUser,
+} from './testing/supabase-client.stub';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -43,7 +53,11 @@ describe('AuthService', () => {
     };
 
     TestBed.configureTestingModule({
-      providers: [AuthService, { provide: MockAuthData, useValue: mockAuthData }],
+      providers: [
+        AuthService,
+        { provide: MockAuthData, useValue: mockAuthData },
+        { provide: SUPABASE_CLIENT, useValue: createFakeSupabase().client },
+      ],
     });
 
     service = TestBed.inject(AuthService);
@@ -144,6 +158,7 @@ describe('AuthService', () => {
           provideHttpClient(),
           provideHttpClientTesting(),
           { provide: AUTH_API_URL, useValue: baseUrl },
+          { provide: SUPABASE_CLIENT, useValue: createFakeSupabase().client },
         ],
       });
 
@@ -866,10 +881,9 @@ describe('AuthService', () => {
     });
   });
 
-  describe('US02 — Entrar com e-mail e senha (CA1, CA5, CA6, CA7)', () => {
+  describe('#22 — Entrar, lembrar e sair pelo Supabase (CA1, CA2, CA3, CA4, CA5, CA10)', () => {
     const now = new Date('2026-12-06T12:00:00.000Z');
-    const password = 'demo1234';
-    const salt = 'sal-demo-motorista';
+    const password = 'senhaDoSupabase1';
     const invalidCredentials: AuthError = {
       code: 'INVALID_CREDENTIALS',
       message: 'E-mail ou senha incorretos. Confira e tente de novo.',
@@ -880,55 +894,58 @@ describe('AuthService', () => {
         'Não foi possível entrar agora. Verifique sua conexão e toque em "Acessar plataforma" de novo.',
     };
     const driverUser: User = {
-      id: 'user-demo-1',
+      id: 'user-marina',
       firstName: 'Marina',
       lastName: 'Demo',
-      authUserId: 'auth-demo-driver',
+      authUserId: 'sb-marina',
       recoveryStreak: 0,
       infractionCount: 0,
       blockCount: 0,
     };
+    const confirmedSupabaseUser = supabaseUser();
+    const pendingSupabaseUser = supabaseUser({ email_confirmed_at: undefined });
+    // A conta que o serviço monta da sessão do Supabase: sem senha, sem bloqueio (TODO #14).
+    const expectedAccount: MockAuthAccount = {
+      id: 'sb-marina',
+      email: 'marina@exemplo.com',
+      emailConfirmedAt: '2026-12-01T10:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: '',
+      blockedUntil: null,
+    };
 
-    let confirmedAccount: MockAuthAccount;
-    let signInData: {
-      findAccountByEmail: ReturnType<typeof vi.fn>;
+    let supabase: FakeSupabase;
+    let profileData: {
       findUserByAuthUserId: ReturnType<typeof vi.fn>;
+      createUser: ReturnType<typeof vi.fn>;
       registerOrReconcileAccount: ReturnType<typeof vi.fn>;
       sendConfirmationMessage: ReturnType<typeof vi.fn>;
       confirmEmail: ReturnType<typeof vi.fn>;
       resendConfirmationByToken: ReturnType<typeof vi.fn>;
     };
-
-    beforeAll(async () => {
-      confirmedAccount = {
-        id: 'auth-demo-driver',
-        email: 'motorista@demo.boralautfpr.com.br',
-        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-auth-demo-driver',
-        passwordSalt: salt,
-        passwordHash: await hashPassword(password, salt),
-        blockedUntil: null,
-      };
-    });
+    let errorHandler: { handleError: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
-      signInData = {
-        findAccountByEmail: vi.fn(),
-        findUserByAuthUserId: vi.fn(),
+      supabase = createFakeSupabase();
+      profileData = {
+        findUserByAuthUserId: vi.fn(() => of(driverUser)),
+        createUser: vi.fn(),
         registerOrReconcileAccount: vi.fn(),
         sendConfirmationMessage: vi.fn(),
         confirmEmail: vi.fn(),
         resendConfirmationByToken: vi.fn(),
       };
+      errorHandler = { handleError: vi.fn() };
 
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
         providers: [
           AuthService,
-          { provide: MockAuthData, useValue: signInData },
+          { provide: MockAuthData, useValue: profileData },
+          { provide: SUPABASE_CLIENT, useValue: supabase.client },
           { provide: AUTH_CLOCK, useValue: () => now },
+          { provide: ErrorHandler, useValue: errorHandler },
         ],
       });
 
@@ -941,252 +958,465 @@ describe('AuthService', () => {
       } catch (error: unknown) {
         return error;
       }
-      throw new Error('A entrada deveria ter falhado.');
+      throw new Error('A operação deveria ter falhado.');
     }
 
-    async function signInAs(account: MockAuthAccount, user: User): Promise<void> {
-      signInData.findAccountByEmail.mockReturnValueOnce(of(account));
-      signInData.findUserByAuthUserId.mockReturnValueOnce(of(user));
-      await firstValueFrom(service.signIn({ email: account.email, password, rememberMe: false }));
+    function answerSignIn(user: SupabaseUser = confirmedSupabaseUser, token = 'token-1'): void {
+      supabase.auth.signInWithPassword.mockResolvedValueOnce({
+        data: { user, session: supabaseSession(user, token) },
+        error: null,
+      });
+    }
+
+    async function signIn(rememberMe = false): Promise<User> {
+      return firstValueFrom(service.signIn({ email: 'marina@exemplo.com', password, rememberMe }));
+    }
+
+    async function restore(): Promise<void> {
+      await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
     }
 
     function expectSignedOut(): void {
       expect(service.currentAccount()).toBeNull();
       expect(service.currentUser()).toBeNull();
       expect(service.isSignedIn()).toBe(false);
+      expect(service.accessToken()).toBeNull();
     }
 
-    it('should sign in with the right e-mail and password and fill the account and profile signals (CA1)', async () => {
-      signInData.findAccountByEmail.mockReturnValue(of(confirmedAccount));
-      signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
+    describe('signIn', () => {
+      it('should sign in through Supabase, load the profile and fill account, permissions and token (CA1)', async () => {
+        const setRememberMe = vi.spyOn(TestBed.inject(RememberMeStorage), 'setRememberMe');
+        answerSignIn();
 
-      const result: User = await firstValueFrom(
-        service.signIn({
-          email: '  Motorista@Demo.BoraLaUTFPR.com.br ',
+        const result: User = await firstValueFrom(
+          service.signIn({ email: '  Marina@Exemplo.COM ', password, rememberMe: true }),
+        );
+
+        expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({
+          email: 'marina@exemplo.com',
           password,
-          rememberMe: true,
-        }),
-      );
-
-      expect(signInData.findAccountByEmail).toHaveBeenCalledWith(
-        'motorista@demo.boralautfpr.com.br',
-      );
-      expect(signInData.findUserByAuthUserId).toHaveBeenCalledWith('auth-demo-driver');
-      // A tela recebe só o perfil: nada da conta (resumo, sal, links) sai do serviço.
-      expect(result).toEqual(driverUser);
-      expect(JSON.stringify(result)).not.toContain(confirmedAccount.passwordHash);
-      expect(JSON.stringify(result)).not.toContain(salt);
-      expect(service.currentAccount()).toEqual(confirmedAccount);
-      expect(service.currentUser()).toEqual(driverUser);
-      expect(service.isSignedIn()).toBe(true);
-      expect(service.isBlocked()).toBe(false);
-      expect(service.canDrive()).toBe(true);
-      expect(service.permissions()).toEqual({
-        searchTrips: { allowed: true, reason: null },
-        requestRide: { allowed: true, reason: null },
-        offerRide: { allowed: true, reason: null },
-      } satisfies AccountPermissions);
-      expect(JSON.stringify(service.currentAccount())).not.toContain(password);
-      expect(JSON.stringify(service.currentUser())).not.toContain(password);
-      expect(JSON.stringify(result)).not.toContain(password);
-    });
-
-    it('should give the same INVALID_CREDENTIALS for an unknown e-mail, a wrong password and an account without a password digest (CA5)', async () => {
-      // Conta criada pela US01 antes desta história: sem resumo da senha.
-      const accountWithoutDigest: MockAuthAccount = { ...confirmedAccount };
-      delete accountWithoutDigest.passwordHash;
-      delete accountWithoutDigest.passwordSalt;
-
-      signInData.findAccountByEmail.mockReturnValueOnce(of(null));
-      const unknownEmail = await captureError(
-        service.signIn({ email: 'ninguem@exemplo.com', password, rememberMe: false }),
-      );
-
-      signInData.findAccountByEmail.mockReturnValueOnce(of(confirmedAccount));
-      const wrongPassword = await captureError(
-        service.signIn({
-          email: confirmedAccount.email,
-          password: 'senhaErrada',
-          rememberMe: false,
-        }),
-      );
-
-      signInData.findAccountByEmail.mockReturnValueOnce(of(accountWithoutDigest));
-      const withoutDigest = await captureError(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      expect(unknownEmail).toEqual(invalidCredentials);
-      expect(wrongPassword).toEqual(invalidCredentials);
-      expect(withoutDigest).toEqual(invalidCredentials);
-      expect(signInData.findUserByAuthUserId).not.toHaveBeenCalled();
-      expectSignedOut();
-    });
-
-    it('should turn a network failure and a server error into SIGN_IN_FAILED without filling the signals (CA7)', async () => {
-      signInData.findAccountByEmail.mockReturnValueOnce(
-        throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
-      );
-      const networkFailure = await captureError(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      signInData.findAccountByEmail.mockReturnValueOnce(of(confirmedAccount));
-      signInData.findUserByAuthUserId.mockReturnValueOnce(
-        throwError(
-          () => new HttpErrorResponse({ status: 500, statusText: 'Internal Server Error' }),
-        ),
-      );
-      const serverError = await captureError(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      expect(networkFailure).toEqual(signInFailed);
-      expect(serverError).toEqual(signInFailed);
-      expectSignedOut();
-    });
-
-    it('should turn a timeout into SIGN_IN_FAILED after 15 seconds (CA7)', () => {
-      vi.useFakeTimers();
-      try {
-        signInData.findAccountByEmail.mockReturnValue(NEVER);
-
-        let caughtError: unknown;
-        service
-          .signIn({ email: confirmedAccount.email, password, rememberMe: false })
-          .subscribe({ error: (error: unknown) => (caughtError = error) });
-
-        vi.advanceTimersByTime(14_999);
-        expect(caughtError).toBeUndefined();
-
-        vi.advanceTimersByTime(1);
-        expect(caughtError).toEqual(signInFailed);
-        expectSignedOut();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('should treat an account without a profile as SIGN_IN_FAILED without filling the signals', async () => {
-      signInData.findAccountByEmail.mockReturnValue(of(confirmedAccount));
-      signInData.findUserByAuthUserId.mockReturnValue(of(null));
-
-      const error = await captureError(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      expect(error).toEqual(signInFailed);
-      expectSignedOut();
-    });
-
-    it('should let an internal defect through without disguising it', async () => {
-      const defect = new TypeError('defeito interno');
-      signInData.findAccountByEmail.mockReturnValue(throwError(() => defect));
-
-      const error = await captureError(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      expect(error).toBe(defect);
-      expectSignedOut();
-    });
-
-    it('should limit a pending account to trip search and keep it off driving (CA6)', async () => {
-      const pendingAccount: MockAuthAccount = { ...confirmedAccount, emailConfirmedAt: null };
-      signInData.findAccountByEmail.mockReturnValue(of(pendingAccount));
-      signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
-
-      await firstValueFrom(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      expect(service.isSignedIn()).toBe(true);
-      expect(service.isBlocked()).toBe(false);
-      expect(service.canDrive()).toBe(false);
-      expect(service.permissions()).toEqual({
-        searchTrips: { allowed: true, reason: null },
-        requestRide: { allowed: false, reason: 'Confirme seu e-mail para solicitar caronas.' },
-        offerRide: { allowed: false, reason: 'Confirme seu e-mail para oferecer caronas.' },
-      } satisfies AccountPermissions);
-    });
-
-    it('should limit a blocked account to trip search with the suspension reason (CA6)', async () => {
-      // Sem "Z": a data é lida no horário local, o mesmo usado na mensagem.
-      const blockedAccount: MockAuthAccount = {
-        ...confirmedAccount,
-        blockedUntil: '2026-12-20T18:30:00',
-      };
-      signInData.findAccountByEmail.mockReturnValue(of(blockedAccount));
-      signInData.findUserByAuthUserId.mockReturnValue(of(driverUser));
-
-      await firstValueFrom(
-        service.signIn({ email: confirmedAccount.email, password, rememberMe: false }),
-      );
-
-      const reason =
-        'Sua conta está suspensa até 20/12/2026 18:30. Enquanto isso, você só pode consultar viagens.';
-      expect(service.isSignedIn()).toBe(true);
-      expect(service.isBlocked()).toBe(true);
-      expect(service.canDrive()).toBe(false);
-      expect(service.permissions()).toEqual({
-        searchTrips: { allowed: true, reason: null },
-        requestRide: { allowed: false, reason },
-        offerRide: { allowed: false, reason },
-      } satisfies AccountPermissions);
-    });
-
-    it('should give the suspension reason when the account is both pending and blocked (CA6)', () => {
-      service.currentAccount.set({
-        ...confirmedAccount,
-        emailConfirmedAt: null,
-        blockedUntil: '2026-12-20T18:30:00',
-      });
-
-      expect(service.permissions().offerRide.reason).toContain('Sua conta está suspensa até');
-      expect(service.permissions().requestRide.reason).toContain('Sua conta está suspensa até');
-    });
-
-    it('should allow requesting and offering again once the block has expired, and when it is absent or null (CA6)', async () => {
-      const allAllowed: AccountPermissions = {
-        searchTrips: { allowed: true, reason: null },
-        requestRide: { allowed: true, reason: null },
-        offerRide: { allowed: true, reason: null },
-      };
-      const withoutBlock: MockAuthAccount = { ...confirmedAccount };
-      delete withoutBlock.blockedUntil;
-      await signInAs(confirmedAccount, driverUser);
-
-      for (const account of [
-        { ...confirmedAccount, blockedUntil: '2026-12-06T11:59:59.000Z' },
-        { ...confirmedAccount, blockedUntil: now.toISOString() },
-        { ...confirmedAccount, blockedUntil: null },
-        withoutBlock,
-      ]) {
-        service.currentAccount.set(account);
-
+        });
+        // A gaveta do "Lembrar de mim" é escolhida antes de o Supabase gravar a sessão (CA4).
+        expect(setRememberMe).toHaveBeenCalledWith(true);
+        expect(setRememberMe.mock.invocationCallOrder[0]).toBeLessThan(
+          supabase.auth.signInWithPassword.mock.invocationCallOrder[0],
+        );
+        expect(profileData.findUserByAuthUserId).toHaveBeenCalledWith('sb-marina');
+        expect(profileData.createUser).not.toHaveBeenCalled();
+        expect(result).toEqual(driverUser);
+        expect(service.currentUser()).toEqual(driverUser);
+        expect(service.currentAccount()).toEqual(expectedAccount);
+        expect(service.accessToken()).toBe('token-1');
+        expect(service.isSignedIn()).toBe(true);
         expect(service.isBlocked()).toBe(false);
         expect(service.canDrive()).toBe(true);
-        expect(service.permissions()).toEqual(allAllowed);
-      }
+        expect(service.accountNotice()).toBeNull();
+        expect(service.permissions()).toEqual({
+          searchTrips: { allowed: true, reason: null },
+          requestRide: { allowed: true, reason: null },
+          offerRide: { allowed: true, reason: null },
+        } satisfies AccountPermissions);
+        expect(JSON.stringify(service.currentAccount())).not.toContain(password);
+      });
+
+      it('should pass "remember me" off to the storage when it is unchecked (CA4)', async () => {
+        const setRememberMe = vi.spyOn(TestBed.inject(RememberMeStorage), 'setRememberMe');
+        answerSignIn();
+
+        await signIn(false);
+
+        expect(setRememberMe).toHaveBeenCalledWith(false);
+      });
+
+      it('should limit an account with a pending e-mail to trip search', async () => {
+        answerSignIn(pendingSupabaseUser);
+
+        await signIn();
+
+        expect(service.currentAccount()?.emailConfirmedAt).toBeNull();
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.canDrive()).toBe(false);
+        expect(service.permissions()).toEqual({
+          searchTrips: { allowed: true, reason: null },
+          requestRide: { allowed: false, reason: 'Confirme seu e-mail para solicitar caronas.' },
+          offerRide: { allowed: false, reason: 'Confirme seu e-mail para oferecer caronas.' },
+        } satisfies AccountPermissions);
+      });
+
+      it('should create the missing profile with the name from the Supabase metadata and enter (CA10)', async () => {
+        const createdUser: User = { ...driverUser, id: 'user-created' };
+        profileData.findUserByAuthUserId.mockReturnValue(of(null));
+        profileData.createUser.mockReturnValue(of(createdUser));
+        answerSignIn();
+
+        const result = await signIn();
+
+        expect(profileData.createUser).toHaveBeenCalledWith({
+          firstName: 'Marina',
+          lastName: 'Demo',
+          authUserId: 'sb-marina',
+        });
+        expect(result).toEqual(createdUser);
+        expect(service.currentUser()).toEqual(createdUser);
+        expect(service.isSignedIn()).toBe(true);
+      });
+
+      it('should give the CA2 message for a wrong e-mail or password, without asking for the profile', async () => {
+        supabase.auth.signInWithPassword.mockResolvedValue({
+          data: { user: null, session: null },
+          error: new AuthApiError('Invalid login credentials', 400, 'invalid_credentials'),
+        });
+
+        const error = await captureError(
+          service.signIn({ email: 'x@y.com', password, rememberMe: true }),
+        );
+
+        expect(error).toEqual(invalidCredentials);
+        expect(profileData.findUserByAuthUserId).not.toHaveBeenCalled();
+        expectSignedOut();
+      });
+
+      it('should let the person try again after a wrong password (CA2)', async () => {
+        supabase.auth.signInWithPassword.mockResolvedValueOnce({
+          data: { user: null, session: null },
+          error: new AuthApiError('Invalid login credentials', 400, 'invalid_credentials'),
+        });
+        await captureError(service.signIn({ email: 'x@y.com', password, rememberMe: false }));
+        answerSignIn();
+
+        await signIn();
+
+        expect(service.isSignedIn()).toBe(true);
+      });
+
+      it('should turn a Supabase failure into SIGN_IN_FAILED (CA3)', async () => {
+        for (const supabaseError of [
+          new AuthRetryableFetchError('Failed to fetch', 0),
+          new AuthApiError('Internal Server Error', 500, 'unexpected_failure'),
+        ]) {
+          supabase.auth.signInWithPassword.mockResolvedValueOnce({
+            data: { user: null, session: null },
+            error: supabaseError,
+          });
+
+          const error = await captureError(
+            service.signIn({ email: 'marina@exemplo.com', password, rememberMe: false }),
+          );
+
+          expect(error).toEqual(signInFailed);
+          expectSignedOut();
+        }
+      });
+
+      it('should turn a failure to read or create the profile into SIGN_IN_FAILED (CA3)', async () => {
+        profileData.findUserByAuthUserId.mockReturnValueOnce(
+          throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
+        );
+        answerSignIn();
+        const readFailure = await captureError(
+          service.signIn({ email: 'a@b.com', password, rememberMe: false }),
+        );
+
+        profileData.findUserByAuthUserId.mockReturnValueOnce(of(null));
+        profileData.createUser.mockReturnValueOnce(
+          throwError(() => new HttpErrorResponse({ status: 500 })),
+        );
+        answerSignIn();
+        const createFailure = await captureError(
+          service.signIn({ email: 'a@b.com', password, rememberMe: false }),
+        );
+
+        expect(readFailure).toEqual(signInFailed);
+        expect(createFailure).toEqual(signInFailed);
+        expectSignedOut();
+      });
+
+      it('should turn a timeout into SIGN_IN_FAILED after 15 seconds (CA3)', async () => {
+        vi.useFakeTimers();
+        try {
+          supabase.auth.signInWithPassword.mockReturnValue(new Promise<never>(() => undefined));
+
+          let caughtError: unknown;
+          service
+            .signIn({ email: 'marina@exemplo.com', password, rememberMe: false })
+            .subscribe({ error: (error: unknown) => (caughtError = error) });
+
+          await vi.advanceTimersByTimeAsync(14_999);
+          expect(caughtError).toBeUndefined();
+
+          await vi.advanceTimersByTimeAsync(1);
+          expect(caughtError).toEqual(signInFailed);
+          expectSignedOut();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('should let an internal defect through without disguising it', async () => {
+        const defect = new TypeError('defeito interno');
+        profileData.findUserByAuthUserId.mockReturnValue(throwError(() => defect));
+        answerSignIn();
+
+        const error = await captureError(
+          service.signIn({ email: 'marina@exemplo.com', password, rememberMe: false }),
+        );
+
+        expect(error).toBe(defect);
+        expectSignedOut();
+      });
     });
 
-    it('should start signed out, unblocked and unable to drive', () => {
-      expect(service.isSignedIn()).toBe(false);
-      expect(service.isBlocked()).toBe(false);
-      expect(service.canDrive()).toBe(false);
+    describe('signOut', () => {
+      it('should end the session in Supabase and clear account, profile and token (CA5)', async () => {
+        answerSignIn();
+        await signIn(true);
+        service.lastDeliveryStatus.set('delivered');
+
+        service.signOut();
+
+        expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+        expectSignedOut();
+        expect(service.canDrive()).toBe(false);
+        expect(service.lastDeliveryStatus()).toBeNull();
+      });
+
+      it('should keep the pending sign-up of this device, so a retry still reuses its registration id (US01 CA12)', async () => {
+        const signUpPayload = {
+          firstName: 'Ana',
+          lastName: 'Paula',
+          email: 'ana@exemplo.com',
+          password: 'senhaSegura123',
+        };
+        const unknownOutcome: AuthError = {
+          code: 'UNKNOWN_OUTCOME',
+          message: 'Não foi possível confirmar se o cadastro foi concluído.',
+        };
+        profileData.registerOrReconcileAccount.mockReturnValue(throwError(() => unknownOutcome));
+
+        await captureError(service.signUp(signUpPayload));
+        answerSignIn();
+        await signIn(true);
+        service.signOut();
+        await captureError(service.signUp(signUpPayload));
+
+        const [first, second] = profileData.registerOrReconcileAccount.mock.calls.map(
+          ([call]) => (call as { registrationId: string }).registrationId,
+        );
+        expect(second).toBe(first);
+      });
+
+      it('should not leave the person signed in when the same account and profile are set again', async () => {
+        answerSignIn();
+        await signIn();
+        const account = service.currentAccount();
+
+        service.signOut();
+        // Os fluxos da US01 ainda podem pôr conta e perfil nos sinais; sem o crachá, ninguém entra.
+        service.currentAccount.set(account);
+        service.currentUser.set(driverUser);
+
+        expect(service.isSignedIn()).toBe(false);
+      });
     });
 
-    it('should format the suspension date as DD/MM/AAAA HH:mm in local time', () => {
-      const permissions = deriveAccountPermissions(true, new Date(2027, 0, 5, 8, 7));
+    describe('restoreSession', () => {
+      it('should bring back the session kept by Supabase, with profile and token (CA4)', async () => {
+        supabase.auth.getSession.mockResolvedValue({
+          data: { session: supabaseSession(confirmedSupabaseUser, 'token-kept') },
+          error: null,
+        });
 
-      expect(permissions.requestRide.reason).toBe(
-        'Sua conta está suspensa até 05/01/2027 08:07. Enquanto isso, você só pode consultar viagens.',
-      );
-      expect(permissions.offerRide.allowed).toBe(false);
-      expect(permissions.searchTrips).toEqual({ allowed: true, reason: null });
+        await restore();
+
+        expect(profileData.findUserByAuthUserId).toHaveBeenCalledWith('sb-marina');
+        expect(service.currentAccount()).toEqual(expectedAccount);
+        expect(service.currentUser()).toEqual(driverUser);
+        expect(service.accessToken()).toBe('token-kept');
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.canDrive()).toBe(true);
+      });
+
+      it('should create the missing profile from the metadata when coming back (CA10)', async () => {
+        profileData.findUserByAuthUserId.mockReturnValue(of(null));
+        profileData.createUser.mockReturnValue(of(driverUser));
+        supabase.auth.getSession.mockResolvedValue({
+          data: { session: supabaseSession(confirmedSupabaseUser) },
+          error: null,
+        });
+
+        await restore();
+
+        expect(profileData.createUser).toHaveBeenCalledWith({
+          firstName: 'Marina',
+          lastName: 'Demo',
+          authUserId: 'sb-marina',
+        });
+        expect(service.isSignedIn()).toBe(true);
+      });
+
+      it('should stay signed out without asking for the profile when there is no session', async () => {
+        await restore();
+
+        expect(supabase.auth.getSession).toHaveBeenCalled();
+        expect(profileData.findUserByAuthUserId).not.toHaveBeenCalled();
+        expectSignedOut();
+      });
+
+      it('should stay signed out, without error, on a Supabase or json-server failure', async () => {
+        supabase.auth.getSession.mockResolvedValueOnce({
+          data: { session: null },
+          error: new AuthRetryableFetchError('Failed to fetch', 0),
+        });
+        await expect(restore()).resolves.toBeUndefined();
+        expectSignedOut();
+
+        supabase.auth.getSession.mockResolvedValueOnce({
+          data: { session: supabaseSession(confirmedSupabaseUser) },
+          error: null,
+        });
+        profileData.findUserByAuthUserId.mockReturnValueOnce(
+          throwError(() => new HttpErrorResponse({ status: 500 })),
+        );
+        await expect(restore()).resolves.toBeUndefined();
+        expectSignedOut();
+
+        expect(errorHandler.handleError).not.toHaveBeenCalled();
+      });
+
+      it('should give up after 5 seconds without blocking the start of the app', async () => {
+        vi.useFakeTimers();
+        try {
+          supabase.auth.getSession.mockReturnValue(new Promise<never>(() => undefined));
+
+          let completed = false;
+          let caught: unknown;
+          service.restoreSession().subscribe({
+            complete: () => (completed = true),
+            error: (error: unknown) => (caught = error),
+          });
+
+          await vi.advanceTimersByTimeAsync(4_999);
+          expect(completed).toBe(false);
+
+          await vi.advanceTimersByTimeAsync(1);
+          expect(completed).toBe(true);
+          expect(caught).toBeUndefined();
+          expectSignedOut();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('should report an internal defect to the ErrorHandler without breaking the start of the app', async () => {
+        const defect = new TypeError('defeito interno');
+        supabase.auth.getSession.mockResolvedValue({
+          data: { session: supabaseSession(confirmedSupabaseUser) },
+          error: null,
+        });
+        profileData.findUserByAuthUserId.mockReturnValue(throwError(() => defect));
+
+        await expect(restore()).resolves.toBeUndefined();
+
+        expect(errorHandler.handleError).toHaveBeenCalledWith(defect);
+        expectSignedOut();
+      });
     });
 
-    describe('só conta como conectado quem conferiu a senha ou acabou de criar a própria conta', () => {
+    describe('mudanças da sessão avisadas pelo Supabase', () => {
+      it('should take the renewed token while signed in', async () => {
+        answerSignIn();
+        await signIn();
+
+        supabase.emit('TOKEN_REFRESHED', supabaseSession(confirmedSupabaseUser, 'token-2'));
+
+        expect(service.accessToken()).toBe('token-2');
+        expect(service.isSignedIn()).toBe(true);
+      });
+
+      it('should treat the person as signed out when Supabase ends the session', async () => {
+        answerSignIn();
+        await signIn();
+
+        supabase.emit('SIGNED_OUT', null);
+
+        expectSignedOut();
+      });
+    });
+
+    describe('permissões da conta', () => {
+      it('should limit a blocked account to trip search with the suspension reason', async () => {
+        answerSignIn();
+        await signIn();
+        // Sem "Z": a data é lida no horário local, o mesmo usado na mensagem.
+        service.currentAccount.set({ ...expectedAccount, blockedUntil: '2026-12-20T18:30:00' });
+
+        const reason =
+          'Sua conta está suspensa até 20/12/2026 18:30. Enquanto isso, você só pode consultar viagens.';
+        expect(service.isSignedIn()).toBe(true);
+        expect(service.isBlocked()).toBe(true);
+        expect(service.canDrive()).toBe(false);
+        expect(service.permissions()).toEqual({
+          searchTrips: { allowed: true, reason: null },
+          requestRide: { allowed: false, reason },
+          offerRide: { allowed: false, reason },
+        } satisfies AccountPermissions);
+      });
+
+      it('should give the suspension reason when the account is both pending and blocked', () => {
+        service.currentAccount.set({
+          ...expectedAccount,
+          emailConfirmedAt: null,
+          blockedUntil: '2026-12-20T18:30:00',
+        });
+
+        expect(service.permissions().offerRide.reason).toContain('Sua conta está suspensa até');
+        expect(service.permissions().requestRide.reason).toContain('Sua conta está suspensa até');
+      });
+
+      it('should allow requesting and offering again once the block has expired, and when it is absent or null', async () => {
+        const allAllowed: AccountPermissions = {
+          searchTrips: { allowed: true, reason: null },
+          requestRide: { allowed: true, reason: null },
+          offerRide: { allowed: true, reason: null },
+        };
+        const withoutBlock: MockAuthAccount = { ...expectedAccount };
+        delete withoutBlock.blockedUntil;
+        answerSignIn();
+        await signIn();
+
+        for (const account of [
+          { ...expectedAccount, blockedUntil: '2026-12-06T11:59:59.000Z' },
+          { ...expectedAccount, blockedUntil: now.toISOString() },
+          { ...expectedAccount, blockedUntil: null },
+          withoutBlock,
+        ]) {
+          service.currentAccount.set(account);
+
+          expect(service.isBlocked()).toBe(false);
+          expect(service.canDrive()).toBe(true);
+          expect(service.permissions()).toEqual(allAllowed);
+        }
+      });
+
+      it('should start signed out, unblocked and unable to drive', () => {
+        expect(service.isSignedIn()).toBe(false);
+        expect(service.isBlocked()).toBe(false);
+        expect(service.canDrive()).toBe(false);
+        expect(service.accessToken()).toBeNull();
+      });
+
+      it('should format the suspension date as DD/MM/AAAA HH:mm in local time', () => {
+        const permissions = deriveAccountPermissions(true, new Date(2027, 0, 5, 8, 7));
+
+        expect(permissions.requestRide.reason).toBe(
+          'Sua conta está suspensa até 05/01/2027 08:07. Enquanto isso, você só pode consultar viagens.',
+        );
+        expect(permissions.offerRide.allowed).toBe(false);
+        expect(permissions.searchTrips).toEqual({ allowed: true, reason: null });
+      });
+    });
+
+    describe('só conta como conectado quem entrou ou acabou de criar a própria conta', () => {
       const otherUser: User = {
         id: 'user-other',
         firstName: 'Bruno',
@@ -1215,8 +1445,13 @@ describe('AuthService', () => {
         password: 'qualquerSenha1',
       };
 
+      async function signInAsMarina(user: SupabaseUser = confirmedSupabaseUser): Promise<void> {
+        answerSignIn(user);
+        await signIn();
+      }
+
       it('should not sign in when the sign-up falls on a pending e-mail, whatever the password', async () => {
-        signInData.registerOrReconcileAccount.mockReturnValue(
+        profileData.registerOrReconcileAccount.mockReturnValue(
           of({ status: 'existing-pending', authAccount: otherPendingAccount, user: otherUser }),
         );
 
@@ -1230,8 +1465,8 @@ describe('AuthService', () => {
       });
 
       it('should leave the signed-in person when the sign-up falls on someone else pending e-mail', async () => {
-        await signInAs(confirmedAccount, driverUser);
-        signInData.registerOrReconcileAccount.mockReturnValue(
+        await signInAsMarina();
+        profileData.registerOrReconcileAccount.mockReturnValue(
           of({ status: 'existing-pending', authAccount: otherPendingAccount, user: otherUser }),
         );
 
@@ -1242,10 +1477,10 @@ describe('AuthService', () => {
       });
 
       it('should sign in right after creating one own account', async () => {
-        signInData.registerOrReconcileAccount.mockReturnValue(
+        profileData.registerOrReconcileAccount.mockReturnValue(
           of({ status: 'created', authAccount: otherPendingAccount, user: otherUser }),
         );
-        signInData.sendConfirmationMessage.mockReturnValue(of(otherPendingAccount));
+        profileData.sendConfirmationMessage.mockReturnValue(of(otherPendingAccount));
 
         await firstValueFrom(service.signUp(signUpPayload));
 
@@ -1254,10 +1489,10 @@ describe('AuthService', () => {
       });
 
       it('should sign in right after creating one own account even when the delivery fails', async () => {
-        signInData.registerOrReconcileAccount.mockReturnValue(
+        profileData.registerOrReconcileAccount.mockReturnValue(
           of({ status: 'created', authAccount: otherPendingAccount, user: otherUser }),
         );
-        signInData.sendConfirmationMessage.mockReturnValue(
+        profileData.sendConfirmationMessage.mockReturnValue(
           throwError(() => new HttpErrorResponse({ status: 500 })),
         );
 
@@ -1268,7 +1503,7 @@ describe('AuthService', () => {
       });
 
       it('should not connect anyone by confirming an e-mail without signing in', async () => {
-        signInData.confirmEmail.mockReturnValue(
+        profileData.confirmEmail.mockReturnValue(
           of({ status: 'confirmed', account: otherConfirmedAccount }),
         );
 
@@ -1280,8 +1515,8 @@ describe('AuthService', () => {
       });
 
       it('should not mix the signed-in profile with another account confirmed by token', async () => {
-        await signInAs(confirmedAccount, driverUser);
-        signInData.confirmEmail.mockReturnValue(
+        await signInAsMarina();
+        profileData.confirmEmail.mockReturnValue(
           of({ status: 'confirmed', account: otherConfirmedAccount }),
         );
 
@@ -1292,11 +1527,10 @@ describe('AuthService', () => {
       });
 
       it('should keep the person signed in and let her drive after confirming her own e-mail', async () => {
-        const ownPendingAccount: MockAuthAccount = { ...confirmedAccount, emailConfirmedAt: null };
-        await signInAs(ownPendingAccount, driverUser);
+        await signInAsMarina(pendingSupabaseUser);
         expect(service.canDrive()).toBe(false);
-        signInData.confirmEmail.mockReturnValue(
-          of({ status: 'confirmed', account: confirmedAccount }),
+        profileData.confirmEmail.mockReturnValue(
+          of({ status: 'confirmed', account: expectedAccount }),
         );
 
         await firstValueFrom(service.confirmEmail('tok-own'));
@@ -1306,10 +1540,10 @@ describe('AuthService', () => {
       });
 
       it('should not mix the signed-in profile with another account resent by token', async () => {
-        await signInAs(confirmedAccount, driverUser);
+        await signInAsMarina();
 
         for (const account of [otherPendingAccount, otherConfirmedAccount]) {
-          signInData.resendConfirmationByToken.mockReturnValueOnce(of(account));
+          profileData.resendConfirmationByToken.mockReturnValueOnce(of(account));
 
           await firstValueFrom(service.resendConfirmation('tok-other'));
 
@@ -1320,551 +1554,105 @@ describe('AuthService', () => {
       });
     });
   });
-  describe('US02 — Lembrar ou esquecer a sessão, e sair (CA2, CA3, CA4)', () => {
-    const password = 'demo1234';
-    const salt = 'sal-demo-motorista';
-    const driverUser: User = {
-      id: 'user-demo-1',
+
+  describe('#22 — Lembrar de mim e sair, com a sessão guardada no navegador (CA4, CA5)', () => {
+    const user: User = {
+      id: 'user-marina',
       firstName: 'Marina',
       lastName: 'Demo',
-      authUserId: 'auth-demo-driver',
+      authUserId: 'sb-marina',
       recoveryStreak: 0,
       infractionCount: 0,
       blockCount: 0,
     };
-    const storedSession = { accountId: 'auth-demo-driver', userId: 'user-demo-1' };
-
-    let account: MockAuthAccount;
-    let sessionData: {
-      findAccountByEmail: ReturnType<typeof vi.fn>;
-      findAccountById: ReturnType<typeof vi.fn>;
-      findUserByAuthUserId: ReturnType<typeof vi.fn>;
-      registerOrReconcileAccount: ReturnType<typeof vi.fn>;
-      sendConfirmationMessage: ReturnType<typeof vi.fn>;
-    };
-    let errorHandler: { handleError: ReturnType<typeof vi.fn> };
-
-    beforeAll(async () => {
-      account = {
-        id: 'auth-demo-driver',
-        email: 'motorista@demo.boralautfpr.com.br',
-        emailConfirmedAt: '2026-11-27T12:00:00.000Z',
-        confirmationLinks: [],
-        lastMessage: null,
-        registrationId: 'reg-auth-demo-driver',
-        passwordSalt: salt,
-        passwordHash: await hashPassword(password, salt),
-        blockedUntil: null,
-      };
-    });
-
-    beforeEach(() => {
-      sessionData = {
-        findAccountByEmail: vi.fn(),
-        findAccountById: vi.fn(),
-        findUserByAuthUserId: vi.fn(),
-        registerOrReconcileAccount: vi.fn(),
-        sendConfirmationMessage: vi.fn(),
-      };
-      errorHandler = { handleError: vi.fn() };
-
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [
-          AuthService,
-          { provide: MockAuthData, useValue: sessionData },
-          { provide: ErrorHandler, useValue: errorHandler },
-        ],
-      });
-
-      service = TestBed.inject(AuthService);
-    });
-
-    function rawSession(storage: Storage): string | null {
-      return storage.getItem(SESSION_KEY);
-    }
-
-    async function signIn(rememberMe: boolean): Promise<void> {
-      sessionData.findAccountByEmail.mockReturnValueOnce(of(account));
-      sessionData.findUserByAuthUserId.mockReturnValueOnce(of(driverUser));
-      await firstValueFrom(service.signIn({ email: account.email, password, rememberMe }));
-    }
-
-    function expectSignedOut(): void {
-      expect(service.currentAccount()).toBeNull();
-      expect(service.currentUser()).toBeNull();
-      expect(service.isSignedIn()).toBe(false);
-    }
-
-    function expectNoSessionStored(): void {
-      expect(rawSession(localStorage)).toBeNull();
-      expect(rawSession(sessionStorage)).toBeNull();
-    }
-
-    describe('signIn grava a sessão conforme "Lembrar de mim"', () => {
-      it('should keep the session in localStorage when "remember me" is checked (CA2)', async () => {
-        await signIn(true);
-
-        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
-        expect(rawSession(sessionStorage)).toBeNull();
-      });
-
-      it('should keep the session in sessionStorage when "remember me" is unchecked (CA3)', async () => {
-        await signIn(false);
-
-        expect(JSON.parse(rawSession(sessionStorage) ?? 'null')).toEqual(storedSession);
-        expect(rawSession(localStorage)).toBeNull();
-      });
-
-      it('should store neither the password nor its digest or salt (CA10)', async () => {
-        await signIn(true);
-
-        const raw = rawSession(localStorage) ?? '';
-        expect(Object.keys(JSON.parse(raw)).sort()).toEqual(['accountId', 'userId']);
-        expect(raw).not.toContain(password);
-        expect(raw).not.toContain(account.passwordHash);
-        expect(raw).not.toContain(salt);
-      });
-
-      it('should store nothing when the sign-in fails', async () => {
-        sessionData.findAccountByEmail.mockReturnValueOnce(of(null));
-
-        await expect(
-          firstValueFrom(service.signIn({ email: account.email, password, rememberMe: true })),
-        ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
-
-        expectNoSessionStored();
-      });
-
-      it('should not store a session when the person creates her account', async () => {
-        sessionData.registerOrReconcileAccount.mockReturnValue(
-          of({ status: 'created', authAccount: account, user: driverUser }),
-        );
-        sessionData.sendConfirmationMessage.mockReturnValue(of(account));
-
-        await firstValueFrom(
-          service.signUp({ firstName: 'Marina', lastName: 'Demo', email: account.email, password }),
-        );
-
-        expect(service.isSignedIn()).toBe(true);
-        expectNoSessionStored();
-      });
-    });
-
-    describe('restoreSession retoma a pessoa ao abrir o app', () => {
-      it('should bring back the remembered person after reopening the app (CA2)', async () => {
-        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        sessionData.findAccountById.mockReturnValue(of(account));
-        sessionData.findUserByAuthUserId.mockReturnValue(of(driverUser));
-
-        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-        expect(sessionData.findAccountById).toHaveBeenCalledWith('auth-demo-driver');
-        expect(sessionData.findUserByAuthUserId).toHaveBeenCalledWith('auth-demo-driver');
-        expect(service.currentAccount()).toEqual(account);
-        expect(service.currentUser()).toEqual(driverUser);
-        expect(service.isSignedIn()).toBe(true);
-        expect(service.canDrive()).toBe(true);
-        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
-      });
-
-      it('should keep the person connected after reloading the tab without "remember me" (CA3)', async () => {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        sessionData.findAccountById.mockReturnValue(of(account));
-        sessionData.findUserByAuthUserId.mockReturnValue(of(driverUser));
-
-        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-        expect(service.isSignedIn()).toBe(true);
-        expect(JSON.parse(rawSession(sessionStorage) ?? 'null')).toEqual(storedSession);
-      });
-
-      it('should stay signed out without asking the server when there is no session', async () => {
-        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-        expect(sessionData.findAccountById).not.toHaveBeenCalled();
-        expectSignedOut();
-      });
-
-      it('should discard a damaged session without error and stay signed out', async () => {
-        for (const damaged of ['{nao-e-json', JSON.stringify({ accountId: 'auth-demo-driver' })]) {
-          localStorage.setItem(SESSION_KEY, damaged);
-          sessionStorage.setItem(SESSION_KEY, damaged);
-
-          await expect(
-            firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
-          ).resolves.toBeUndefined();
-
-          expect(sessionData.findAccountById).not.toHaveBeenCalled();
-          expectNoSessionStored();
-          expectSignedOut();
-        }
-      });
-
-      it('should bring back the remembered person when the session of the tab is damaged', async () => {
-        sessionStorage.setItem(SESSION_KEY, '{nao-e-json');
-        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        sessionData.findAccountById.mockReturnValue(of(account));
-        sessionData.findUserByAuthUserId.mockReturnValue(of(driverUser));
-
-        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-        expect(sessionData.findAccountById).toHaveBeenCalledWith('auth-demo-driver');
-        expect(service.isSignedIn()).toBe(true);
-        expect(rawSession(sessionStorage)).toBeNull();
-        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
-      });
-
-      it('should discard the session of a deleted account without error and stay signed out', async () => {
-        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        sessionData.findAccountById.mockReturnValue(of(null));
-
-        await expect(
-          firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
-        ).resolves.toBeUndefined();
-
-        expect(sessionData.findUserByAuthUserId).not.toHaveBeenCalled();
-        expectNoSessionStored();
-        expectSignedOut();
-      });
-
-      it('should discard the session when the profile is missing or belongs to someone else', async () => {
-        for (const user of [
-          null,
-          { ...driverUser, id: 'user-outro' },
-          { ...driverUser, authUserId: 'auth-outro' },
-        ]) {
-          localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-          sessionData.findAccountById.mockReturnValueOnce(of(account));
-          sessionData.findUserByAuthUserId.mockReturnValueOnce(of(user));
-
-          await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-          expectNoSessionStored();
-          expectSignedOut();
-        }
-      });
-
-      it('should keep the session but stay signed out, without error, on a network or server failure', async () => {
-        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        sessionData.findAccountById.mockReturnValueOnce(
-          throwError(() => new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' })),
-        );
-        sessionData.findAccountById.mockReturnValueOnce(of(account));
-        sessionData.findUserByAuthUserId.mockReturnValueOnce(
-          throwError(() => new HttpErrorResponse({ status: 500 })),
-        );
-
-        for (let attempt = 0; attempt < 2; attempt++) {
-          await expect(
-            firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
-          ).resolves.toBeUndefined();
-
-          expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
-          expectSignedOut();
-        }
-        expect(errorHandler.handleError).not.toHaveBeenCalled();
-      });
-
-      it('should give up after 5 seconds without blocking the start of the app, keeping the session', () => {
-        vi.useFakeTimers();
-        try {
-          localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-          sessionData.findAccountById.mockReturnValue(NEVER);
-
-          let completed = false;
-          let caught: unknown;
-          service.restoreSession().subscribe({
-            complete: () => (completed = true),
-            error: (error: unknown) => (caught = error),
-          });
-
-          vi.advanceTimersByTime(4_999);
-          expect(completed).toBe(false);
-
-          vi.advanceTimersByTime(1);
-          expect(completed).toBe(true);
-          expect(caught).toBeUndefined();
-          expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
-          expectSignedOut();
-        } finally {
-          vi.useRealTimers();
-        }
-      });
-
-      it('should report an internal defect to the ErrorHandler without breaking the start of the app', async () => {
-        const defect = new TypeError('defeito interno');
-        localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        sessionData.findAccountById.mockReturnValue(throwError(() => defect));
-
-        await expect(
-          firstValueFrom(service.restoreSession(), { defaultValue: undefined }),
-        ).resolves.toBeUndefined();
-
-        expect(errorHandler.handleError).toHaveBeenCalledWith(defect);
-        expect(JSON.parse(rawSession(localStorage) ?? 'null')).toEqual(storedSession);
-        expectSignedOut();
-      });
-    });
-
-    describe('signOut encerra a sessão', () => {
-      it('should empty both drawers and the signals even with "remember me" (CA4)', async () => {
-        await signIn(true);
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
-        expect(service.isSignedIn()).toBe(true);
-
-        service.signOut();
-
-        expectNoSessionStored();
-        expectSignedOut();
-        expect(service.canDrive()).toBe(false);
-      });
-
-      it('should not come back after signing out and reopening the app (CA4)', async () => {
-        await signIn(true);
-
-        service.signOut();
-        await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-        expect(sessionData.findAccountById).not.toHaveBeenCalled();
-        expectSignedOut();
-      });
-
-      it('should forget the delivery status of the last confirmation message', async () => {
-        await signIn(true);
-        service.lastDeliveryStatus.set('delivered');
-
-        service.signOut();
-
-        expect(service.lastDeliveryStatus()).toBeNull();
-      });
-
-      it('should keep the pending sign-up of this device, so a retry still reuses its registration id (US01 CA12)', async () => {
-        const signUpPayload = {
-          firstName: 'Ana',
-          lastName: 'Paula',
-          email: 'ana@exemplo.com',
-          password: 'senhaSegura123',
-        };
-        const unknownOutcome: AuthError = {
-          code: 'UNKNOWN_OUTCOME',
-          message: 'Não foi possível confirmar se o cadastro foi concluído.',
-        };
-        sessionData.registerOrReconcileAccount.mockReturnValue(throwError(() => unknownOutcome));
-
-        await expect(firstValueFrom(service.signUp(signUpPayload))).rejects.toMatchObject({
-          code: 'UNKNOWN_OUTCOME',
-        });
-        await signIn(true);
-        service.signOut();
-        await expect(firstValueFrom(service.signUp(signUpPayload))).rejects.toMatchObject({
-          code: 'UNKNOWN_OUTCOME',
-        });
-
-        const [first, second] = sessionData.registerOrReconcileAccount.mock.calls.map(
-          ([call]) => (call as { registrationId: string }).registrationId,
-        );
-        expect(second).toBe(first);
-      });
-
-      it('should not leave the person signed in when the same account and profile are set again', async () => {
-        await signIn(false);
-
-        service.signOut();
-        // Os fluxos da US01 ainda podem pôr conta e perfil nos sinais; sem o crachá, ninguém entra.
-        service.currentAccount.set(account);
-        service.currentUser.set(driverUser);
-
-        expect(service.isSignedIn()).toBe(false);
-      });
-    });
-  });
-
-  describe('US02 — Do cadastro à entrada, ponta a ponta (CA10, CA2, CA3)', () => {
-    const baseUrl = 'http://localhost:3000';
-    const email = 'ana.paula@provedor-publico.com';
-    const password = 'senhaDoCadastro123';
-    let httpMock: HttpTestingController;
-    // O que o json-server guardou: os corpos capturados dos POSTs/PATCH do cadastro.
-    let storedAccount: MockAuthAccount;
-    let storedUser: User;
+    let supabase: FakeSupabase;
 
     // Um app novo: novo injector, sem nada na memória; só o navegador (as gavetas) sobra.
     function openApp(): void {
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
         providers: [
-          provideHttpClient(),
-          provideHttpClientTesting(),
-          { provide: AUTH_API_URL, useValue: baseUrl },
+          {
+            provide: MockAuthData,
+            useValue: { findUserByAuthUserId: vi.fn(() => of(user)), createUser: vi.fn() },
+          },
+          {
+            provide: SUPABASE_CLIENT,
+            useFactory: () => {
+              supabase = createFakeSupabase(inject(RememberMeStorage));
+              return supabase.client;
+            },
+          },
         ],
       });
-
       service = TestBed.inject(AuthService);
-      httpMock = TestBed.inject(HttpTestingController);
     }
 
     // Fechar o navegador: a gaveta da aba some; a de "Lembrar de mim" fica.
     function closeBrowser(): void {
-      sessionStorage.removeItem(SESSION_KEY);
+      sessionStorage.clear();
     }
 
-    async function signUpThroughUs01(): Promise<void> {
+    async function signIn(rememberMe: boolean): Promise<void> {
       openApp();
-      const done = firstValueFrom(
-        service.signUp({ firstName: 'Ana', lastName: 'Paula', email, password }),
-      );
-
-      httpMock.expectOne(`${baseUrl}/mockAuthAccounts`).flush([]);
-      const postAccount = await vi.waitFor(() =>
-        httpMock.expectOne({ method: 'POST', url: `${baseUrl}/mockAuthAccounts` }),
-      );
-      const accountBody = postAccount.request.body as MockAuthAccount;
-      postAccount.flush(accountBody);
-
-      const postUser = httpMock.expectOne({ method: 'POST', url: `${baseUrl}/users` });
-      storedUser = postUser.request.body as User;
-      postUser.flush(storedUser);
-
-      const sendMessage = httpMock.expectOne({
-        method: 'PATCH',
-        url: `${baseUrl}/mockAuthAccounts/${accountBody.id}`,
+      const supabaseAccount = supabaseUser();
+      supabase.auth.signInWithPassword.mockImplementationOnce(async () => {
+        const session = supabaseSession(supabaseAccount);
+        supabase.store(session);
+        return { data: { user: supabaseAccount, session }, error: null };
       });
-      storedAccount = { ...accountBody, ...(sendMessage.request.body as object) };
-      sendMessage.flush(storedAccount);
-
-      await done;
-      httpMock.verify();
-    }
-
-    // A pessoa abre o app de novo, na tela de entrada, e digita e-mail e senha.
-    function signInOnFreshApp(typedPassword: string, rememberMe: boolean): Promise<User> {
-      openApp();
-      return firstValueFrom(service.signIn({ email, password: typedPassword, rememberMe }));
-    }
-
-    function answerFindAccountByEmail(): void {
-      const findAccount = httpMock.expectOne(
-        (req) => req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts`,
+      await firstValueFrom(
+        service.signIn({ email: 'marina@exemplo.com', password: 'senha1234', rememberMe }),
       );
-      expect(findAccount.request.params.get('email')).toBe(email);
-      findAccount.flush([storedAccount]);
     }
 
-    async function answerFindUser(): Promise<void> {
-      const findUser = await vi.waitFor(() =>
-        httpMock.expectOne((req) => req.method === 'GET' && req.url === `${baseUrl}/users`),
-      );
-      expect(findUser.request.params.get('authUserId')).toBe(storedAccount.id);
-      findUser.flush([storedUser]);
-    }
-
-    async function signIn(rememberMe: boolean): Promise<User> {
-      const result = signInOnFreshApp(password, rememberMe);
-      answerFindAccountByEmail();
-      await answerFindUser();
-      const user = await result;
-      httpMock.verify();
-      return user;
-    }
-
-    // Reabrir o app: novo injector e o restoreSession() do provideAppInitializer.
     async function reopenApp(): Promise<void> {
       openApp();
-      const done = firstValueFrom(service.restoreSession(), { defaultValue: undefined });
-
-      const pending = httpMock.match(
-        (req) =>
-          req.method === 'GET' && req.url === `${baseUrl}/mockAuthAccounts/${storedAccount.id}`,
-      );
-      if (pending.length === 1) {
-        pending[0].flush(storedAccount);
-        await answerFindUser();
-      }
-
-      await done;
-      httpMock.verify();
+      await firstValueFrom(service.restoreSession(), { defaultValue: undefined });
     }
 
-    function expectSignedInAsAna(): void {
+    beforeEach(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+
+    afterEach(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+
+    it('should keep the person connected after closing and reopening the app with "remember me" (CA4)', async () => {
+      await signIn(true);
+      expect(localStorage.getItem(SUPABASE_STORAGE_KEY)).not.toBeNull();
+      expect(sessionStorage.getItem(SUPABASE_STORAGE_KEY)).toBeNull();
+
+      closeBrowser();
+      await reopenApp();
+
       expect(service.isSignedIn()).toBe(true);
-      expect(service.currentUser()).toEqual(storedUser);
-      expect(service.currentAccount()?.id).toBe(storedAccount.id);
-    }
+      expect(service.currentUser()).toEqual(user);
+    });
 
-    function expectSignedOut(): void {
+    it('should ask the person to enter again after closing the tab without "remember me" (CA4)', async () => {
+      await signIn(false);
+      expect(sessionStorage.getItem(SUPABASE_STORAGE_KEY)).not.toBeNull();
+      expect(localStorage.getItem(SUPABASE_STORAGE_KEY)).toBeNull();
+
+      closeBrowser();
+      await reopenApp();
+
       expect(service.isSignedIn()).toBe(false);
-      expect(service.currentUser()).toBeNull();
-      expect(service.currentAccount()).toBeNull();
-    }
-
-    beforeEach(async () => {
-      await signUpThroughUs01();
     });
 
-    it('should let the account created by sign-up enter with the same password (CA10)', async () => {
-      const user = await signIn(false);
-
-      expect(user).toEqual(storedUser);
-      expectSignedInAsAna();
-    });
-
-    it('should refuse another password for the account created by sign-up (CA10)', async () => {
-      const result = signInOnFreshApp('outraSenha456', true);
-      answerFindAccountByEmail();
-
-      await expect(result).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
-      httpMock.verify();
-      expectSignedOut();
-      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
-      expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
-    });
-
-    it('should keep the password out of the profile and in clear text nowhere on the server (CA10)', () => {
-      const profile = JSON.stringify(storedUser);
-      expect(profile).not.toContain(password);
-      expect(profile).not.toContain('password');
-
-      expect(JSON.stringify(storedAccount)).not.toContain(password);
-      expect(storedAccount.passwordHash).toEqual(expect.any(String));
-      expect(storedAccount.passwordHash).not.toBe(password);
-    });
-
-    it('should store neither the password nor its digest or salt in the browser session (CA10)', async () => {
+    it('should not come back after signing out and reopening the app, even with "remember me" (CA5)', async () => {
       await signIn(true);
 
-      const raw = localStorage.getItem(SESSION_KEY) ?? '';
-      expect(JSON.parse(raw)).toEqual({ accountId: storedAccount.id, userId: storedUser.id });
-      expect(raw).not.toContain(password);
-      expect(raw).not.toContain(storedAccount.passwordHash!);
-      expect(raw).not.toContain(storedAccount.passwordSalt!);
-    });
-
-    it('should keep the person connected after closing and reopening the app with "remember me" (CA2)', async () => {
-      await signIn(true);
-
-      closeBrowser();
+      service.signOut();
+      await vi.waitFor(() => expect(localStorage.getItem(SUPABASE_STORAGE_KEY)).toBeNull());
       await reopenApp();
 
-      expectSignedInAsAna();
-    });
-
-    it('should ask the person to enter again after closing and reopening the app without "remember me" (CA3)', async () => {
-      await signIn(false);
-
-      closeBrowser();
-      await reopenApp();
-
-      expectSignedOut();
-      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
-    });
-
-    it('should keep the person connected when the tab reloads without "remember me" (CA3)', async () => {
-      await signIn(false);
-
-      await reopenApp();
-
-      expectSignedInAsAna();
+      expect(sessionStorage.getItem(SUPABASE_STORAGE_KEY)).toBeNull();
+      expect(service.isSignedIn()).toBe(false);
     });
   });
 
@@ -1895,6 +1683,7 @@ describe('AuthService', () => {
           provideHttpClient(),
           provideHttpClientTesting(),
           { provide: AUTH_API_URL, useValue: baseUrl },
+          { provide: SUPABASE_CLIENT, useValue: createFakeSupabase().client },
           { provide: AUTH_CLOCK, useValue: () => now },
           { provide: AUTH_TOKEN_GENERATOR, useValue: () => 'reset-token' },
         ],
@@ -2062,15 +1851,6 @@ describe('AuthService', () => {
       expiresAt: '2026-12-06T12:30:00.000Z',
       status: 'active' as const,
     };
-    const ana: User = {
-      id: 'user-ana',
-      firstName: 'Ana',
-      lastName: 'Paula',
-      authUserId: 'acc-reset',
-      recoveryStreak: 0,
-      infractionCount: 0,
-      blockCount: 0,
-    };
     // E-mail pendente e conta bloqueada: a troca não pode mudar nenhum dos dois (CA3).
     let storedAccount: MockAuthAccount;
     let httpMock: HttpTestingController;
@@ -2095,6 +1875,7 @@ describe('AuthService', () => {
           provideHttpClient(),
           provideHttpClientTesting(),
           { provide: AUTH_API_URL, useValue: baseUrl },
+          { provide: SUPABASE_CLIENT, useValue: createFakeSupabase().client },
           { provide: AUTH_CLOCK, useValue: () => now },
         ],
       });
@@ -2233,36 +2014,25 @@ describe('AuthService', () => {
         expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
       });
 
-      it('should let the new password in and refuse the old one, keeping pending e-mail and block (CA3)', async () => {
+      // TODO #22: a redefinição segue simulada só para as contas de demonstração, que não
+      // entram mais pelo login (agora no Supabase); por isso a prova é o que foi gravado.
+      it('should save a digest that fits the new password and not the old one, keeping pending e-mail and block (CA3)', async () => {
         const result = firstValueFrom(service.resetPassword('reset-active', newPassword));
         answerFindAccounts([storedAccount]);
         const patch = await expectResetPatch();
-        const savedAccount = { ...storedAccount, ...(patch.request.body as object) };
+        const body = patch.request.body as Partial<MockAuthAccount>;
+        const savedAccount = { ...storedAccount, ...body };
         patch.flush(savedAccount);
         await result;
 
-        const oldAttempt = firstValueFrom(
-          service.signIn({ email: 'ana@exemplo.com', password: oldPassword, rememberMe: false }),
+        expect(savedAccount.passwordHash).toBe(
+          await hashPassword(newPassword, savedAccount.passwordSalt!),
         );
-        answerFindAccounts([savedAccount]);
-        await expect(oldAttempt).rejects.toEqual({
-          code: 'INVALID_CREDENTIALS',
-          message: 'E-mail ou senha incorretos. Confira e tente de novo.',
-        });
-
-        const newAttempt = firstValueFrom(
-          service.signIn({ email: 'ana@exemplo.com', password: newPassword, rememberMe: false }),
+        expect(savedAccount.passwordHash).not.toBe(
+          await hashPassword(oldPassword, savedAccount.passwordSalt!),
         );
-        answerFindAccounts([savedAccount]);
-        const findUser = await vi.waitFor(() =>
-          httpMock.expectOne((req) => req.method === 'GET' && req.url === `${baseUrl}/users`),
-        );
-        findUser.flush([ana]);
-
-        await expect(newAttempt).resolves.toEqual(ana);
-        expect(service.isSignedIn()).toBe(true);
-        expect(service.isEmailConfirmed()).toBe(false);
-        expect(service.isBlocked()).toBe(true);
+        expect(savedAccount.emailConfirmedAt).toBeNull();
+        expect(savedAccount.blockedUntil).toBe('2026-12-10T12:00:00.000Z');
       });
 
       it.each([
