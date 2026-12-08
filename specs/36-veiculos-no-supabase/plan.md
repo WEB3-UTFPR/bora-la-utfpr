@@ -21,6 +21,7 @@
   - Cobre: CA1, CA5
   - Teste primeiro: `vehicle.service.spec.ts` com o dublê do Supabase: lista os veículos da pessoa, cadastra gravando no Supabase, bloqueia o quarto e a placa repetida sem chamar o Supabase, exclui quando não há viagem futura, e devolve `NETWORK_ERROR` quando o Supabase falha.
   - Arquivos previstos: `core/vehicles/vehicle.service.ts` (+ spec), specs das telas que usam veículos, se precisarem do dublê
+  - Ampliada em 08/12 (decisão do Gabriel): corrigir o script da Tarefa 1, que falhou na máquina dele antes de verificar o RLS. O Supabase recusou o domínio inventado do e-mail de teste, então o script passa a usar um domínio real, sem envio, porque a confirmação está desligada. No Windows, o `process.exit` forçado derrubava o Node, então o script passa a usar `process.exitCode`. Arquivo: `scripts/verificar-rls-veiculos.mjs`.
 
 - [ ] **Tarefa 3 — Placa e cor do passageiro confirmado vindas do Supabase**
   - Cobre: CA4
