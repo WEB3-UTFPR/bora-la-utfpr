@@ -1,6 +1,6 @@
 ---
 issue: 36
-status: rascunho   # rascunho | aprovada
+status: aprovada   # rascunho | aprovada
 ---
 
 # US04 (E3) — Veículos no Supabase, protegidos por RLS
