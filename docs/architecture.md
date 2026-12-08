@@ -402,6 +402,7 @@ de desenvolvimento. Referência: [gerenciamento de ambientes](https://supabase.c
 | :--- | :--- | :--- |
 | **Local (E2/MVP)** | `ng serve` | json-server (`db.json` local) |
 | **Local (E3)** | `ng serve` | Supabase — projeto de desenvolvimento |
+| **Demonstração (E2)** | Vercel (`vercel.json` na raiz, fallback SPA) — previews e produção | json-server no Render (`https://bora-la-utfpr.onrender.com`); previews e produção usam a mesma API até a E3 |
 | **Produção (E3)** | Vercel — branch `main` | Supabase — projeto de produção separado |
 
 ---
@@ -446,6 +447,10 @@ buscado nem gravado.
 
 Apoio da US07: a URL base do json-server fica num único `InjectionToken`
 (`API_BASE_URL`, `core/api/`), usado por todos os Services (`// TODO #22`).
+O valor vem de `environment.apiBaseUrl`: `environments/environment.ts` (produção,
+json-server no Render) é trocado por `environment.development.ts`
+(`http://localhost:3000`) via `fileReplacements` na configuração development do
+`angular.json`; `AUTH_API_URL` reaproveita o `API_BASE_URL`.
 `geo.ts` (`core/trips/`) calcula a distância do local até a rota (RN26, 100 m).
 O CSS do Leaflet entra global no `angular.json`; o aviso de orçamento do pacote
 inicial (≈ 510 kB para 500 kB de aviso) foi aceito pela equipe. Nos testes,
@@ -525,6 +530,7 @@ infração.
 | 2026-12-06 | 1.8.0 | US08 implementada: `/my-trips` com pedidos recebidos e meus pedidos, botão "Solicitar carona" e placa/cor em `/trips/:tripId`, `RideService` (`core/rides/`), coleções `rideRequests` e `reservations` (com `tripId` e `passengerId` copiados), vagas descontadas na busca e conta `passageiro@` de demonstração. |
 | 2026-12-08 | 1.9.0 | US11 implementada: `CancellationService` (`core/rides/`), coleções `cancellations` e `infractions`, `isLate` no glossário de `Cancellation`, "Cancelar" em `/my-trips`, "Viagens que ofereço" e "Cancelar viagem" com "Apenas hoje" em `/trips/:tripId`. |
 | 2026-12-08 | 1.10.0 | #22 (Atividade 14): entrar, lembrar, sair e criar conta pelo Supabase Auth (`SUPABASE_CLIENT`, `RememberMeStorage`, `environments/environment.ts` só com a chave publicável); `authInterceptor` leva o token só ao `API_BASE_URL`; perfil continua no json-server ligado por `authUserId`. Confirmação de e-mail e redefinição de senha seguem simuladas (`// TODO #22`). |
+| 2026-12-08 | 1.10.1 | Publicação (manutenção): app na Vercel (`vercel.json`, fallback SPA) e json-server de demonstração no Render (§5.3); `API_BASE_URL` lê `environment.apiBaseUrl`, com `environment.development.ts` por `fileReplacements`. |
 
 ## Conferência das declarações exigidas pela disciplina
 

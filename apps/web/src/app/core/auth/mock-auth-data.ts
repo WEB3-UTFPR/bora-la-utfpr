@@ -10,6 +10,7 @@ import {
   PasswordResetLink,
   User,
 } from './auth.model';
+import { API_BASE_URL } from '../api/api-base-url';
 import { AUTH_CLOCK } from './auth-clock';
 import { normalizeEmail } from './normalize-email';
 import { hashPassword } from './password-hash';
@@ -22,7 +23,7 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 
 export const AUTH_API_URL = new InjectionToken<string>('AUTH_API_URL', {
   providedIn: 'root',
-  factory: () => 'http://localhost:3000',
+  factory: () => inject(API_BASE_URL),
 });
 
 export const AUTH_TOKEN_GENERATOR = new InjectionToken<() => string>('AUTH_TOKEN_GENERATOR', {

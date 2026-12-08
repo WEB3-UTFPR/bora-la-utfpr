@@ -75,12 +75,20 @@ erDiagram
 - **Interface:** PrimeNG 21, com os tokens visuais da equipe.
 - **Mapas e rotas:** Leaflet, OpenStreetMap e OpenRouteService via Edge Function na E3.
 - **Qualidade:** Vitest, ESLint/angular-eslint e Prettier.
-- **Distribuição:** aplicação web responsiva e instalável como PWA; hospedagem planejada na Vercel.
+- **Distribuição:** aplicação web responsiva e instalável como PWA; hospedagem na Vercel e API de demonstração (json-server) no Render.
 
 ## Aplicação em produção
 
-O endereço público será incluído após a configuração do deploy em uma etapa
-posterior do projeto.
+URL_VERCEL_PENDENTE
+
+A API de demonstração (json-server) roda no Render (`https://bora-la-utfpr.onrender.com`) e
+"dorme" após 15 minutos sem acesso no plano grátis: a primeira requisição depois
+disso pode demorar até ela acordar.
+
+No painel do Render, o serviço usa:
+
+- Build Command: `npm ci --workspaces=false`
+- Start Command: `mkdir -p public && npx json-server db.json --port $PORT --host 0.0.0.0`
 
 ## Execução local
 
