@@ -6,11 +6,12 @@ import {
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { providePrimeNG } from 'primeng/config';
 
 import { routes } from './app.routes';
 import { AuthService } from './core/auth/auth';
+import { authInterceptor } from './core/auth/auth.interceptor';
 import { appPreset } from './core/theme/app-preset';
 import { provideServiceWorker } from '@angular/service-worker';
 
@@ -18,7 +19,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
-    provideHttpClient(),
+    provideHttpClient(withInterceptors([authInterceptor])),
     // Retoma a sessão guardada no navegador antes da primeira tela (US02, CA2 e CA3).
     // TODO #22: na E3 a sessão vem do Supabase Auth.
     provideAppInitializer(() => inject(AuthService).restoreSession()),

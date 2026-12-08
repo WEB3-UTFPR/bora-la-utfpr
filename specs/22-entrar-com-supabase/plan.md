@@ -30,7 +30,7 @@
   - Teste primeiro: cadastro válido cria no Supabase com o nome nos metadados, cria o perfil e conecta; e-mail repetido devolve `fieldErrors.email` "Este e-mail já está cadastrado."; falha do Supabase devolve a mensagem do CA3.
   - Arquivos previstos: `core/auth/auth.ts`, `core/auth/auth.spec.ts`, `features/auth/sign-up/*`
 
-- [ ] **Tarefa 4 — Interceptor que leva o token**
+- [x] **Tarefa 4 — Interceptor que leva o token**
   - Cobre: CA9 (e confirma CA8 com o estado real)
   - Teste primeiro: `auth.interceptor.spec.ts` com `HttpTestingController`: conectado + URL do `API_BASE_URL` → tem `Authorization`; URL do ViaCEP → não tem; desconectado → não tem. Guard: o teste existente continua passando com o `AuthService` novo.
   - Arquivos previstos: `core/auth/auth.interceptor.ts` (+ spec), `app.config.ts`
