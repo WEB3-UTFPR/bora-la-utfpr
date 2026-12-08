@@ -14,7 +14,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Ligar o app ao Supabase (passo técnico)**
+- [x] **Tarefa 1 — Ligar o app ao Supabase (passo técnico)**
   - Cobre: destrava CA1 a CA10 (sozinha não prova critério)
   - Teste primeiro: o `storage` do "Lembrar de mim" grava no `localStorage` quando lembrar está ligado e no `sessionStorage` quando não está; e o token `SUPABASE_CLIENT` usa a URL e a chave do environment.
   - Arquivos previstos: `package.json`, `src/environments/*`, `core/auth/supabase-client.ts`, `core/auth/remember-me-storage.ts` (+ specs)
