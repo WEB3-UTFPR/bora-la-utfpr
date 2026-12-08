@@ -7,9 +7,13 @@ import {
   UNEXPECTED_CANCEL_ERROR_MESSAGE,
   UNEXPECTED_DECISION_ERROR_MESSAGE,
   UNEXPECTED_MY_REQUESTS_LOAD_ERROR_MESSAGE,
+  UNEXPECTED_OFFERED_TRIPS_LOAD_ERROR_MESSAGE,
   UNEXPECTED_RECEIVED_LOAD_ERROR_MESSAGE,
 } from './my-trips-page';
+import { provideRouter } from '@angular/router';
 import { RideService } from '../../core/rides/ride.service';
+import { TripService } from '../../core/trips/trip.service';
+import { OfferedTrip, TripServiceError } from '../../core/trips/trip.model';
 import { CancellationService } from '../../core/rides/cancellation.service';
 import { CancellationResult, CancellationServiceError } from '../../core/rides/cancellation.model';
 import {
@@ -37,6 +41,13 @@ const RESERVATION_CANCELLED_MESSAGE = 'Reserva cancelada. O motorista foi avisad
 const INFRACTION_MESSAGE =
   'Como faltavam menos de 15 minutos para a saída, foi registrada uma infração.';
 const ALREADY_CANCELLED_MESSAGE = 'Este compromisso já foi cancelado.';
+const EMPTY_OFFERED_TRIPS_MESSAGE = 'Você não tem viagens agendadas.';
+
+/** As listas de pedidos não dependem de "Viagens que ofereço": ela vem vazia nesses testes. */
+const NO_OFFERED_TRIPS = [
+  provideRouter([]),
+  { provide: TripService, useValue: { listMyOfferedTrips: () => of([]) } },
+];
 
 function summary(
   id: string,
@@ -117,6 +128,7 @@ describe('MyTripsPage — pedidos recebidos (motorista)', () => {
           },
         },
         { provide: CancellationService, useValue: { cancelRequest: vi.fn() } },
+        ...NO_OFFERED_TRIPS,
       ],
     }).compileComponents();
   });
@@ -388,6 +400,7 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
           },
         },
         { provide: CancellationService, useValue: { cancelRequest: vi.fn() } },
+        ...NO_OFFERED_TRIPS,
       ],
     }).compileComponents();
   });
@@ -698,6 +711,7 @@ describe('MyTripsPage — cancelar em "Meus pedidos" (passageiro, US11)', () => 
           },
         },
         { provide: CancellationService, useValue: { cancelRequest } },
+        ...NO_OFFERED_TRIPS,
       ],
     }).compileComponents();
   });
@@ -921,5 +935,112 @@ describe('MyTripsPage — cancelar em "Meus pedidos" (passageiro, US11)', () => 
     expect(alertText(item)).toContain(UNEXPECTED_CANCEL_ERROR_MESSAGE);
     expect(alertText(item)).not.toContain(RIDE_FAILED_MESSAGE);
     expect(button(item, 'Cancelar')?.disabled).toBe(false);
+  });
+});
+
+describe('MyTripsPage — viagens que ofereço (motorista, US11)', () => {
+  let listMyOfferedTrips: ReturnType<typeof vi.fn<() => Observable<OfferedTrip[]>>>;
+
+  const OFFERED_FAILED: TripServiceError = {
+    code: 'NETWORK_ERROR',
+    message:
+      'Não foi possível carregar as suas viagens agora. Verifique sua conexão e tente novamente.',
+  };
+
+  function offered(id: string, day: number): OfferedTrip {
+    return {
+      id,
+      origin: 'Centro, Guarapuava',
+      destination: 'UTFPR Campus Guarapuava',
+      departureAt: new Date(2099, 0, day, 7, 30).toISOString(),
+    };
+  }
+
+  beforeEach(async () => {
+    listMyOfferedTrips = vi.fn<() => Observable<OfferedTrip[]>>(() => of([]));
+
+    await TestBed.configureTestingModule({
+      imports: [MyTripsPage],
+      providers: [
+        provideRouter([]),
+        {
+          provide: RideService,
+          useValue: { listReceivedRequests: () => of([]), listMyRequests: () => of([]) },
+        },
+        { provide: CancellationService, useValue: { cancelRequest: vi.fn() } },
+        { provide: TripService, useValue: { listMyOfferedTrips } },
+      ],
+    }).compileComponents();
+  });
+
+  function offeredSection(fixture: ComponentFixture<MyTripsPage>): HTMLElement {
+    return section(fixture, 'offered-trips-heading');
+  }
+
+  function items(fixture: ComponentFixture<MyTripsPage>): HTMLElement[] {
+    return Array.from(offeredSection(fixture).querySelectorAll<HTMLElement>('li'));
+  }
+
+  it('should list the offered trips in the order given, each with origin, destination, departure and a link to its detail', async () => {
+    listMyOfferedTrips.mockReturnValue(of([offered('trip-1', 15), offered('trip-2', 20)]));
+
+    const fixture = await render();
+
+    expect(offeredSection(fixture).querySelector('h2')?.textContent).toContain(
+      'Viagens que ofereço',
+    );
+    const [first, second] = items(fixture);
+    expect(items(fixture)).toHaveLength(2);
+    const text = first.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(text).toContain('Centro, Guarapuava');
+    expect(text).toContain('UTFPR Campus Guarapuava');
+    expect(text).toContain('15/01/2099 07:30');
+    expect(first.querySelector('a')?.getAttribute('href')).toBe('/trips/trip-1');
+    expect(second.querySelector('a')?.getAttribute('href')).toBe('/trips/trip-2');
+    expect(second.textContent).toContain('20/01/2099 07:30');
+  });
+
+  it('should show "Você não tem viagens agendadas." when there is no offered trip', async () => {
+    const fixture = await render();
+
+    const offeredTrips = offeredSection(fixture);
+    expect(offeredTrips.querySelector('[role="status"]')?.textContent).toContain(
+      EMPTY_OFFERED_TRIPS_MESSAGE,
+    );
+    expect(items(fixture)).toHaveLength(0);
+  });
+
+  it('should tell about a failure loading the list and try again with "Tentar novamente"', async () => {
+    listMyOfferedTrips.mockReturnValueOnce(throwError(() => OFFERED_FAILED));
+    listMyOfferedTrips.mockReturnValueOnce(of([offered('trip-1', 15)]));
+    const fixture = await render();
+
+    const offeredTrips = offeredSection(fixture);
+    expect(offeredTrips.querySelector('[role="alert"]')?.textContent).toContain(
+      OFFERED_FAILED.message,
+    );
+    expect(offeredTrips.textContent).not.toContain(EMPTY_OFFERED_TRIPS_MESSAGE);
+
+    button(offeredTrips, 'Tentar novamente')?.click();
+    await settle(fixture);
+
+    expect(listMyOfferedTrips).toHaveBeenCalledTimes(2);
+    expect(items(fixture)).toHaveLength(1);
+    expect(offeredSection(fixture).querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('should send an internal defect while loading to the ErrorHandler with a generic message and "Tentar novamente"', async () => {
+    const defect = new Error('defeito interno');
+    listMyOfferedTrips.mockReturnValueOnce(throwError(() => defect));
+    const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError');
+    const fixture = await render();
+
+    const offeredTrips = offeredSection(fixture);
+    expect(handleError).toHaveBeenCalledWith(defect);
+    expect(offeredTrips.querySelector('[role="alert"]')?.textContent).toContain(
+      UNEXPECTED_OFFERED_TRIPS_LOAD_ERROR_MESSAGE,
+    );
+    expect(offeredTrips.textContent).not.toContain(OFFERED_FAILED.message);
+    expect(button(offeredTrips, 'Tentar novamente')).toBeTruthy();
   });
 });

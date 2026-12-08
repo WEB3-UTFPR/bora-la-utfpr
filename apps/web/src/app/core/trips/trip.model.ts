@@ -25,6 +25,9 @@ export interface PublicTrip {
   isOwnTrip: boolean;
 }
 
+/** Viagem agendada e futura que a pessoa da sessão oferece, em "Viagens que ofereço" (US11). */
+export type OfferedTrip = Pick<PublicTrip, 'id' | 'origin' | 'destination' | 'departureAt'>;
+
 export interface TripSearch {
   placeId: string;
   direction: TripDirection;

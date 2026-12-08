@@ -56,10 +56,10 @@
   - Teste primeiro: `cancellation.service.spec.ts` prova que, numa ocorrência de programação, `onlyToday = true` cancela só ela; que `onlyToday = false` cancela ela e as seguintes ainda agendadas da mesma programação, cada uma com seu cancelamento e seus pedidos, sem tocar nas anteriores nem em outra programação; e que a infração tardia aparece no máximo uma vez por viagem.
   - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`.
 
-- [ ] **Tarefa 7 — "Viagens que ofereço" em Minhas viagens**
+- [x] **Tarefa 7 — "Viagens que ofereço" em Minhas viagens**
   - Cobre: passo técnico que leva o motorista ao detalhe da própria viagem (decisão "Onde o motorista cancela").
   - Teste primeiro: `trip.service.spec.ts` prova que `listMyOfferedTrips` traz só as viagens do motorista da sessão, agendadas e com saída futura, da mais próxima para a mais distante. `my-trips-page.spec.ts` prova a lista com link para `/trips/<id>`, o estado vazio "Você não tem viagens agendadas." e a falha com nova tentativa.
-  - Arquivos previstos: `core/trips/trip.service.ts`, `trip.model.ts`, `.spec.ts`, `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`.
+  - Arquivos previstos: `core/trips/trip.service.ts`, `trip.model.ts`, `.spec.ts`, `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`; e `app.spec.ts` (só responder a consulta nova no teste da rota `/my-trips`). Revisão com um revisor só (conformidade), por decisão de Gabriel para economizar uso nas tarefas de tela.
 
 - [ ] **Tarefa 8 — "Cancelar viagem" no detalhe, com "Apenas hoje"**
   - Cobre: CA3, CA4, CA5, CA6, CA7 (aviso), CA10 e CA11 (tela do motorista).

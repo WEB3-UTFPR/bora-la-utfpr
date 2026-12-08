@@ -12,6 +12,9 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
+import { RouterLink } from '@angular/router';
+import { OfferedTrip } from '../../core/trips/trip.model';
+import { isTripServiceError, TripService } from '../../core/trips/trip.service';
 import { RideRequestSituation, RideRequestSummary } from '../../core/rides/ride.model';
 import { isRideServiceError, RideService } from '../../core/rides/ride.service';
 import { CancellationResult } from '../../core/rides/cancellation.model';
@@ -28,8 +31,13 @@ import {
 export const EMPTY_RECEIVED_MESSAGE = 'Nenhum pedido recebido nas suas viagens.';
 export const EMPTY_MY_REQUESTS_MESSAGE = 'Você ainda não pediu nenhuma carona.';
 
+export const EMPTY_OFFERED_TRIPS_MESSAGE = 'Você não tem viagens agendadas.';
+
 export const UNEXPECTED_RECEIVED_LOAD_ERROR_MESSAGE =
   'Algo deu errado ao carregar os pedidos recebidos. Toque em "Tentar novamente".';
+
+export const UNEXPECTED_OFFERED_TRIPS_LOAD_ERROR_MESSAGE =
+  'Algo deu errado ao carregar as viagens que você oferece. Toque em "Tentar novamente".';
 
 export const UNEXPECTED_DECISION_ERROR_MESSAGE =
   'Algo deu errado ao responder o pedido. Toque em "Aceitar" ou "Recusar" de novo.';
@@ -89,6 +97,11 @@ function cancelledMessage(situation: RideRequestSituation, result: CancellationR
   return result.infractionRecorded ? `${message} ${INFRACTION_RECORDED_MESSAGE}` : message;
 }
 
+type OfferedTripsState =
+  | { status: 'loading' }
+  | { status: 'loaded'; trips: OfferedTrip[] }
+  | { status: 'failed'; message: string };
+
 type RequestsState =
   | { status: 'loading' }
   | { status: 'loaded'; requests: RideRequestSummary[] }
@@ -112,21 +125,63 @@ function isServiceError(error: unknown): error is { code: string; message: strin
 /**
  * "Minhas viagens" (US08): a pessoa que entrou vê aqui os pedidos recebidos nas suas viagens e
  * decide cada um, e acompanha os pedidos que ela fez, respondendo à confirmação de última hora.
+ * Na US11 ganha "Viagens que ofereço", com link para o detalhe de cada viagem.
  */
 @Component({
   selector: 'app-my-trips-page',
-  imports: [DatePipe, Button, Message, CancelReasonDialog],
+  imports: [DatePipe, RouterLink, Button, Message, CancelReasonDialog],
   templateUrl: './my-trips-page.html',
 })
 export class MyTripsPage {
   private readonly rideService = inject(RideService);
+  private readonly tripService = inject(TripService);
   private readonly cancellationService = inject(CancellationService);
   private readonly errorHandler = inject(ErrorHandler);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly emptyReceivedMessage = EMPTY_RECEIVED_MESSAGE;
   protected readonly emptyMyRequestsMessage = EMPTY_MY_REQUESTS_MESSAGE;
+  protected readonly emptyOfferedTripsMessage = EMPTY_OFFERED_TRIPS_MESSAGE;
   protected readonly situationLabel = situationLabel;
+
+  // Viagens que ofereço (motorista, US11): o caminho até o detalhe, onde ele cancela.
+
+  private readonly offeredTripsReload = signal<number>(0);
+
+  /**
+   * Recarregar descarta a consulta anterior (switchMap). Erro normalizado mostra a própria
+   * mensagem; defeito interno vai para o `ErrorHandler` com uma mensagem genérica.
+   */
+  protected readonly offered = toSignal(
+    toObservable(this.offeredTripsReload).pipe(
+      switchMap(() =>
+        this.tripService.listMyOfferedTrips().pipe(
+          map((trips): OfferedTripsState => ({ status: 'loaded', trips })),
+          catchError((error: unknown) => {
+            if (isTripServiceError(error)) {
+              return of<OfferedTripsState>({ status: 'failed', message: error.message });
+            }
+            this.errorHandler.handleError(error);
+            return of<OfferedTripsState>({
+              status: 'failed',
+              message: UNEXPECTED_OFFERED_TRIPS_LOAD_ERROR_MESSAGE,
+            });
+          }),
+          startWith<OfferedTripsState>({ status: 'loading' }),
+        ),
+      ),
+    ),
+    { initialValue: { status: 'loading' } as OfferedTripsState },
+  );
+
+  protected readonly offeredTrips = computed(() => {
+    const state = this.offered();
+    return state.status === 'loaded' ? state.trips : null;
+  });
+  protected readonly offeredTripsFailure = computed(() => {
+    const state = this.offered();
+    return state.status === 'failed' ? state.message : null;
+  });
 
   // Pedidos recebidos (motorista)
 
@@ -189,6 +244,10 @@ export class MyTripsPage {
   protected readonly cancelDialogHeader = computed<string>(() =>
     this.cancelTarget()?.situation === 'confirmed' ? 'Cancelar reserva' : 'Cancelar pedido',
   );
+
+  onRetryOfferedTrips(): void {
+    this.offeredTripsReload.update((count) => count + 1);
+  }
 
   onRetryReceived(): void {
     this.receivedReload.update((count) => count + 1);

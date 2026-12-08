@@ -456,6 +456,9 @@ describe('App', () => {
       await settle(fixture);
       httpMock.expectOne('http://localhost:3000/trips?driverId=user-demo-1').flush([]);
       httpMock.expectOne('http://localhost:3000/rideRequests?passengerId=user-demo-1').flush([]);
+      httpMock
+        .expectOne('http://localhost:3000/trips?driverId=user-demo-1&status=scheduled')
+        .flush([]);
       await settle(fixture);
 
       const compiled = fixture.nativeElement as HTMLElement;

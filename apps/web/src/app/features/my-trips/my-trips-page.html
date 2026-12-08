@@ -1,6 +1,38 @@
 <section class="my-trips-page" aria-labelledby="my-trips-heading">
   <h1 id="my-trips-heading">Minhas viagens</h1>
 
+  <section class="my-trips-section" aria-labelledby="offered-trips-heading">
+    <h2 id="offered-trips-heading">Viagens que ofereço</h2>
+
+    @if (offeredTrips(); as trips) {
+      @if (trips.length === 0) {
+        <p class="my-trips-empty" role="status">{{ emptyOfferedTripsMessage }}</p>
+      } @else {
+        <ul class="my-trips-list">
+          @for (trip of trips; track trip.id) {
+            <li class="my-trips-card">
+              <div class="my-trips-card-info">
+                <a [routerLink]="['/trips', trip.id]">
+                  {{ trip.origin }} → {{ trip.destination }}
+                </a>
+                <span class="my-trips-details">
+                  Saída: {{ trip.departureAt | date: 'dd/MM/yyyy HH:mm' }}
+                </span>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    } @else if (offeredTripsFailure(); as message) {
+      <div class="my-trips-alert" role="alert">
+        <p-message severity="error" [text]="message" />
+        <p-button type="button" label="Tentar novamente" (onClick)="onRetryOfferedTrips()" />
+      </div>
+    } @else {
+      <p role="status">Carregando as viagens que você oferece...</p>
+    }
+  </section>
+
   <section class="my-trips-section" aria-labelledby="received-requests-heading">
     <h2 id="received-requests-heading">Pedidos recebidos</h2>
 

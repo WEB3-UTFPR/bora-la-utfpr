@@ -24,12 +24,14 @@ import { Reservation } from '../rides/ride.model';
 import {
   Place,
   MeetingAddress,
+  OfferedTrip,
   PublicTrip,
   PublishedSchedule,
   PublishScheduleInput,
   PublishTripInput,
   SchedulePublishError,
   TripDirection,
+  TripErrorCode,
   TripSearch,
   TripSearchResult,
   TripServiceError,
@@ -45,6 +47,9 @@ export const PLACE_UNAVAILABLE_MESSAGE =
   'O local escolhido não está mais disponível. Escolha outro local.';
 
 export const TRIP_UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
+
+export const OFFERED_TRIPS_FAILED_MESSAGE =
+  'Não foi possível carregar as suas viagens agora. Verifique sua conexão e tente novamente.';
 
 export const SCHEDULE_PUBLISH_FAILED_MESSAGE =
   'Não foi possível publicar a programação. Nenhuma viagem foi criada. Verifique sua conexão e toque em "Publicar" de novo.';
@@ -131,6 +136,11 @@ const PLACE_UNAVAILABLE_ERROR: TripServiceError = {
 const UNAVAILABLE_ERROR: TripServiceError = {
   code: 'TRIP_UNAVAILABLE',
   message: TRIP_UNAVAILABLE_MESSAGE,
+};
+
+const OFFERED_TRIPS_FAILED_ERROR: TripServiceError = {
+  code: 'NETWORK_ERROR',
+  message: OFFERED_TRIPS_FAILED_MESSAGE,
 };
 
 const PUBLISH_FAILED_ERROR: TripServiceError = {
@@ -234,6 +244,23 @@ function reconcile(
     }
   }
   return { staleIds, missing };
+}
+
+const TRIP_ERROR_CODES: readonly string[] = [
+  'NETWORK_ERROR',
+  'TRIP_UNAVAILABLE',
+  'PLACE_UNAVAILABLE',
+  'PUBLISH_FAILED',
+  'SCHEDULE_PUBLISH_FAILED',
+] satisfies TripErrorCode[];
+
+/** Erro normalizado deste serviço; qualquer outro erro é defeito interno. */
+export function isTripServiceError(error: unknown): error is TripServiceError {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return typeof code === 'string' && TRIP_ERROR_CODES.includes(code) && typeof message === 'string';
 }
 
 /** Falha normalizada da publicação da programação (CA7); qualquer outro erro é defeito interno. */
@@ -412,6 +439,43 @@ export class TripService {
           : throwError(() => UNAVAILABLE_ERROR),
       ),
     );
+  }
+
+  /**
+   * "Viagens que ofereço" (US11): as viagens agendadas e com saída futura da pessoa da sessão, da
+   * mais próxima para a mais distante, para ela chegar ao detalhe e cancelar. Sem sessão é defeito
+   * (a tela exige login).
+   */
+  listMyOfferedTrips(): Observable<OfferedTrip[]> {
+    return defer(() => {
+      const driverId = this.driverId();
+      return this.http
+        .get<
+          TripRecord[]
+        >(`${this.apiBaseUrl}/trips?driverId=${encodeURIComponent(driverId)}&status=scheduled`)
+        .pipe(
+          catchError(translateHttpError(() => OFFERED_TRIPS_FAILED_ERROR)),
+          map((records) => {
+            const now = Date.now();
+            return records
+              .filter(
+                (record) =>
+                  record.driverId === driverId &&
+                  record.status === 'scheduled' &&
+                  new Date(record.departureAt).getTime() > now,
+              )
+              .sort((a, b) => new Date(a.departureAt).getTime() - new Date(b.departureAt).getTime())
+              .map(
+                (record): OfferedTrip => ({
+                  id: record.id,
+                  origin: record.origin,
+                  destination: record.destination,
+                  departureAt: record.departureAt,
+                }),
+              );
+          }),
+        );
+    });
   }
 
   /**
