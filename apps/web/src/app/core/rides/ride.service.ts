@@ -3,6 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { catchError, defer, forkJoin, map, Observable, of, switchMap, throwError } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
 import { AuthService } from '../auth/auth';
+import { Cancellation } from './cancellation.model';
 import {
   Reservation,
   RideRequest,
@@ -90,9 +91,10 @@ export function isRideServiceError(error: unknown): error is RideServiceError {
 
 /**
  * Só a falha da fonte de dados (`HttpErrorResponse`) vira `RIDE_FAILED` (architecture §2.1).
- * Qualquer outro erro é defeito interno e segue adiante sem disfarce.
+ * Qualquer outro erro é defeito interno e segue adiante sem disfarce. Regra única, usada também
+ * pelo `CancellationService`.
  */
-function toRideFailed(error: unknown): Observable<never> {
+export function toRideFailed(error: unknown): Observable<never> {
   return throwError(() => (error instanceof HttpErrorResponse ? RIDE_FAILED_ERROR : error));
 }
 
@@ -104,11 +106,12 @@ function idsFilter(ids: readonly string[]): string {
 /**
  * Situação de tela (plano, "Situação mostrada"): `accepted` aparece como `confirmed`, e pedido
  * ainda pendente ou aguardando com a saída já passada aparece como `expired`, sem gravar (CA8).
+ * O `cancelled` não passa por aqui: depende do cancelamento gravado (`shownCancellation`).
  *
  * TODO #22: Na E3, o encerramento pela hora da saída passa a ser gravado no banco.
  */
 function situationOf(
-  status: RideRequestStatus,
+  status: Exclude<RideRequestStatus, 'cancelled'>,
   departureAt: string,
   now: Date,
 ): RideRequestSituation {
@@ -118,18 +121,55 @@ function situationOf(
   return status === 'accepted' ? 'confirmed' : status;
 }
 
+/**
+ * Quem cancelou o pedido e o motivo (US11, CA1 a CA3), pelo alvo do cancelamento gravado: o
+ * próprio pedido foi cancelado pelo passageiro; a viagem, pelo motorista. O cancelamento do pedido
+ * vale antes do da viagem, porque a viagem cancelada depois não mexe em pedido já cancelado. Um
+ * registro automático do pedido (sobra de um cancelamento automático interrompido) não conta.
+ * Pedido `cancelled` sem cancelamento gravado é dado inconsistente: defeito, não falha de conexão.
+ */
+function shownCancellation(
+  request: RideRequest,
+  cancellations: readonly Cancellation[],
+): Pick<RideRequestSummary, 'situation' | 'cancellationReason'> {
+  const ofRequest = cancellations.find(
+    (saved) => saved.rideRequestId === request.id && !saved.isAutomatic,
+  );
+  if (ofRequest) {
+    return { situation: 'cancelled-by-passenger', cancellationReason: ofRequest.reason };
+  }
+  const ofTrip = cancellations.find((saved) => saved.tripId === request.tripId);
+  if (ofTrip) {
+    return { situation: 'cancelled-by-driver', cancellationReason: ofTrip.reason };
+  }
+  throw new Error(`Pedido ${request.id} cancelado sem cancelamento gravado.`);
+}
+
 /** Até 15 minutos antes da saída, o aceite depende da confirmação do passageiro (RN10). */
 const LAST_MINUTE_MS = 15 * 60 * 1000;
 
-function hasDeparted(trip: TripRecord, now: Date): boolean {
+/** A viagem já saiu: a saída não está no futuro (CA8 da US08, CA11 da US11). Regra única. */
+export function hasDeparted(trip: { departureAt: string }, now: Date): boolean {
   return new Date(trip.departureAt).getTime() <= now.getTime();
+}
+
+/**
+ * A viagem ainda está aberta? `null` quando sim. Cancelada (`cancelled`, US11) dá `TRIP_CANCELLED`;
+ * em andamento ou concluída (`active`, `completed`), ou com a saída já passada, já saiu (CA8).
+ */
+function closedTripRefusal(trip: TripRecord, now: Date): RideServiceError | null {
+  if (trip.status === 'cancelled') {
+    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
+  }
+  if (trip.status !== 'scheduled' || hasDeparted(trip, now)) {
+    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
+  }
+  return null;
 }
 
 /**
  * A viagem ainda comporta a reserva deste pedido? `null` quando sim (CA7, CA8). A reserva que uma
  * tentativa anterior do mesmo pedido já gravou não conta como vaga de outra pessoa.
- *
- * TODO #7: "Cancelada" é qualquer status além de `scheduled` até a US11 definir os status.
  */
 function seatRefusal(
   trip: TripRecord,
@@ -137,11 +177,9 @@ function seatRefusal(
   requestId: string,
   now: Date,
 ): RideServiceError | null {
-  if (trip.status !== 'scheduled') {
-    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
-  }
-  if (hasDeparted(trip, now)) {
-    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
+  const closed = closedTripRefusal(trip, now);
+  if (closed) {
+    return closed;
   }
   const taken = reservations.filter((saved) => saved.rideRequestId !== requestId).length;
   if (taken >= trip.offeredSeats) {
@@ -150,22 +188,12 @@ function seatRefusal(
   return null;
 }
 
-/**
- * A viagem aceita pedidos desta pessoa? `null` quando sim.
- *
- * TODO #7: "Cancelada" é qualquer status além de `scheduled` até a US11 definir os status.
- */
+/** A viagem aceita pedidos desta pessoa? `null` quando sim. */
 function tripRefusal(trip: TripRecord, passengerId: string, now: Date): RideServiceError | null {
   if (trip.driverId === passengerId) {
     return rideError('OWN_TRIP', OWN_TRIP_MESSAGE);
   }
-  if (trip.status !== 'scheduled') {
-    return rideError('TRIP_CANCELLED', TRIP_CANCELLED_MESSAGE);
-  }
-  if (hasDeparted(trip, now)) {
-    return rideError('TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE);
-  }
-  return null;
+  return closedTripRefusal(trip, now);
 }
 
 /**
@@ -229,8 +257,9 @@ export class RideService {
           }
           return forkJoin({
             requests: this.http.get<RideRequest[]>(`${this.apiBaseUrl}/rideRequests?${ownedBy}`),
+            // Só a reserva confirmada impede o novo pedido; a cancelada (US11) não conta.
             reservations: this.http.get<Reservation[]>(
-              `${this.apiBaseUrl}/reservations?${ownedBy}`,
+              `${this.apiBaseUrl}/reservations?${ownedBy}&status=confirmed`,
             ),
           }).pipe(catchError(toRideFailed));
         }),
@@ -472,7 +501,14 @@ export class RideService {
     );
   }
 
-  /** Cancela automaticamente, sem punição, os outros pedidos ativos do passageiro com a mesma saída. */
+  /**
+   * Cancela automaticamente, sem punição, os outros pedidos ativos do passageiro com a mesma saída
+   * (CA5 da US08). Cada um ganha antes um cancelamento automático, sem autor, sem motivo e nunca
+   * tardio, mesmo faltando menos de 15 minutos: não nasce infração (CA9, RN19). A nova tentativa
+   * reaproveita o cancelamento já gravado e só muda o pedido que ainda está ativo.
+   *
+   * TODO #22: Sem transação: na E3, o registro e a mudança do pedido são uma única transação.
+   */
   private cancelOthersAtSameTime(
     request: RideRequest,
     trip: TripRecord,
@@ -503,13 +539,58 @@ export class RideService {
               if (toCancel.length === 0) {
                 return of([]);
               }
-              return forkJoin(
-                toCancel.map((other) => this.updateRequest(other.id, 'auto-cancelled', now)),
+              return this.saveAutomaticCancellations(toCancel, now).pipe(
+                switchMap(() =>
+                  forkJoin(
+                    toCancel.map((other) => this.updateRequest(other.id, 'auto-cancelled', now)),
+                  ),
+                ),
               );
             }),
           );
         }),
         catchError(toRideFailed),
+      );
+  }
+
+  /**
+   * Grava o cancelamento automático de cada pedido que ainda não tem um (CA9, CA10). Só reaproveita
+   * o registro automático: um manual interrompido é de outra operação.
+   */
+  private saveAutomaticCancellations(
+    requests: readonly RideRequest[],
+    now: Date,
+  ): Observable<unknown> {
+    const requestIds = idsFilter(requests.map((request) => request.id));
+    return this.http
+      .get<Cancellation[]>(`${this.apiBaseUrl}/cancellations?rideRequestId:in=${requestIds}`)
+      .pipe(
+        switchMap((saved) => {
+          const missing = requests.filter(
+            (request) =>
+              !saved.some(
+                (cancellation) =>
+                  cancellation.rideRequestId === request.id && cancellation.isAutomatic,
+              ),
+          );
+          if (missing.length === 0) {
+            return of([]);
+          }
+          return forkJoin(
+            missing.map((request) => {
+              const automatic: Omit<Cancellation, 'id'> = {
+                actorId: null,
+                rideRequestId: request.id,
+                tripId: null,
+                reason: null,
+                cancelledAt: now.toISOString(),
+                isAutomatic: true,
+                isLate: false,
+              };
+              return this.http.post<Cancellation>(`${this.apiBaseUrl}/cancellations`, automatic);
+            }),
+          );
+        }),
       );
   }
 
@@ -618,9 +699,10 @@ export class RideService {
   }
 
   /**
-   * Junta cada pedido à sua viagem e ao primeiro nome da outra pessoa, que `otherPersonId` aponta.
-   * O json-server não junta coleções, então os perfis são lidos de uma vez aqui. Pedido sem viagem
-   * ou sem perfil é dado inconsistente: defeito, não falha de conexão. Saída mais próxima primeiro.
+   * Junta cada pedido à sua viagem e ao primeiro nome da outra pessoa, que `otherPersonId` aponta,
+   * e o pedido cancelado a quem o cancelou e ao motivo (US11). O json-server não junta coleções,
+   * então os perfis e os cancelamentos são lidos de uma vez aqui. Pedido sem viagem ou sem perfil é
+   * dado inconsistente: defeito, não falha de conexão. Saída mais próxima primeiro.
    *
    * TODO #22: Na E3, uma consulta do Supabase com RLS traz a junção e só expõe o primeiro nome.
    */
@@ -642,8 +724,11 @@ export class RideService {
     });
     const personIds = idsFilter(pairs.map((pair) => pair.personId));
 
-    return this.http.get<ProfileRecord[]>(`${this.apiBaseUrl}/users?id:in=${personIds}`).pipe(
-      map((profiles) => {
+    return forkJoin({
+      profiles: this.http.get<ProfileRecord[]>(`${this.apiBaseUrl}/users?id:in=${personIds}`),
+      cancellations: this.cancellationsOf(requests),
+    }).pipe(
+      map(({ profiles, cancellations }) => {
         const firstNames = new Map(profiles.map((profile) => [profile.id, profile.firstName]));
         const now = this.clock();
         return pairs
@@ -661,7 +746,12 @@ export class RideService {
                 departureAt: trip.departureAt,
               },
               otherPersonFirstName: firstName,
-              situation: situationOf(request.status, trip.departureAt, now),
+              ...(request.status === 'cancelled'
+                ? shownCancellation(request, cancellations)
+                : {
+                    situation: situationOf(request.status, trip.departureAt, now),
+                    cancellationReason: null,
+                  }),
             };
           })
           .sort(
@@ -670,5 +760,27 @@ export class RideService {
           );
       }),
     );
+  }
+
+  /**
+   * Cancelamentos gravados que podem explicar os pedidos `cancelled`: os que têm o pedido como alvo
+   * e os que têm a viagem dele como alvo (o json-server não filtra "um ou outro" numa só leitura).
+   * Sem pedido cancelado, não lê nada.
+   *
+   * TODO #22: Na E3, a consulta do Supabase traz o cancelamento junto do pedido.
+   */
+  private cancellationsOf(requests: readonly RideRequest[]): Observable<Cancellation[]> {
+    const cancelled = requests.filter((request) => request.status === 'cancelled');
+    if (cancelled.length === 0) {
+      return of([]);
+    }
+    const requestIds = idsFilter(cancelled.map((request) => request.id));
+    const tripIds = idsFilter(cancelled.map((request) => request.tripId));
+    return forkJoin([
+      this.http.get<Cancellation[]>(
+        `${this.apiBaseUrl}/cancellations?rideRequestId:in=${requestIds}`,
+      ),
+      this.http.get<Cancellation[]>(`${this.apiBaseUrl}/cancellations?tripId:in=${tripIds}`),
+    ]).pipe(map(([ofRequests, ofTrips]) => [...ofRequests, ...ofTrips]));
   }
 }

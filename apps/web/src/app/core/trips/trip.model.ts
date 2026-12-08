@@ -23,7 +23,15 @@ export interface PublicTrip {
    * não mostrar "Solicitar carona" ao motorista sem expor o id dele; visitante recebe `false`.
    */
   isOwnTrip: boolean;
+  /**
+   * A viagem é uma ocorrência de programação recorrente (US11 CA4, CA5): o detalhe oferece
+   * "Apenas hoje" ao cancelar, sem expor o id da programação.
+   */
+  isRecurring: boolean;
 }
+
+/** Viagem agendada e futura que a pessoa da sessão oferece, em "Viagens que ofereço" (US11). */
+export type OfferedTrip = Pick<PublicTrip, 'id' | 'origin' | 'destination' | 'departureAt'>;
 
 export interface TripSearch {
   placeId: string;

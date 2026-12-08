@@ -8,6 +8,16 @@
     </div>
   }
 
+  @if (tripCancelledMessage(); as message) {
+    <div class="trip-detail-cancelled" role="status">
+      <p-message severity="success" [text]="message" />
+    </div>
+  } @else if (tripCancelError(); as message) {
+    <div class="trip-detail-cancel-alert" role="alert">
+      <p-message severity="error" [text]="message" />
+    </div>
+  }
+
   @if (trip(); as trip) {
     <dl class="trip-detail-info">
       <div class="trip-detail-item">
@@ -70,6 +80,25 @@
           </div>
         }
       </div>
+    }
+
+    @if (cancelButton(); as button) {
+      <div class="trip-detail-cancel">
+        <p-button
+          type="button"
+          label="Cancelar viagem"
+          severity="danger"
+          [outlined]="true"
+          [disabled]="button.disabled"
+          (onClick)="onCancelTrip()"
+        />
+      </div>
+      <app-cancel-reason-dialog
+        header="Cancelar viagem"
+        [(visible)]="cancelDialogVisible"
+        [offerOnlyToday]="trip.isRecurring"
+        (confirmed)="onConfirmCancelTrip($event)"
+      />
     }
 
     @defer (on viewport) {

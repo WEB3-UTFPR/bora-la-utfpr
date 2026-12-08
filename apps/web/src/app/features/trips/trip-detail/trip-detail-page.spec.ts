@@ -4,9 +4,10 @@ import { provideRouter, Router, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import {
   PUBLISHED_MESSAGE,
+  UNEXPECTED_TRIP_CANCEL_ERROR_MESSAGE,
   RIDE_REQUESTED_MESSAGE,
   TripDetailPage,
   UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE,
@@ -18,6 +19,11 @@ import { MockAuthAccount, User } from '../../../core/auth/auth.model';
 import { MockAuthData } from '../../../core/auth/mock-auth-data';
 import { hashPassword } from '../../../core/auth/password-hash';
 import { RideService } from '../../../core/rides/ride.service';
+import { CancellationService } from '../../../core/rides/cancellation.service';
+import {
+  CancellationResult,
+  CancellationServiceError,
+} from '../../../core/rides/cancellation.model';
 
 /*
  * O builder do Angular roda o Vitest com `isolate: false`: os arquivos de teste
@@ -75,6 +81,13 @@ const ALREADY_REQUESTED_MESSAGE = 'Você já tem um pedido ou reserva nesta viag
 const TRIP_FULL_MESSAGE = 'Não há mais vagas nesta viagem.';
 const RIDE_FAILED_MESSAGE =
   'Não foi possível concluir agora. Verifique sua conexão e tente de novo.';
+/** Textos da tabela "Mensagens exibidas" da spec da US11. */
+const TRIP_CANCELLED_MESSAGE = 'Viagem cancelada. Os passageiros foram avisados.';
+const INFRACTION_MESSAGE =
+  'Como faltavam menos de 15 minutos para a saída, foi registrada uma infração.';
+const INVALID_REASON_MESSAGE = 'Informe um motivo com pelo menos três palavras.';
+const TRIP_DEPARTED_MESSAGE = 'Encerrado: a viagem já saiu.';
+const ALREADY_CANCELLED_MESSAGE = 'Este compromisso já foi cancelado.';
 
 /** Tela de entrada de mentira: só o endereço importa aqui. */
 @Component({ template: '' })
@@ -519,7 +532,9 @@ describe('TripDetailPage', () => {
       httpMock
         .expectOne(`${API}/rideRequests?tripId=trip-1&passengerId=${user.id}`)
         .flush(requests);
-      httpMock.expectOne(`${API}/reservations?tripId=trip-1&passengerId=${user.id}`).flush([]);
+      httpMock
+        .expectOne(`${API}/reservations?tripId=trip-1&passengerId=${user.id}&status=confirmed`)
+        .flush([]);
     }
 
     function answerCreatedRequest(): void {
@@ -694,6 +709,252 @@ describe('TripDetailPage', () => {
       expect(alert?.textContent).toContain(UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE);
       expect(alert?.textContent).not.toContain(RIDE_FAILED_MESSAGE);
       expect(requestButton(root)?.disabled).toBe(false);
+    });
+  });
+
+  describe('"Cancelar viagem" (US11 CA3 a CA7, CA10, CA11)', () => {
+    const REASON = 'Carro quebrou na estrada';
+    let cancelTrip: ReturnType<typeof vi.fn<CancellationService['cancelTrip']>>;
+
+    beforeEach(() => {
+      cancelTrip = vi.fn<CancellationService['cancelTrip']>(() =>
+        of({ infractionRecorded: false }),
+      );
+      vi.spyOn(TestBed.inject(CancellationService), 'cancelTrip').mockImplementation(cancelTrip);
+    });
+
+    /** Abre o detalhe da viagem; `record` muda a viagem do teste (ex.: programação). */
+    async function openLoadedTrip(record: Record<string, unknown> = {}): Promise<HTMLElement> {
+      await openTrip();
+      httpMock.expectOne(`${API}/trips/trip-1`).flush({ ...TRIP_RECORD, ...record });
+      answerNoConfirmedReservations();
+      const root = await settle();
+      if (TestBed.inject(AuthService).isSignedIn() && user.id !== TRIP_RECORD.driverId) {
+        httpMock.expectOne(confirmedVehicleUrl()).flush([]);
+        return settle();
+      }
+      return root;
+    }
+
+    async function signInAsDriver(): Promise<void> {
+      await signIn({ user: { id: TRIP_RECORD.driverId } });
+    }
+
+    function cancelButton(root: HTMLElement): HTMLButtonElement | undefined {
+      return findButton(root, 'Cancelar viagem');
+    }
+
+    function dialog(root: HTMLElement): HTMLElement | null {
+      return root.querySelector<HTMLElement>('[role="dialog"]');
+    }
+
+    function statusText(root: HTMLElement, text: string): string | undefined {
+      return Array.from(root.querySelectorAll('[role="status"]'))
+        .map((element) => element.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+        .find((content) => content.includes(text));
+    }
+
+    function alertText(root: HTMLElement): string {
+      return Array.from(root.querySelectorAll('[role="alert"]'))
+        .map((element) => element.textContent ?? '')
+        .join(' ');
+    }
+
+    /** Abre a caixa do motivo, escreve o motivo, marca "Apenas hoje" se pedido e confirma. */
+    async function cancelWith(root: HTMLElement, reason: string, onlyToday = false): Promise<void> {
+      cancelButton(root)?.click();
+      await settle();
+      const box = dialog(root);
+      expect(box).toBeTruthy();
+      const field = box!.querySelector<HTMLTextAreaElement>('textarea')!;
+      field.value = reason;
+      field.dispatchEvent(new Event('input'));
+      field.dispatchEvent(new Event('blur'));
+      await settle();
+      if (onlyToday) {
+        box!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+        await settle();
+      }
+      findButton(box!, 'Confirmar cancelamento')?.click();
+      await settle();
+    }
+
+    /** Depois do cancelamento a página recarrega a viagem, que agora está cancelada. */
+    async function answerCancelledTrip(): Promise<HTMLElement> {
+      httpMock.expectOne(`${API}/trips/trip-1`).flush({ ...TRIP_RECORD, status: 'cancelled' });
+      return settle();
+    }
+
+    it('should offer "Cancelar viagem" only to the driver of the trip', async () => {
+      await signInAsDriver();
+      const root = await openLoadedTrip();
+
+      expect(cancelButton(root)?.disabled).toBe(false);
+      expect(dialog(root)).toBeNull();
+    });
+
+    it('should not offer "Cancelar viagem" to another person', async () => {
+      await signIn();
+      const root = await openLoadedTrip();
+
+      expect(root.textContent).toContain('Centro, Guarapuava');
+      expect(cancelButton(root)).toBeUndefined();
+    });
+
+    it('should not offer "Cancelar viagem" to a visitor', async () => {
+      const root = await openLoadedTrip();
+
+      expect(root.textContent).toContain('Centro, Guarapuava');
+      expect(cancelButton(root)).toBeUndefined();
+    });
+
+    it('should cancel a one-off trip without "Apenas hoje" and say the passengers were told (CA3)', async () => {
+      await signInAsDriver();
+      const root = await openLoadedTrip();
+
+      cancelButton(root)?.click();
+      await settle();
+      expect(dialog(root)?.textContent).not.toContain('Apenas hoje');
+      findButton(dialog(root)!, 'Voltar')?.click();
+      await settle();
+
+      await cancelWith(root, REASON);
+
+      expect(cancelTrip).toHaveBeenCalledWith('trip-1', REASON, false);
+      expect(dialog(root)).toBeNull();
+      await answerCancelledTrip();
+      expect(statusText(root, TRIP_CANCELLED_MESSAGE)).toBe(TRIP_CANCELLED_MESSAGE);
+      expect(cancelButton(root)).toBeUndefined();
+    });
+
+    it.each([
+      ['only this occurrence', true],
+      ['this occurrence and the next ones', false],
+    ])(
+      'should offer "Apenas hoje" on a recurring trip and cancel %s (CA4, CA5)',
+      async (_label, onlyToday) => {
+        await signInAsDriver();
+        const root = await openLoadedTrip({ recurringScheduleId: 'schedule-1' });
+
+        await cancelWith(root, REASON, onlyToday);
+
+        expect(cancelTrip).toHaveBeenCalledWith('trip-1', REASON, onlyToday);
+        await answerCancelledTrip();
+        expect(statusText(root, TRIP_CANCELLED_MESSAGE)).toBe(TRIP_CANCELLED_MESSAGE);
+      },
+    );
+
+    it('should offer "Apenas hoje" in the box of a recurring trip', async () => {
+      await signInAsDriver();
+      const root = await openLoadedTrip({ recurringScheduleId: 'schedule-1' });
+
+      cancelButton(root)?.click();
+      await settle();
+
+      expect(dialog(root)?.textContent).toContain('Apenas hoje');
+    });
+
+    it('should add the infraction warning to the message of a late cancellation (CA7)', async () => {
+      await signInAsDriver();
+      cancelTrip.mockReturnValue(of({ infractionRecorded: true }));
+      const root = await openLoadedTrip();
+
+      await cancelWith(root, REASON);
+      await answerCancelledTrip();
+
+      expect(statusText(root, TRIP_CANCELLED_MESSAGE)).toBe(
+        `${TRIP_CANCELLED_MESSAGE} ${INFRACTION_MESSAGE}`,
+      );
+    });
+
+    it('should not cancel with a reason shorter than three words and show the message in the box (CA6)', async () => {
+      await signInAsDriver();
+      const root = await openLoadedTrip();
+
+      await cancelWith(root, 'não vou');
+
+      expect(cancelTrip).not.toHaveBeenCalled();
+      expect(dialog(root)?.textContent).toContain(INVALID_REASON_MESSAGE);
+    });
+
+    it.each([
+      ['ALREADY_CANCELLED', ALREADY_CANCELLED_MESSAGE],
+      ['TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE],
+    ] as const)(
+      'should show "%s" when cancelling is barred and load the trip again (CA11)',
+      async (code, message) => {
+        await signInAsDriver();
+        cancelTrip.mockReturnValue(
+          throwError(() => ({ code, message }) satisfies CancellationServiceError),
+        );
+        const root = await openLoadedTrip();
+
+        await cancelWith(root, REASON);
+        await answerCancelledTrip();
+
+        expect(alertText(root)).toContain(message);
+        expect(root.textContent).toContain(UNAVAILABLE_MESSAGE);
+        expect(statusText(root, TRIP_CANCELLED_MESSAGE)).toBeUndefined();
+        expect(cancelButton(root)).toBeUndefined();
+      },
+    );
+
+    it('should disable "Cancelar viagem" while the cancellation is being sent (CA10)', async () => {
+      await signInAsDriver();
+      cancelTrip.mockReturnValue(new Subject<CancellationResult>());
+      const root = await openLoadedTrip();
+
+      await cancelWith(root, REASON);
+
+      expect(cancelButton(root)?.disabled).toBe(true);
+      cancelButton(root)?.click();
+      await settle();
+      expect(dialog(root)).toBeNull();
+      expect(cancelTrip).toHaveBeenCalledTimes(1);
+    });
+
+    it('should tell about a connection failure, keep the trip and let the driver try again (CA10)', async () => {
+      await signInAsDriver();
+      cancelTrip.mockReturnValueOnce(
+        throwError(
+          () =>
+            ({
+              code: 'RIDE_FAILED',
+              message: RIDE_FAILED_MESSAGE,
+            }) satisfies CancellationServiceError,
+        ),
+      );
+      const root = await openLoadedTrip();
+
+      await cancelWith(root, REASON);
+
+      httpMock.expectNone(`${API}/trips/trip-1`);
+      expect(alertText(root)).toContain(RIDE_FAILED_MESSAGE);
+      expect(root.textContent).toContain('3 vagas disponíveis');
+      expect(cancelButton(root)?.disabled).toBe(false);
+
+      await cancelWith(root, REASON);
+      await answerCancelledTrip();
+
+      expect(cancelTrip).toHaveBeenCalledTimes(2);
+      expect(alertText(root)).not.toContain(RIDE_FAILED_MESSAGE);
+      expect(statusText(root, TRIP_CANCELLED_MESSAGE)).toBe(TRIP_CANCELLED_MESSAGE);
+    });
+
+    it('should send an internal defect to the ErrorHandler with a generic message, not as a connection problem', async () => {
+      await signInAsDriver();
+      const defect = new TypeError('defeito');
+      cancelTrip.mockReturnValue(throwError(() => defect));
+      const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError');
+      handleError.mockImplementation(() => undefined);
+      const root = await openLoadedTrip();
+
+      await cancelWith(root, REASON);
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expect(alertText(root)).toContain(UNEXPECTED_TRIP_CANCEL_ERROR_MESSAGE);
+      expect(alertText(root)).not.toContain(RIDE_FAILED_MESSAGE);
+      expect(cancelButton(root)?.disabled).toBe(false);
     });
   });
 

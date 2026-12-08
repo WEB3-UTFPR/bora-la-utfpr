@@ -300,8 +300,8 @@ uma lista manual de endpoints. A troca da fonte altera somente a camada de dados
 | Conversa | `Conversation` | `id`, `rideRequestId`, `createdAt`, `closedAt` |
 | Participação e visibilidade individual no chat | `ConversationParticipant` | `conversationId`, `userId`, `deletedAt` |
 | Mensagem | `Message` | `id`, `conversationId`, `senderId`, `text`, `sentAt` |
-| Cancelamento | `Cancellation` | `id`, `actorId` (opcional), `tripId` ou `rideRequestId` (alvo), `reason`, `cancelledAt`, `isAutomatic` |
-| Cancelamento tardio | classificação de `Cancellation` conforme o PRD | `cancelledAt`, `isAutomatic`, responsável e horário da viagem |
+| Cancelamento | `Cancellation` | `id`, `actorId` (opcional), `tripId` ou `rideRequestId` (alvo), `reason` (opcional), `cancelledAt`, `isAutomatic`, `isLate` (US11) |
+| Cancelamento tardio | classificação de `Cancellation` conforme o PRD, gravada em `isLate` na primeira tentativa (US11) | `cancelledAt`, `isAutomatic`, `isLate`, responsável e horário da viagem |
 | Infração | `Infraction` | `id`, `userId`, `cancellationId`, `createdAt` |
 | Bloqueio temporário | `Block` | `id`, `userId`, `startsAt`, `endsAt`, `sequenceNumber` |
 | Sequência de recuperação | contador em `User` | `recoveryStreak`, conferido pelos registros de viagens |
@@ -436,6 +436,8 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US08 (#4) | `/trips` | `TripsPage`: vagas disponíveis = oferecidas − reservas confirmadas; viagem lotada sai da busca (RN27) | `TripService.search` (uma consulta `reservations?tripId:in=…&status=confirmed`) | `db.json`: `reservations` |
 | US08 (#4) | `/my-trips` | `MyTripsPage` (`features/my-trips/`), com `signedInGuard` e link "Minhas viagens" no menu: "Pedidos recebidos" (motorista: "Aceitar"/"Recusar") e "Meus pedidos" (passageiro: "Confirmar"/"Recusar" na última hora) | `RideService`: `listReceivedRequests`, `listMyRequests`, `accept`, `decline`, `confirm`, `refuse`; relógio injetável `RIDE_CLOCK` | `db.json`: `rideRequests`, `reservations`, `trips`, `users` |
 | US08 (#4) | `/auth/sign-in` | `SignIn` volta ao detalhe da viagem (`/trips/<id>`) também para conta pendente ou bloqueada; as demais páginas seguem a regra da US02 | — | — |
+| US11 (#7) | `/my-trips` | `MyTripsPage`: botão "Cancelar" em "Meus pedidos" (pendente e confirmado) com `CancelReasonDialog` (`shared/components/cancel-reason-dialog/`); situações "Cancelado por você", "Cancelado pelo passageiro: <motivo>" e "Viagem cancelada pelo motorista: <motivo>"; lista "Viagens que ofereço" com link para o detalhe | `CancellationService.cancelRequest` (`core/rides/`); `RideService.listMyRequests`/`listReceivedRequests` com `cancellationReason`; `TripService.listMyOfferedTrips` | `db.json`: `cancellations`, `infractions`, `users.infractionCount` |
+| US11 (#7) | `/trips/:tripId` | `TripDetailPage`: botão "Cancelar viagem" para o motorista, com "Apenas hoje" em viagem de programação (`PublicTrip.isRecurring`) | `CancellationService.cancelTrip(tripId, reason, onlyToday)` | `db.json`: `trips`, `rideRequests`, `reservations`, `cancellations`, `infractions` |
 
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. Desde a US02, veículos e
 viagens usam o perfil de quem entrou (`AuthService.currentUser`); sem sessão, nada é
@@ -491,6 +493,18 @@ só por `RideService.confirmedVehicle`, nunca pela `PublicTrip` (RN28). Conta de
 demonstração do passageiro, com a senha `demo1234`: `passageiro@demo.boralautfpr.com.br`
 (confirmada, perfil `user-demo-passenger`).
 
+Apoio da US11: todo cancelamento grava um `Cancellation` com um alvo só (o pedido ou a
+viagem). Pedido e reserva ganham o status `cancelled`; viagem cancelada é
+`status: 'cancelled'`. Cancelamento tardio (feito pela própria pessoa, numa carona com
+reserva confirmada, a menos de 15 minutos da saída) grava `isLate: true`, uma
+`Infraction` e o `infractionCount` recontado pelas infrações gravadas (`// TODO #14`:
+aviso, bloqueio e ciclo são da US12). Sem transação, a ordem é: cancelamento, infração,
+reservas, pedidos e, por último, a viagem; a nova tentativa reaproveita só o registro do
+mesmo tipo (manual ou automático) e não duplica nada (`// TODO #22`). Numa programação,
+sem "Apenas hoje", as ocorrências seguintes são canceladas antes da escolhida. O
+cancelamento automático da US08 grava `isAutomatic: true`, sem autor, motivo nem
+infração.
+
 ---
 
 ## 📅 7. Histórico
@@ -506,6 +520,7 @@ demonstração do passageiro, com a senha `demo1234`: `passageiro@demo.boralautf
 | 2026-12-06 | 1.6.0 | US02 implementada: `/auth/sign-in`, sessão em `bora-la.session` (`SessionStore`), guards de `/vehicles` e `/trips/new`, menu conectado e contas de demonstração; fim da pessoa fixa `user-demo-1`. |
 | 2026-12-06 | 1.7.0 | US03 implementada: `/auth/forgot-password` e `/auth/reset-password`, link "Esqueci minha senha?" na entrada, `passwordResetLinks` em `mockAuthAccounts` e `extractLinkToken` em `core/auth/`. |
 | 2026-12-06 | 1.8.0 | US08 implementada: `/my-trips` com pedidos recebidos e meus pedidos, botão "Solicitar carona" e placa/cor em `/trips/:tripId`, `RideService` (`core/rides/`), coleções `rideRequests` e `reservations` (com `tripId` e `passengerId` copiados), vagas descontadas na busca e conta `passageiro@` de demonstração. |
+| 2026-12-08 | 1.9.0 | US11 implementada: `CancellationService` (`core/rides/`), coleções `cancellations` e `infractions`, `isLate` no glossário de `Cancellation`, "Cancelar" em `/my-trips`, "Viagens que ofereço" e "Cancelar viagem" com "Apenas hoje" em `/trips/:tripId`. |
 
 ## Conferência das declarações exigidas pela disciplina
 

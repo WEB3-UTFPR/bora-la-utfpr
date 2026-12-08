@@ -7,6 +7,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import {
+  OFFERED_TRIPS_FAILED_MESSAGE,
   PLACE_UNAVAILABLE_MESSAGE,
   PLACES_FAILED_MESSAGE,
   PUBLISH_FAILED_MESSAGE,
@@ -18,6 +19,7 @@ import {
   TripService,
 } from './trip.service';
 import {
+  OfferedTrip,
   Place,
   PublicTrip,
   PublishedSchedule,
@@ -217,6 +219,7 @@ describe('TripService', () => {
         availableSeats: 3,
         route: baseRecord.route,
         isOwnTrip: false,
+        isRecurring: false,
         distanceMeters: 0,
         isNearby: true,
       },
@@ -535,6 +538,7 @@ describe('TripService', () => {
         availableSeats: 3,
         route: baseRecord.route,
         isOwnTrip: false,
+        isRecurring: false,
       });
       const exposed = outcome.trip as unknown as Record<string, unknown>;
       expect(exposed['vehicleId']).toBeUndefined();
@@ -650,6 +654,34 @@ describe('TripService', () => {
 
       expect(outcome.trip).toBeUndefined();
       expect(outcome.error).toEqual({ code: 'NETWORK_ERROR', message: SEARCH_FAILED_MESSAGE });
+    });
+
+    describe('isRecurring (US11 CA4, CA5)', () => {
+      function openTripWith(recurringScheduleId?: string | null): PublicTrip | undefined {
+        const outcome = fetchTrip('trip-1');
+        httpMock.expectOne('http://localhost:3000/trips/trip-1').flush({
+          ...baseRecord,
+          id: 'trip-1',
+          departureAt: localIso(2099, 0, 15, 7, 30),
+          ...(recurringScheduleId === undefined ? {} : { recurringScheduleId }),
+        });
+        answerTripReservations('trip-1', []);
+        return outcome.trip;
+      }
+
+      it('should mark an occurrence of a recurring schedule, without exposing the schedule id', () => {
+        const trip = openTripWith('schedule-1');
+
+        expect(trip?.isRecurring).toBe(true);
+        expect((trip as unknown as Record<string, unknown>)['recurringScheduleId']).toBeUndefined();
+      });
+
+      it.each([
+        ['null', null],
+        ['missing', undefined],
+      ])('should not mark a one-off trip as recurring (schedule id %s)', (_label, scheduleId) => {
+        expect(openTripWith(scheduleId)?.isRecurring).toBe(false);
+      });
     });
 
     describe('isOwnTrip (US08 CA11)', () => {
@@ -1266,6 +1298,107 @@ describe('TripService', () => {
       expect(found.map((trip) => trip.id)).toEqual(['trip-server-1']);
       expect(found[0].departureAt).toBe(occurrence.departureAt);
       expect(found[0].availableSeats).toBe(3);
+    });
+  });
+
+  describe('listMyOfferedTrips (US11)', () => {
+    const MY_TRIPS_URL = 'http://localhost:3000/trips?driverId=user-session-7&status=scheduled';
+
+    function list(): { trips?: OfferedTrip[]; error?: unknown } {
+      const outcome: { trips?: OfferedTrip[]; error?: unknown } = {};
+      service.listMyOfferedTrips().subscribe({
+        next: (trips) => (outcome.trips = trips),
+        error: (err: unknown) => (outcome.error = err),
+      });
+      return outcome;
+    }
+
+    it('should bring only the scheduled future trips of the person of the session, the nearest first', () => {
+      const outcome = list();
+
+      const req = httpMock.expectOne(MY_TRIPS_URL);
+      expect(req.request.method).toBe('GET');
+      req.flush([
+        {
+          ...baseRecord,
+          id: 'trip-later',
+          driverId: SESSION_USER.id,
+          departureAt: localIso(2099, 0, 20, 7, 30),
+        },
+        {
+          ...baseRecord,
+          id: 'trip-gone',
+          driverId: SESSION_USER.id,
+          departureAt: localIso(2099, 0, 15, 5, 59),
+        },
+        { ...baseRecord, id: 'trip-other-driver', departureAt: localIso(2099, 0, 16, 7, 30) },
+        {
+          ...baseRecord,
+          id: 'trip-cancelled',
+          driverId: SESSION_USER.id,
+          status: 'cancelled',
+          departureAt: localIso(2099, 0, 16, 7, 30),
+        },
+        {
+          ...baseRecord,
+          id: 'trip-sooner',
+          driverId: SESSION_USER.id,
+          departureAt: localIso(2099, 0, 15, 6, 30),
+        },
+      ]);
+
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.trips).toEqual([
+        {
+          id: 'trip-sooner',
+          origin: 'Centro, Guarapuava',
+          destination: 'UTFPR Campus Guarapuava',
+          departureAt: localIso(2099, 0, 15, 6, 30),
+        },
+        {
+          id: 'trip-later',
+          origin: 'Centro, Guarapuava',
+          destination: 'UTFPR Campus Guarapuava',
+          departureAt: localIso(2099, 0, 20, 7, 30),
+        },
+      ]);
+    });
+
+    it('should not list anything without a session, with no fixed person as fallback', () => {
+      signOut();
+
+      const outcome = list();
+
+      httpMock.expectNone((req) => req.url.startsWith('http://localhost:3000/trips'));
+      expect(outcome.trips).toBeUndefined();
+      expect(outcome.error).toBeInstanceOf(Error);
+    });
+
+    it.each([
+      ['network failure', (req: TestRequest) => req.error(new ProgressEvent('error'))],
+      [
+        'server failure (500)',
+        (req: TestRequest) =>
+          req.flush('Internal Server Error', { status: 500, statusText: 'Internal Server Error' }),
+      ],
+    ])('should normalize a %s into NETWORK_ERROR about the offered trips', (_label, fail) => {
+      const outcome = list();
+      fail(httpMock.expectOne(MY_TRIPS_URL));
+
+      expect(outcome.trips).toBeUndefined();
+      expect(outcome.error).toEqual({
+        code: 'NETWORK_ERROR',
+        message: OFFERED_TRIPS_FAILED_MESSAGE,
+      });
+    });
+
+    it('should let an error that is not HTTP pass through untouched', () => {
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(HttpClient), 'get').mockReturnValue(throwError(() => defect));
+
+      const outcome = list();
+
+      expect(outcome.error).toBe(defect);
     });
   });
 
