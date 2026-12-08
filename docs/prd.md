@@ -250,7 +250,7 @@ eu possa adaptar a oferta quando minha rotina ou meu veículo mudar.
 
 **Regras relacionadas:** RN07, RN12, RN13, RN14.
 
-### US11 — Cancelar pedidos, reservas e viagens · `Must Have` · `M` · Status: `Ready`
+### US11 — Cancelar pedidos, reservas e viagens · `Must Have` · `M` · Status: `Live`
 
 **Como** participante de uma carona, **eu quero** cancelar um compromisso informando
 o motivo **para que** eu possa avisar as outras pessoas e liberar a viagem ou a vaga.
