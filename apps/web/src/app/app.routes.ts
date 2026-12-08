@@ -27,6 +27,12 @@ export const routes: Routes = [
         loadChildren: () =>
           import('./features/vehicles/vehicles.routes').then((m) => m.vehiclesRoutes),
       },
+      {
+        path: 'my-trips',
+        // "Minhas viagens" (US08): só para quem entrou.
+        canActivate: [signedInGuard],
+        loadComponent: () => import('./features/my-trips/my-trips-page').then((m) => m.MyTripsPage),
+      },
     ],
   },
 ];

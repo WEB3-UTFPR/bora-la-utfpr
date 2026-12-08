@@ -39,6 +39,18 @@
     </li>
     @if (isSignedIn()) {
       <li class="nav-item">
+        <a
+          routerLink="/my-trips"
+          routerLinkActive="active"
+          #myTripsLink="routerLinkActive"
+          [attr.aria-current]="myTripsLink.isActive ? 'page' : null"
+          class="nav-link"
+          (click)="onLinkClick()"
+        >
+          Minhas viagens
+        </a>
+      </li>
+      <li class="nav-item">
         <span class="nav-user">{{ firstName() }}</span>
       </li>
       <li class="nav-item">

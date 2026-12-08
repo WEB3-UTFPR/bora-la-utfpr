@@ -298,8 +298,93 @@ button:focus-visible {
   color: var(--color-text);
 }
 
+.trip-detail-request {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.trip-detail-request-reason {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
 .trip-detail-alert,
 .trip-form-places-alert {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.my-trips-page,
+.my-trips-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.my-trips-page h1,
+.my-trips-section h2 {
+  margin: 0;
+}
+
+.my-trips-empty {
+  margin: 0;
+  padding: var(--space-lg);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.my-trips-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.my-trips-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-disabled);
+}
+
+.my-trips-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: var(--color-text);
+}
+
+.my-trips-person {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+}
+
+.my-trips-details {
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+}
+
+.my-trips-situation {
+  font-weight: 600;
+}
+
+.my-trips-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.my-trips-alert {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

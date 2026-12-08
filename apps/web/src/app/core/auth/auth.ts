@@ -207,7 +207,7 @@ export function deriveAccountPermissions(
   return {
     // TODO #9: a consulta de viagens será implementada na US07; aqui só a permissão.
     searchTrips: { allowed: true, reason: null },
-    // TODO #4: a solicitação de carona será implementada na US08.
+    // US08: o detalhe da viagem desliga "Solicitar carona" com este motivo e o RideService recusa o pedido.
     requestRide: {
       allowed,
       reason: allowed ? null : (blockedReason ?? 'Confirme seu e-mail para solicitar caronas.'),

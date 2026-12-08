@@ -30,7 +30,47 @@
         <dt>Vagas</dt>
         <dd>{{ trip.availableSeats | i18nPlural: seatsLabel }}</dd>
       </div>
+      @if (vehicle(); as vehicle) {
+        <div class="trip-detail-item">
+          <dt>Placa</dt>
+          <dd>{{ vehicle.licensePlate | licensePlate }}</dd>
+        </div>
+        <div class="trip-detail-item">
+          <dt>Cor</dt>
+          <dd>{{ vehicle.color }}</dd>
+        </div>
+      }
     </dl>
+
+    @if (vehicleFailed()) {
+      <div class="trip-detail-vehicle-alert" role="alert">
+        <p-message severity="error" [text]="vehicleFailedMessage" />
+        <p-button type="button" label="Tentar novamente" (onClick)="onRetryVehicle()" />
+      </div>
+    }
+
+    @if (requestButton(); as button) {
+      <div class="trip-detail-request">
+        <p-button
+          type="button"
+          label="Solicitar carona"
+          [disabled]="button.disabled"
+          (onClick)="onRequestRide()"
+        />
+        @if (button.reason) {
+          <p class="trip-detail-request-reason">{{ button.reason }}</p>
+        }
+        @if (rideRequest().status === 'sent') {
+          <div role="status">
+            <p-message severity="success" [text]="rideRequestedMessage" />
+          </div>
+        } @else if (rideRequestError(); as message) {
+          <div role="alert">
+            <p-message severity="error" [text]="message" />
+          </div>
+        }
+      </div>
+    }
 
     @defer (on viewport) {
       <app-trip-route-map [route]="trip.route" />

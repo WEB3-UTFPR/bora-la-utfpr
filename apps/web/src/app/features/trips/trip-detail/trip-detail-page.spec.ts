@@ -1,11 +1,23 @@
+import { Component, ErrorHandler } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { PUBLISHED_MESSAGE, TripDetailPage } from './trip-detail-page';
+import { firstValueFrom, of, throwError } from 'rxjs';
+import {
+  PUBLISHED_MESSAGE,
+  RIDE_REQUESTED_MESSAGE,
+  TripDetailPage,
+  UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE,
+} from './trip-detail-page';
 import { tripsRoutes } from '../trips.routes';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
+import { AuthService } from '../../../core/auth/auth';
+import { MockAuthAccount, User } from '../../../core/auth/auth.model';
+import { MockAuthData } from '../../../core/auth/mock-auth-data';
+import { hashPassword } from '../../../core/auth/password-hash';
+import { RideService } from '../../../core/rides/ride.service';
 
 /*
  * O builder do Angular roda o Vitest com `isolate: false`: os arquivos de teste
@@ -55,6 +67,27 @@ const MAP_FAILED_MESSAGE =
 const UNAVAILABLE_MESSAGE = 'Esta carona não está mais disponível.';
 const SEARCH_FAILED_MESSAGE =
   'Não foi possível buscar as caronas agora. Verifique sua conexão e tente novamente.';
+/** Textos da tabela "Mensagens exibidas" da spec da US08. */
+const PENDING_EMAIL_REASON = 'Confirme seu e-mail para solicitar caronas.';
+const BLOCKED_REASON =
+  'Sua conta está suspensa até 20/01/2099 12:00. Enquanto isso, você só pode consultar viagens.';
+const ALREADY_REQUESTED_MESSAGE = 'Você já tem um pedido ou reserva nesta viagem.';
+const TRIP_FULL_MESSAGE = 'Não há mais vagas nesta viagem.';
+const RIDE_FAILED_MESSAGE =
+  'Não foi possível concluir agora. Verifique sua conexão e tente de novo.';
+
+/** Tela de entrada de mentira: só o endereço importa aqui. */
+@Component({ template: '' })
+class SignInStub {}
+
+const PASSWORD = 'demo1234';
+const SALT = 'sal-trip-detail';
+
+/** Conta e perfil da pessoa que entra nos testes; o `AuthService` é o de verdade. */
+let account: MockAuthAccount;
+let user: User;
+/** Resumo da senha, calculado uma vez: um `await` a mais no `beforeEach` muda o tempo dos testes do mapa. */
+let passwordHash: string;
 
 function localIso(year: number, monthIndex: number, day: number, hour: number, minute = 0): string {
   return new Date(year, monthIndex, day, hour, minute).toISOString();
@@ -82,17 +115,56 @@ describe('TripDetailPage', () => {
   let httpMock: HttpTestingController;
   let harness: RouterTestingHarness;
 
+  beforeAll(async () => {
+    passwordHash = await hashPassword(PASSWORD, SALT);
+  });
+
   beforeEach(async () => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2099, 0, 15, 6, 0));
+    account = {
+      id: 'auth-1',
+      email: 'bia@exemplo.com',
+      emailConfirmedAt: '2099-01-01T10:00:00.000Z',
+      confirmationLinks: [],
+      lastMessage: null,
+      registrationId: 'registration-1',
+      passwordSalt: SALT,
+      passwordHash,
+      blockedUntil: null,
+    };
+    user = {
+      id: 'user-1',
+      firstName: 'Bia',
+      lastName: 'Lima',
+      authUserId: account.id,
+      recoveryStreak: 0,
+      infractionCount: 0,
+      blockCount: 0,
+    };
 
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
-        provideRouter([{ path: 'trips', children: tripsRoutes }], withComponentInputBinding()),
+        provideRouter(
+          [
+            { path: 'trips', children: tripsRoutes },
+            { path: 'auth/sign-in', component: SignInStub },
+          ],
+          withComponentInputBinding(),
+        ),
         provideHttpClient(),
         provideHttpClientTesting(),
+        // Só os dados simulados da conta são dublê: o AuthService decide sessão e permissões.
+        {
+          provide: MockAuthData,
+          useValue: {
+            findAccountByEmail: vi.fn(() => of(account)),
+            findUserByAuthUserId: vi.fn(() => of(user)),
+          },
+        },
       ],
     });
 
@@ -104,7 +176,15 @@ describe('TripDetailPage', () => {
     httpMock.verify();
     vi.useRealTimers();
     localStorage.clear();
+    sessionStorage.clear();
   });
+
+  /** Consulta das reservas confirmadas que o detalhe faz depois de `/trips/<id>`: nenhuma. */
+  function answerNoConfirmedReservations(): void {
+    httpMock
+      .expectOne('http://localhost:3000/reservations?tripId=trip-1&status=confirmed')
+      .flush([]);
+  }
 
   async function openTrip(): Promise<TripDetailPage> {
     const page = await harness.navigateByUrl('/trips/trip-1', TripDetailPage);
@@ -118,6 +198,42 @@ describe('TripDetailPage', () => {
     return harness.routeNativeElement as HTMLElement;
   }
 
+  const API = 'http://localhost:3000';
+
+  /** Entra com a conta do teste; `changes` muda e-mail, bloqueio ou o perfil antes. */
+  async function signIn(
+    changes: { account?: Partial<MockAuthAccount>; user?: Partial<User> } = {},
+  ): Promise<void> {
+    Object.assign(account, changes.account);
+    Object.assign(user, changes.user);
+    await firstValueFrom(
+      TestBed.inject(AuthService).signIn({
+        email: account.email,
+        password: PASSWORD,
+        rememberMe: false,
+      }),
+    );
+  }
+
+  /** Reserva confirmada de `passengerId` na viagem do teste, como gravada no json-server. */
+  function confirmedReservation(passengerId: string, index = 0): Record<string, unknown> {
+    return {
+      id: `reservation-${index}`,
+      rideRequestId: `request-${index}`,
+      tripId: 'trip-1',
+      passengerId,
+      confirmedAt: localIso(2099, 0, 14, 10, 0),
+      status: 'confirmed',
+      attendanceConfirmedAt: null,
+      participated: null,
+    };
+  }
+
+  /** Consulta da reserva confirmada da pessoa da sessão, para placa e cor (CA10). */
+  function confirmedVehicleUrl(): string {
+    return `${API}/reservations?tripId=trip-1&passengerId=${user.id}&status=confirmed`;
+  }
+
   function findButton(root: HTMLElement, text: string): HTMLButtonElement | undefined {
     return Array.from(root.querySelectorAll('button')).find((button) =>
       button.textContent?.includes(text),
@@ -129,6 +245,7 @@ describe('TripDetailPage', () => {
       await TestBed.inject(Router).navigateByUrl('/trips/trip-1', { state: { published: true } });
       harness.detectChanges();
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      answerNoConfirmedReservations();
       const root = await settle();
 
       const status = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
@@ -142,6 +259,7 @@ describe('TripDetailPage', () => {
     it('should not show the success message when the detail is opened from the search', async () => {
       await openTrip();
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      answerNoConfirmedReservations();
       const root = await settle();
 
       expect(root.textContent).toContain('Centro, Guarapuava');
@@ -154,11 +272,13 @@ describe('TripDetailPage', () => {
 
     expect(page.tripId()).toBe('trip-1');
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
   });
 
   it('should show origin, destination, date, departure time and available seats, without plate or color (CA4)', async () => {
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     const text = root.textContent ?? '';
@@ -217,6 +337,7 @@ describe('TripDetailPage', () => {
     await settle();
 
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     await settle();
 
     expect(root.querySelector('[role="alert"]')).toBeNull();
@@ -231,6 +352,7 @@ describe('TripDetailPage', () => {
     });
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const detail = await settle();
 
     const back = Array.from(detail.querySelectorAll('a')).find((link) =>
@@ -247,6 +369,9 @@ describe('TripDetailPage', () => {
       .expectOne('http://localhost:3000/places/place-centro')
       .flush({ id: 'place-centro', name: 'Centro', lat: -25.3935, lng: -51.4562 });
     httpMock.expectOne('http://localhost:3000/trips?direction=to-campus').flush([TRIP_RECORD]);
+    httpMock
+      .expectOne('http://localhost:3000/reservations?tripId:in=trip-1&status=confirmed')
+      .flush([]);
     const search = await settle();
 
     const results = search.querySelectorAll('.trip-result');
@@ -272,6 +397,7 @@ describe('TripDetailPage', () => {
     });
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     const back = backLink(root) as HTMLAnchorElement;
@@ -282,6 +408,7 @@ describe('TripDetailPage', () => {
   it('should keep the plain "Voltar para a busca" link when there is no remembered search', async () => {
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     const back = backLink(root) as HTMLAnchorElement;
@@ -297,6 +424,7 @@ describe('TripDetailPage', () => {
     });
     await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
     const root = await settle();
 
     expect(backLink(root)?.textContent?.trim()).toBe('Voltar para a busca');
@@ -306,6 +434,7 @@ describe('TripDetailPage', () => {
     async function openLoadedTrip(): Promise<HTMLElement> {
       await openTrip();
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+      answerNoConfirmedReservations();
       return settle();
     }
 
@@ -357,6 +486,374 @@ describe('TripDetailPage', () => {
       expect(root.textContent).toContain(MAP_FAILED_MESSAGE);
       expect(root.querySelector('app-trip-route-map')).toBeNull();
       expectTripInfoVisible(root);
+    });
+  });
+  describe('"Solicitar carona" (US08 CA1, CA9, CA11, CA12)', () => {
+    /** Abre o detalhe com a viagem do teste e `confirmed` reservas confirmadas. */
+    async function openLoadedTrip(confirmed = 0): Promise<HTMLElement> {
+      await openTrip();
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock
+        .expectOne(`${API}/reservations?tripId=trip-1&status=confirmed`)
+        .flush(
+          Array.from({ length: confirmed }, (_, index) =>
+            confirmedReservation(`user-passenger-${index}`, index),
+          ),
+        );
+      const root = await settle();
+      // Quem entrou e não é o motorista também consulta placa e cor (CA10): aqui não tem reserva.
+      if (TestBed.inject(AuthService).isSignedIn() && user.id !== TRIP_RECORD.driverId) {
+        httpMock.expectOne(confirmedVehicleUrl()).flush([]);
+        return settle();
+      }
+      return root;
+    }
+
+    function requestButton(root: HTMLElement): HTMLButtonElement | undefined {
+      return findButton(root, 'Solicitar carona');
+    }
+
+    /** Conferências do `RideService` antes de gravar: a viagem, os pedidos e as reservas da pessoa. */
+    function answerRideChecks(requests: unknown[] = []): void {
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock
+        .expectOne(`${API}/rideRequests?tripId=trip-1&passengerId=${user.id}`)
+        .flush(requests);
+      httpMock.expectOne(`${API}/reservations?tripId=trip-1&passengerId=${user.id}`).flush([]);
+    }
+
+    function answerCreatedRequest(): void {
+      const post = httpMock.expectOne({ method: 'POST', url: `${API}/rideRequests` });
+      post.flush({ id: 'request-new', ...post.request.body });
+    }
+
+    it('should send the request and say "Pedido enviado…", without changing the seats (CA1)', async () => {
+      await signIn();
+      const root = await openLoadedTrip();
+
+      const button = requestButton(root) as HTMLButtonElement;
+      expect(button).toBeTruthy();
+      expect(button.disabled).toBe(false);
+      button.click();
+      await settle();
+
+      answerRideChecks();
+      const post = httpMock.expectOne({ method: 'POST', url: `${API}/rideRequests` });
+      expect(post.request.body).toEqual(
+        expect.objectContaining({ tripId: 'trip-1', passengerId: user.id, status: 'pending' }),
+      );
+      post.flush({ id: 'request-new', ...post.request.body });
+      await settle();
+
+      const status = Array.from(root.querySelectorAll('[role="status"]')).find((element) =>
+        element.textContent?.includes(RIDE_REQUESTED_MESSAGE),
+      );
+      expect(status).toBeTruthy();
+      expect(RIDE_REQUESTED_MESSAGE).toBe(
+        'Pedido enviado. Acompanhe a resposta em Minhas viagens.',
+      );
+      expect(root.textContent).toContain('3 vagas disponíveis');
+      expect(root.textContent).not.toContain(RIDE_FAILED_MESSAGE);
+    });
+
+    it('should disable the button while the request is being sent (CA12)', async () => {
+      await signIn();
+      const root = await openLoadedTrip();
+
+      requestButton(root)?.click();
+      await settle();
+
+      expect(requestButton(root)?.disabled).toBe(true);
+      requestButton(root)?.click();
+      await settle();
+      // Um clique a mais durante o envio não começa outro pedido.
+      answerRideChecks();
+      answerCreatedRequest();
+    });
+
+    it('should take a visitor to /auth/sign-in with the trip as returnUrl, without requesting (CA11)', async () => {
+      const root = await openLoadedTrip();
+
+      const button = requestButton(root) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      button.click();
+      await settle();
+
+      const router = TestBed.inject(Router);
+      const url = router.parseUrl(router.url);
+      expect(url.root.children['primary']?.segments.map((segment) => segment.path)).toEqual([
+        'auth',
+        'sign-in',
+      ]);
+      expect(url.queryParams).toEqual({ returnUrl: '/trips/trip-1' });
+      httpMock.expectNone(`${API}/rideRequests`);
+    });
+
+    it.each([
+      ['pending e-mail', { emailConfirmedAt: null }, PENDING_EMAIL_REASON],
+      [
+        'blocked account',
+        { blockedUntil: new Date(2099, 0, 20, 12, 0).toISOString() },
+        BLOCKED_REASON,
+      ],
+    ])(
+      'should show the button disabled with the reason for a %s (CA11, RN03)',
+      async (_label, changes, reason) => {
+        await signIn({ account: changes });
+        const root = await openLoadedTrip();
+
+        const button = requestButton(root) as HTMLButtonElement;
+        expect(button).toBeTruthy();
+        expect(button.disabled).toBe(true);
+        expect(root.textContent).toContain(reason);
+      },
+    );
+
+    it('should not show the button to the driver of the trip (CA11)', async () => {
+      await signIn({ user: { id: TRIP_RECORD.driverId } });
+      const root = await openLoadedTrip();
+
+      expect(root.textContent).toContain('Centro, Guarapuava');
+      expect(requestButton(root)).toBeUndefined();
+    });
+
+    it('should show the button disabled with "Não há mais vagas nesta viagem." on a full trip', async () => {
+      await signIn();
+      const root = await openLoadedTrip(3);
+
+      expect(root.textContent).toContain('0 vagas disponíveis');
+      const button = requestButton(root) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(root.textContent).toContain(TRIP_FULL_MESSAGE);
+    });
+
+    it('should say the person already has a request or reservation, without creating another (CA9)', async () => {
+      await signIn();
+      const root = await openLoadedTrip();
+
+      requestButton(root)?.click();
+      await settle();
+      answerRideChecks([
+        {
+          id: 'request-old',
+          tripId: 'trip-1',
+          passengerId: user.id,
+          status: 'pending',
+          requestedAt: localIso(2099, 0, 14, 10, 0),
+          decidedAt: null,
+        },
+      ]);
+      await settle();
+
+      httpMock.expectNone({ method: 'POST', url: `${API}/rideRequests` });
+      const alert = root.querySelector('[role="alert"]') as HTMLElement;
+      expect(alert?.textContent).toContain(ALREADY_REQUESTED_MESSAGE);
+      expect(root.textContent).not.toContain(RIDE_REQUESTED_MESSAGE);
+    });
+
+    it('should tell about a failure and let the person try again (CA12)', async () => {
+      await signIn();
+      const root = await openLoadedTrip();
+
+      requestButton(root)?.click();
+      await settle();
+      httpMock.expectOne(`${API}/trips/trip-1`).error(new ProgressEvent('error'));
+      await settle();
+
+      const alert = root.querySelector('[role="alert"]') as HTMLElement;
+      expect(alert?.textContent).toContain(RIDE_FAILED_MESSAGE);
+      expect(root.textContent).toContain('3 vagas disponíveis');
+      const button = requestButton(root) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+
+      button.click();
+      await settle();
+      answerRideChecks();
+      answerCreatedRequest();
+      await settle();
+
+      expect(root.textContent).not.toContain(RIDE_FAILED_MESSAGE);
+      expect(root.textContent).toContain(RIDE_REQUESTED_MESSAGE);
+    });
+
+    it('should send an internal defect to the ErrorHandler with a generic message, not as a connection problem', async () => {
+      await signIn();
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(RideService), 'requestRide').mockReturnValue(
+        throwError(() => defect),
+      );
+      const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError');
+      handleError.mockImplementation(() => undefined);
+      const root = await openLoadedTrip();
+
+      requestButton(root)?.click();
+      await settle();
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      const alert = root.querySelector('[role="alert"]') as HTMLElement;
+      expect(alert?.textContent).toContain(UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE);
+      expect(alert?.textContent).not.toContain(RIDE_FAILED_MESSAGE);
+      expect(requestButton(root)?.disabled).toBe(false);
+    });
+  });
+
+  describe('plate and color for the confirmed passenger (US08 CA10)', () => {
+    const VEHICLE_RECORD = {
+      id: 'vehicle-other-user',
+      userId: 'user-demo-2',
+      licensePlate: 'XYZ9K88',
+      color: 'Branco',
+      passengerCapacity: 4,
+    };
+
+    /** Abre o detalhe com as reservas confirmadas da viagem (`passengerIds`). */
+    async function openWithReservations(passengerIds: string[] = []): Promise<HTMLElement> {
+      await openTrip();
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock
+        .expectOne(`${API}/reservations?tripId=trip-1&status=confirmed`)
+        .flush(passengerIds.map((passengerId, index) => confirmedReservation(passengerId, index)));
+      return settle();
+    }
+
+    function vehicleItems(root: HTMLElement): Record<string, string> {
+      const items: Record<string, string> = {};
+      root.querySelectorAll('.trip-detail-item').forEach((item) => {
+        const label = item.querySelector('dt')?.textContent?.trim() ?? '';
+        items[label] = item.querySelector('dd')?.textContent?.trim() ?? '';
+      });
+      return items;
+    }
+
+    function expectNoVehicle(root: HTMLElement): void {
+      const text = root.textContent ?? '';
+      expect(text).toContain('Centro, Guarapuava');
+      expect(text).not.toContain('XYZ9K88');
+      expect(text).not.toContain('Branco');
+      expect(vehicleItems(root)['Placa']).toBeUndefined();
+      expect(vehicleItems(root)['Cor']).toBeUndefined();
+    }
+
+    it('should show the full plate and the color to the passenger with a confirmed reservation', async () => {
+      await signIn();
+      await openWithReservations([user.id]);
+
+      httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock.expectOne(`${API}/vehicles/vehicle-other-user`).flush(VEHICLE_RECORD);
+      const root = await settle();
+
+      expect(vehicleItems(root)).toMatchObject({ Placa: 'XYZ9K88', Cor: 'Branco' });
+    });
+
+    it('should show plate and color to the confirmed passenger on a full trip', async () => {
+      await signIn();
+      await openWithReservations([user.id, 'user-passenger-1', 'user-passenger-2']);
+
+      httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock.expectOne(`${API}/vehicles/vehicle-other-user`).flush(VEHICLE_RECORD);
+      const root = await settle();
+
+      expect(root.textContent).toContain('0 vagas disponíveis');
+      expect(vehicleItems(root)).toMatchObject({ Placa: 'XYZ9K88', Cor: 'Branco' });
+    });
+
+    it('should not show plate or color to a visitor, without asking for them', async () => {
+      const root = await openWithReservations(['user-passenger-0']);
+
+      httpMock.expectNone((request) => request.url.includes('passengerId='));
+      httpMock.expectNone((request) => request.url.includes('/vehicles'));
+      expectNoVehicle(root);
+    });
+
+    it('should not show plate or color to the driver of another trip', async () => {
+      await signIn({ user: { id: 'user-demo-1' } });
+      await openWithReservations(['user-passenger-0']);
+
+      httpMock.expectOne(confirmedVehicleUrl()).flush([]);
+      const root = await settle();
+
+      httpMock.expectNone((request) => request.url.includes('/vehicles'));
+      expectNoVehicle(root);
+    });
+
+    it('should not show plate or color to a passenger whose request is still pending', async () => {
+      await signIn();
+      await openWithReservations();
+
+      // O pedido pendente não é reserva: a consulta das confirmadas dele volta vazia.
+      httpMock.expectOne(confirmedVehicleUrl()).flush([]);
+      const root = await settle();
+
+      httpMock.expectNone((request) => request.url.includes('/vehicles'));
+      expectNoVehicle(root);
+    });
+
+    it('should show an old-pattern plate formatted like the rest of the app', async () => {
+      await signIn();
+      await openWithReservations([user.id]);
+
+      httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock
+        .expectOne(`${API}/vehicles/vehicle-other-user`)
+        .flush({ ...VEHICLE_RECORD, licensePlate: 'ABC1234' });
+      const root = await settle();
+
+      expect(vehicleItems(root)).toMatchObject({ Placa: 'ABC-1234', Cor: 'Branco' });
+    });
+
+    it('should keep the trip and tell about the failure, with "Tentar novamente", when the query fails', async () => {
+      await signIn();
+      await openWithReservations([user.id]);
+
+      httpMock.expectOne(confirmedVehicleUrl()).error(new ProgressEvent('error'));
+      const root = await settle();
+
+      expectNoVehicle(root);
+      const alert = root.querySelector('.trip-detail-vehicle-alert[role="alert"]') as HTMLElement;
+      expect(alert?.textContent).toContain(RIDE_FAILED_MESSAGE);
+      expect(findButton(alert, 'Tentar novamente')).toBeDefined();
+      expect(root.textContent).toContain('Solicitar carona');
+    });
+
+    it('should ask only for plate and color again on "Tentar novamente" and show them', async () => {
+      await signIn();
+      await openWithReservations([user.id]);
+      httpMock.expectOne(confirmedVehicleUrl()).error(new ProgressEvent('error'));
+      const root = await settle();
+
+      const alert = root.querySelector('.trip-detail-vehicle-alert') as HTMLElement;
+      findButton(alert, 'Tentar novamente')?.click();
+      await settle();
+
+      // Só a consulta de placa e cor se repete: a viagem pública não é lida de novo.
+      httpMock.expectNone(`${API}/reservations?tripId=trip-1&status=confirmed`);
+      httpMock.expectOne(confirmedVehicleUrl()).flush([confirmedReservation(user.id)]);
+      httpMock.expectOne(`${API}/trips/trip-1`).flush(TRIP_RECORD);
+      httpMock.expectOne(`${API}/vehicles/vehicle-other-user`).flush(VEHICLE_RECORD);
+      await settle();
+
+      expect(vehicleItems(root)).toMatchObject({ Placa: 'XYZ9K88', Cor: 'Branco' });
+      expect(root.querySelector('.trip-detail-vehicle-alert')).toBeNull();
+      expect(root.textContent).not.toContain(RIDE_FAILED_MESSAGE);
+    });
+
+    it('should send an internal defect to the ErrorHandler, without plate, color or connection message', async () => {
+      await signIn();
+      const defect = new Error('defeito interno');
+      vi.spyOn(TestBed.inject(RideService), 'confirmedVehicle').mockReturnValue(
+        throwError(() => defect),
+      );
+      const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError');
+      handleError.mockImplementation(() => undefined);
+      const root = await openWithReservations([user.id]);
+
+      expect(handleError).toHaveBeenCalledWith(defect);
+      expectNoVehicle(root);
+      expect(root.querySelector('.trip-detail-vehicle-alert')).toBeNull();
+      expect(root.textContent).not.toContain(RIDE_FAILED_MESSAGE);
     });
   });
 });

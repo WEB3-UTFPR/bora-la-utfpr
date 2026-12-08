@@ -1,7 +1,16 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  ErrorHandler,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { DatePipe, I18nPluralPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
@@ -9,8 +18,43 @@ import { PublicTrip, TripServiceError } from '../../../core/trips/trip.model';
 import { TripService } from '../../../core/trips/trip.service';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { TripRouteMap } from '../trip-route-map/trip-route-map';
+import { AuthService } from '../../../core/auth/auth';
+import {
+  ConfirmedVehicle,
+  isRideServiceError,
+  RIDE_FAILED_MESSAGE,
+  RideService,
+  TRIP_FULL_MESSAGE,
+} from '../../../core/rides/ride.service';
+import { LicensePlatePipe } from '../../../shared/pipes/license-plate.pipe';
 
 export const PUBLISHED_MESSAGE = 'Viagem publicada!';
+
+/** Texto da spec da US08 ("Mensagens exibidas"). */
+export const RIDE_REQUESTED_MESSAGE = 'Pedido enviado. Acompanhe a resposta em Minhas viagens.';
+
+export const UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE =
+  'Algo deu errado ao solicitar a carona. Toque em "Solicitar carona" de novo.';
+
+/** Andamento do pedido de carona feito nesta tela (US08). */
+type RideRequestState =
+  | { status: 'idle' }
+  | { status: 'sending' }
+  | { status: 'sent' }
+  | { status: 'failed'; message: string };
+
+/** Como o botão "Solicitar carona" aparece; `null` quando não aparece (a viagem é da pessoa). */
+interface RequestButton {
+  disabled: boolean;
+  /** Motivo do botão desligado, mostrado junto dele (CA11, RN03). */
+  reason: string | null;
+}
+
+/** Consulta de placa e cor (CA10): `failed` só quando a fonte de dados falhou (`RIDE_FAILED`). */
+type VehicleState =
+  | { status: 'none' }
+  | { status: 'loaded'; vehicle: ConfirmedVehicle }
+  | { status: 'failed' };
 
 type TripDetailState =
   | { status: 'loading' }
@@ -20,11 +64,16 @@ type TripDetailState =
 
 @Component({
   selector: 'app-trip-detail-page',
-  imports: [DatePipe, I18nPluralPipe, RouterLink, Button, Message, TripRouteMap],
+  imports: [DatePipe, I18nPluralPipe, LicensePlatePipe, RouterLink, Button, Message, TripRouteMap],
   templateUrl: './trip-detail-page.html',
 })
 export class TripDetailPage {
   private readonly tripService = inject(TripService);
+  private readonly rideService = inject(RideService);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly errorHandler = inject(ErrorHandler);
+  private readonly destroyRef = inject(DestroyRef);
   /** Mesmo store da busca: as duas telas, sem relação pai/filho, conversam por ele (ID15). */
   private readonly tripSearchStore = inject(TripSearchStore);
 
@@ -33,7 +82,7 @@ export class TripDetailPage {
    * "Viagem publicada!". Quem abre pela busca não vê.
    */
   protected readonly published =
-    inject(Router).currentNavigation()?.extras.state?.['published'] === true;
+    this.router.currentNavigation()?.extras.state?.['published'] === true;
   protected readonly publishedMessage = PUBLISHED_MESSAGE;
 
   /** Vem do parâmetro `:tripId` da URL (withComponentInputBinding). */
@@ -64,6 +113,81 @@ export class TripDetailPage {
     return state.status === 'failed' ? state.error : null;
   });
 
+  private readonly vehicleReload = signal<number>(0);
+
+  /**
+   * Placa e cor do veículo, só para o passageiro com reserva confirmada antes da saída (CA10). O
+   * visitante e o motorista da viagem não consultam. Sem reserva confirmada, nada aparece. Falha
+   * da fonte de dados mostra a mensagem com "Tentar novamente", que refaz só esta consulta;
+   * defeito interno vai para o `ErrorHandler` e nada aparece.
+   */
+  private readonly vehicleState = toSignal(
+    combineLatest([toObservable(this.trip), toObservable(this.vehicleReload)]).pipe(
+      switchMap(([trip]) =>
+        trip && !trip.isOwnTrip && this.authService.isSignedIn()
+          ? this.rideService.confirmedVehicle(trip.id).pipe(
+              map(
+                (vehicle): VehicleState =>
+                  vehicle ? { status: 'loaded', vehicle } : { status: 'none' },
+              ),
+              catchError((error: unknown) => {
+                if (isRideServiceError(error)) {
+                  return of<VehicleState>({ status: 'failed' });
+                }
+                this.errorHandler.handleError(error);
+                return of<VehicleState>({ status: 'none' });
+              }),
+            )
+          : of<VehicleState>({ status: 'none' }),
+      ),
+    ),
+    { initialValue: { status: 'none' } as VehicleState },
+  );
+
+  protected readonly vehicle = computed<ConfirmedVehicle | null>(() => {
+    const state = this.vehicleState();
+    return state.status === 'loaded' ? state.vehicle : null;
+  });
+  protected readonly vehicleFailed = computed<boolean>(
+    () => this.vehicleState().status === 'failed',
+  );
+  protected readonly vehicleFailedMessage = RIDE_FAILED_MESSAGE;
+
+  /** Pedido feito nesta viagem; abrir outra viagem na mesma tela recomeça do zero. */
+  protected readonly rideRequest = linkedSignal<string, RideRequestState>({
+    source: this.tripId,
+    computation: () => ({ status: 'idle' }),
+  });
+  protected readonly rideRequestedMessage = RIDE_REQUESTED_MESSAGE;
+  /** Mensagem da última tentativa que falhou (CA9, CA12); some ao tentar de novo. */
+  protected readonly rideRequestError = computed<string | null>(() => {
+    const request = this.rideRequest();
+    return request.status === 'failed' ? request.message : null;
+  });
+
+  /**
+   * "Solicitar carona" (CA11): some na viagem da própria pessoa; desligado, com o motivo, sem vaga
+   * ou para conta pendente ou bloqueada (RN03); desligado durante o envio (CA12) e depois do
+   * pedido enviado. Visitante vê o botão ligado e é levado à entrada.
+   */
+  protected readonly requestButton = computed<RequestButton | null>(() => {
+    const trip = this.trip();
+    if (!trip || trip.isOwnTrip) {
+      return null;
+    }
+    if (trip.availableSeats === 0) {
+      return { disabled: true, reason: TRIP_FULL_MESSAGE };
+    }
+    if (this.authService.isSignedIn()) {
+      const permission = this.authService.permissions().requestRide;
+      if (!permission.allowed) {
+        return { disabled: true, reason: permission.reason };
+      }
+    }
+    const status = this.rideRequest().status;
+    return { disabled: status === 'sending' || status === 'sent', reason: null };
+  });
+
   /** "Voltar para a busca em <local>" quando há busca lembrada com o nome do local. */
   protected readonly backLabel = computed<string>(() => {
     const placeName = this.tripSearchStore.lastSearch()?.placeName;
@@ -77,6 +201,45 @@ export class TripDetailPage {
 
   onRetry(): void {
     this.reload.update((count) => count + 1);
+  }
+
+  /** Refaz só a consulta de placa e cor; a viagem continua na tela. */
+  onRetryVehicle(): void {
+    this.vehicleReload.update((count) => count + 1);
+  }
+
+  /** Visitante vai para a entrada e volta para esta viagem (CA11); quem entrou faz o pedido (CA1). */
+  onRequestRide(): void {
+    if (this.requestButton()?.disabled !== false) {
+      return;
+    }
+    if (!this.authService.isSignedIn()) {
+      void this.router.navigate(['/auth/sign-in'], {
+        queryParams: { returnUrl: this.router.url },
+      });
+      return;
+    }
+    this.rideRequest.set({ status: 'sending' });
+    this.rideService
+      .requestRide(this.tripId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.rideRequest.set({ status: 'sent' }),
+        error: (error: unknown) =>
+          this.rideRequest.set({ status: 'failed', message: this.toRideMessage(error) }),
+      });
+  }
+
+  /**
+   * Erro normalizado do `RideService` mostra a própria mensagem (CA9, CA12). Defeito interno vai
+   * para o `ErrorHandler` e a tela mostra uma mensagem genérica, sem fingir falha de conexão.
+   */
+  private toRideMessage(error: unknown): string {
+    if (isRideServiceError(error)) {
+      return error.message;
+    }
+    this.errorHandler.handleError(error);
+    return UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE;
   }
 
   private loadTrip(tripId: string): Observable<TripDetailState> {

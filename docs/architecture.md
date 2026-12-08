@@ -295,7 +295,7 @@ uma lista manual de endpoints. A troca da fonte altera somente a camada de dados
 | Viagem ou ocorrência | `Trip` | `id`, `driverId`, `vehicleId`, `origin`, `destination`, `route`, `departureAt`, `offeredSeats`, `status`, `meetingAddress` (endereço de encontro, US05), `recurringScheduleId` (opcional) |
 | Programação recorrente | `RecurringSchedule` | `id`, `driverId`, `vehicleId`, `origin`, `destination`, `route`, `direction`, `meetingAddress`, `offeredSeats`, `startDate`, `endDate`, `weeklyDepartureTimes` (dias da semana de 1 a 6 e seus horários, US06) |
 | Solicitação | `RideRequest` | `id`, `tripId`, `passengerId`, `status`, `requestedAt`, `decidedAt` |
-| Reserva confirmada | `Reservation` | `id`, `rideRequestId`, `confirmedAt`, `status`, `attendanceConfirmedAt`, `participated` |
+| Reserva confirmada | `Reservation` | `id`, `rideRequestId`, `tripId`, `passengerId`, `confirmedAt`, `status`, `attendanceConfirmedAt`, `participated` |
 | Carona | participação representada por `Reservation` | vínculo com passageiro e viagem via `rideRequestId` |
 | Conversa | `Conversation` | `id`, `rideRequestId`, `createdAt`, `closedAt` |
 | Participação e visibilidade individual no chat | `ConversationParticipant` | `conversationId`, `userId`, `deletedAt` |
@@ -321,7 +321,9 @@ Cada ocorrência é uma `Trip` independente, ligada à programação que a gerou
 
 Os atributos de `RideRequest` e `Reservation` foram confirmados pela equipe.
 Uma solicitação pode gerar no máximo uma reserva, vinculada por `rideRequestId`
-único. A viagem e o passageiro da reserva são obtidos pela solicitação de origem.
+único. A viagem e o passageiro da reserva vêm da solicitação de origem; desde a US08,
+`tripId` e `passengerId` também são copiados na reserva, porque o json-server não
+junta coleções e a contagem de vagas precisa ser uma consulta só (`// TODO #22`).
 `attendanceConfirmedAt` registra a confirmação final de presença;
 `participated` registra a participação apurada na conclusão da viagem.
 
@@ -430,6 +432,10 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US03 (#15) | `/auth/sign-in` | `SignIn` ganha o link "Esqueci minha senha?" | — | — |
 | US03 (#15) | `/auth/forgot-password` | `ForgotPassword` (`features/auth/forgot-password/`): e-mail, a mesma frase com ou sem conta e a caixa de entrada simulada | `AuthService.requestPasswordReset` (`GET /mockAuthAccounts?email=`; com conta, `MockAuthData.issuePasswordResetLink` num único `PATCH`); `extractLinkToken` (`core/auth/link-token.ts`) | `db.json`: `mockAuthAccounts` com `passwordResetLinks` (opcional: `token`, `issuedAt`, `expiresAt`, `status`) |
 | US03 (#15) | `/auth/reset-password?token=` | `ResetPassword` (`features/auth/reset-password/`): confere o link ao abrir; nova senha e confirmação | `AuthService.checkPasswordResetToken`, `AuthService.resetPassword` (sal e resumo novos e link `used` num único `PATCH`; códigos `RESET_CHECK_FAILED`, `RESET_FAILED`, `RESET_UNKNOWN`) | idem |
+| US08 (#4) | `/trips/:tripId` | `TripDetailPage` ganha o botão "Solicitar carona" (visitante vai a `/auth/sign-in?returnUrl=`; pendente, bloqueado ou viagem lotada veem o botão desligado com o motivo; sem botão na própria viagem) e, para o passageiro com reserva confirmada, placa (com `LicensePlatePipe`) e cor | `RideService` (`core/rides/`): `requestRide`, `confirmedVehicle`, `isRideServiceError`; `TripService.getPublicTrip` desconta as reservas confirmadas e devolve `isOwnTrip` (sem expor `driverId`) | `db.json`: coleções `rideRequests` e `reservations`; `vehicles` |
+| US08 (#4) | `/trips` | `TripsPage`: vagas disponíveis = oferecidas − reservas confirmadas; viagem lotada sai da busca (RN27) | `TripService.search` (uma consulta `reservations?tripId:in=…&status=confirmed`) | `db.json`: `reservations` |
+| US08 (#4) | `/my-trips` | `MyTripsPage` (`features/my-trips/`), com `signedInGuard` e link "Minhas viagens" no menu: "Pedidos recebidos" (motorista: "Aceitar"/"Recusar") e "Meus pedidos" (passageiro: "Confirmar"/"Recusar" na última hora) | `RideService`: `listReceivedRequests`, `listMyRequests`, `accept`, `decline`, `confirm`, `refuse`; relógio injetável `RIDE_CLOCK` | `db.json`: `rideRequests`, `reservations`, `trips`, `users` |
+| US08 (#4) | `/auth/sign-in` | `SignIn` volta ao detalhe da viagem (`/trips/<id>`) também para conta pendente ou bloqueada; as demais páginas seguem a regra da US02 | — | — |
 
 Apoio da US04: `LicensePlatePipe` em `shared/pipes/`. Desde a US02, veículos e
 viagens usam o perfil de quem entrou (`AuthService.currentUser`); sem sessão, nada é
@@ -473,6 +479,18 @@ Apoio da US03: o link de recuperação é simulado como o de confirmação da US
 `lastMessage` da US01 não é tocado. A troca grava a senha nova e o link como usado
 no mesmo `PATCH`, não conecta a pessoa e não muda `emailConfirmedAt` nem `blockedUntil`.
 
+Apoio da US08: o pedido é um `RideRequest` (`pending`, `awaiting-confirmation`,
+`accepted`, `declined`, `auto-cancelled`); a situação "Encerrado: a viagem já saiu" é
+calculada na hora de mostrar, nunca gravada. Com mais de 15 minutos, o aceite cria a
+`Reservation`; com 15 minutos ou menos, o pedido espera a confirmação do passageiro, que
+grava `attendanceConfirmedAt`. Ao confirmar, os outros pedidos ativos do passageiro no
+mesmo horário viram `auto-cancelled`. Sem transação no json-server, aceite e
+confirmação gravam em sequência e a nova tentativa completa o que ficou pela metade sem
+duplicar a reserva (`// TODO #22`, operação atômica no Supabase na E3). Placa e cor saem
+só por `RideService.confirmedVehicle`, nunca pela `PublicTrip` (RN28). Conta de
+demonstração do passageiro, com a senha `demo1234`: `passageiro@demo.boralautfpr.com.br`
+(confirmada, perfil `user-demo-passenger`).
+
 ---
 
 ## 📅 7. Histórico
@@ -487,6 +505,7 @@ no mesmo `PATCH`, não conecta a pessoa e não muda `emailConfirmedAt` nem `bloc
 | 2026-12-06 | 1.5.0 | US06 implementada: programação recorrente em `/trips/new`, coleção `recurringSchedules`, `TripService.publishSchedule` e `direction`/`meetingAddress` no glossário de `RecurringSchedule`. |
 | 2026-12-06 | 1.6.0 | US02 implementada: `/auth/sign-in`, sessão em `bora-la.session` (`SessionStore`), guards de `/vehicles` e `/trips/new`, menu conectado e contas de demonstração; fim da pessoa fixa `user-demo-1`. |
 | 2026-12-06 | 1.7.0 | US03 implementada: `/auth/forgot-password` e `/auth/reset-password`, link "Esqueci minha senha?" na entrada, `passwordResetLinks` em `mockAuthAccounts` e `extractLinkToken` em `core/auth/`. |
+| 2026-12-06 | 1.8.0 | US08 implementada: `/my-trips` com pedidos recebidos e meus pedidos, botão "Solicitar carona" e placa/cor em `/trips/:tripId`, `RideService` (`core/rides/`), coleções `rideRequests` e `reservations` (com `tripId` e `passengerId` copiados), vagas descontadas na busca e conta `passageiro@` de demonstração. |
 
 ## Conferência das declarações exigidas pela disciplina
 

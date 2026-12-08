@@ -26,6 +26,8 @@ export const UNEXPECTED_SIGN_IN_ERROR_MESSAGE =
   'Algo deu errado ao entrar. Confira os dados e toque em "Acessar plataforma" de novo.';
 
 const DEFAULT_DESTINATION = '/trips';
+/** Detalhe de uma viagem (`/trips/<id>`, página pública); `/trips/new` é tela de motorista. */
+const TRIP_DETAIL_PATH = /^\/trips\/(?!new(?:[/?#]|$))[^/?#]+(?:[?#].*)?$/;
 const EXPECTED_SIGN_IN_ERROR_CODES: readonly string[] = ['INVALID_CREDENTIALS', 'SIGN_IN_FAILED'];
 
 export interface SignInForm {
@@ -143,10 +145,15 @@ export class SignIn {
       });
   }
 
-  // Pendente ou bloqueada vai para a busca; os avisos são da TripsPage.
+  // Quem pode dirigir volta para o returnUrl. Pendente ou bloqueada só volta para o detalhe
+  // de uma viagem (US04 CA11: lá vê o botão desligado com o motivo); nas demais páginas vai
+  // para a busca, onde a TripsPage mostra os avisos (US02).
   private destination(): string {
     const returnUrl = this.returnUrl();
-    return this.authService.canDrive() && isInternalPath(returnUrl)
+    if (!isInternalPath(returnUrl)) {
+      return DEFAULT_DESTINATION;
+    }
+    return this.authService.canDrive() || TRIP_DETAIL_PATH.test(returnUrl)
       ? returnUrl
       : DEFAULT_DESTINATION;
   }

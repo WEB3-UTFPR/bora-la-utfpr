@@ -68,6 +68,15 @@ describe('TripsPage', () => {
     localStorage.clear();
   });
 
+  /** Consulta das reservas confirmadas que a busca faz depois de `/trips`: nenhuma, vagas intactas. */
+  function answerNoConfirmedReservations(...tripIds: string[]): void {
+    httpMock
+      .expectOne(
+        `http://localhost:3000/reservations?tripId:in=${tripIds.join(',')}&status=confirmed`,
+      )
+      .flush([]);
+  }
+
   it('should offer the reference places and default the date to today', async () => {
     const fixture = TestBed.createComponent(TripsPage);
     fixture.detectChanges();
@@ -136,6 +145,7 @@ describe('TripsPage', () => {
         status: 'scheduled',
       },
     ]);
+    answerNoConfirmedReservations('trip-1', 'trip-2');
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -185,6 +195,7 @@ describe('TripsPage', () => {
         status: 'scheduled',
       },
     ]);
+    answerNoConfirmedReservations('trip-1');
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -242,6 +253,7 @@ describe('TripsPage', () => {
         ],
       },
     ]);
+    answerNoConfirmedReservations('trip-far', 'trip-near');
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -345,6 +357,7 @@ describe('TripsPage', () => {
         status: 'scheduled',
       },
     ]);
+    answerNoConfirmedReservations('trip-back');
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -420,6 +433,7 @@ describe('TripsPage', () => {
         status: 'scheduled',
       },
     ]);
+    answerNoConfirmedReservations('trip-broken');
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -511,6 +525,7 @@ describe('TripsPage', () => {
           status: 'scheduled',
         },
       ]);
+      answerNoConfirmedReservations('trip-back');
       fixture.detectChanges();
       await fixture.whenStable();
 
@@ -554,6 +569,7 @@ describe('TripsPage', () => {
           recurringScheduleId: 'schedule-server-1',
         },
       ]);
+      answerNoConfirmedReservations('trip-first');
       harness.detectChanges();
       await harness.fixture.whenStable();
       return harness.routeNativeElement as HTMLElement;

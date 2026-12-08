@@ -338,13 +338,36 @@ describe('SignIn (US02, Tarefa 4 — Tela de entrada)', () => {
       },
     );
 
-    it('goes to /trips when the account cannot drive (pending or blocked), even with returnUrl', async () => {
+    async function signInWithoutDriving(returnUrl: string): Promise<void> {
       signIn.mockReturnValue(of(SIGNED_IN_USER));
       canDrive.set(false);
-      fixture.componentRef.setInput('returnUrl', '/vehicles');
+      fixture.componentRef.setInput('returnUrl', returnUrl);
       await fillValidForm();
-
       await submit();
+    }
+
+    it.each(['/vehicles', '/trips/new', '/trips/new?from=menu'])(
+      'goes to /trips when the account cannot drive (pending or blocked), even with returnUrl "%s"',
+      async (url) => {
+        await signInWithoutDriving(url);
+
+        expect(router.navigateByUrl).toHaveBeenCalledWith('/trips');
+      },
+    );
+
+    // US04 CA11: quem tocou em "Solicitar carona" volta para a viagem e lá vê o botão
+    // desligado com o motivo (e-mail pendente ou conta bloqueada).
+    it.each(['e-mail pendente', 'conta bloqueada'])(
+      'goes back to the trip detail in returnUrl even when the account cannot drive (%s)',
+      async () => {
+        await signInWithoutDriving('/trips/trip-1');
+
+        expect(router.navigateByUrl).toHaveBeenCalledWith('/trips/trip-1');
+      },
+    );
+
+    it('still ignores a returnUrl that is not an internal path when the account cannot drive', async () => {
+      await signInWithoutDriving('//malicioso.example/trips/trip-1');
 
       expect(router.navigateByUrl).toHaveBeenCalledWith('/trips');
     });
