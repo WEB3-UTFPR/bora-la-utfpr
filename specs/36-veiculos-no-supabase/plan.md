@@ -39,7 +39,7 @@
   - Arquivos previstos: `features/trips/trip-detail/trip.resolver.ts` (+ spec), `features/trips/trips.routes.ts`, `features/trips/trip-detail/trip-detail-page.ts`
   - Ampliada em 08/12 (decisão do Gabriel): só a viagem que **não existe** (404 do json-server) vai para a 404. A cancelada, a lotada e a que já saiu continuam com "Esta carona não está mais disponível" (US07 CA5). Para isso, `getPublicTrip` ganha um código de erro próprio para viagem inexistente. Arquivos: `core/trips/trip.model.ts`, `core/trips/trip.service.ts` (+ spec).
 
-- [ ] **Tarefa 6 — Aviso de sem conexão**
+- [x] **Tarefa 6 — Aviso de sem conexão**
   - Cobre: CA8
   - Teste primeiro: disparar o evento `offline` mostra "Você está sem conexão"; disparar `online` esconde o aviso.
   - Arquivos previstos: `core/connectivity/connectivity.service.ts` (+ spec), `shared/layout/app-shell/*`
