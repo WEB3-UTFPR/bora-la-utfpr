@@ -138,6 +138,12 @@ const UNAVAILABLE_ERROR: TripServiceError = {
   message: TRIP_UNAVAILABLE_MESSAGE,
 };
 
+/** Viagem que não existe: mesma mensagem, código próprio para o resolver ir à 404 (#36 CA7). */
+const NOT_FOUND_ERROR: TripServiceError = {
+  code: 'TRIP_NOT_FOUND',
+  message: TRIP_UNAVAILABLE_MESSAGE,
+};
+
 const OFFERED_TRIPS_FAILED_ERROR: TripServiceError = {
   code: 'NETWORK_ERROR',
   message: OFFERED_TRIPS_FAILED_MESSAGE,
@@ -249,6 +255,7 @@ function reconcile(
 const TRIP_ERROR_CODES: readonly string[] = [
   'NETWORK_ERROR',
   'TRIP_UNAVAILABLE',
+  'TRIP_NOT_FOUND',
   'PLACE_UNAVAILABLE',
   'PUBLISH_FAILED',
   'SCHEDULE_PUBLISH_FAILED',
@@ -427,8 +434,8 @@ export class TripService {
 
   getPublicTrip(id: string): Observable<PublicTrip> {
     return this.http.get<TripRecord>(`${this.apiBaseUrl}/trips/${encodeURIComponent(id)}`).pipe(
-      // No detalhe, 404 é viagem inexistente: indisponível (CA5), não falha de consulta.
-      catchError(translateHttpError(notFoundOr(UNAVAILABLE_ERROR, SEARCH_FAILED_ERROR))),
+      // No detalhe, 404 é viagem inexistente (#36 CA7), não falha de consulta.
+      catchError(translateHttpError(notFoundOr(NOT_FOUND_ERROR, SEARCH_FAILED_ERROR))),
       switchMap((record) =>
         isAvailable(record, Date.now())
           ? this.confirmedReservations(`tripId=${encodeURIComponent(record.id)}`).pipe(

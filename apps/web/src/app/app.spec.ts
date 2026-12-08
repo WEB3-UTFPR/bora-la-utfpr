@@ -881,13 +881,31 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
   async function serve(): Promise<void> {
     for (let round = 0; round < 50; round++) {
       fixture.detectChanges();
-      await fixture.whenStable();
-      if (answerFromDb(httpMock, db, unexpected) === 0) {
+      const answeredWhileWaiting = await stabilize();
+      if (answerFromDb(httpMock, db, unexpected) === 0 && answeredWhileWaiting === 0) {
         fixture.detectChanges();
         return;
       }
     }
     unexpected.push('O app não parou de fazer requisições.');
+  }
+
+  /**
+   * Espera o app estabilizar respondendo o que ele pedir no caminho: a navegação conta como
+   * tarefa pendente e, com o resolver do detalhe (#36 CA6), só termina depois de a viagem chegar.
+   * Devolve quantas requisições respondeu.
+   */
+  async function stabilize(): Promise<number> {
+    let stable = false;
+    const whenStable = fixture.whenStable().then(() => (stable = true));
+    let answered = 0;
+    while (!stable) {
+      await Promise.race([whenStable, new Promise((resolve) => setTimeout(resolve))]);
+      if (!stable) {
+        answered += answerFromDb(httpMock, db, unexpected);
+      }
+    }
+    return answered;
   }
 
   /**

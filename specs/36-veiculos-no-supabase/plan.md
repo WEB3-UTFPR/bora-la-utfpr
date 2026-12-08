@@ -33,7 +33,7 @@
   - Teste primeiro: navegar para `/nao-existe` mostra "Página não encontrada" e um link para o início.
   - Arquivos previstos: `features/not-found/*`, `app.routes.ts`
 
-- [ ] **Tarefa 5 — Resolver do detalhe da viagem**
+- [x] **Tarefa 5 — Resolver do detalhe da viagem**
   - Cobre: CA6, CA7 (viagem inexistente)
   - Teste primeiro: `trip.resolver.spec.ts`: viagem existente é entregue à tela; viagem inexistente redireciona para a 404; falha de rede devolve `null`. E o detalhe usa a viagem resolvida sem buscar de novo.
   - Arquivos previstos: `features/trips/trip-detail/trip.resolver.ts` (+ spec), `features/trips/trips.routes.ts`, `features/trips/trip-detail/trip-detail-page.ts`

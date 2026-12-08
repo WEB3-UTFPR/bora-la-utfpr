@@ -11,7 +11,16 @@ import {
 import { DatePipe, I18nPluralPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
+import {
+  catchError,
+  combineLatest,
+  map,
+  Observable,
+  of,
+  startWith,
+  Subject,
+  switchMap,
+} from 'rxjs';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
 import { PublicTrip, TripServiceError } from '../../../core/trips/trip.model';
@@ -129,12 +138,30 @@ export class TripDetailPage {
   /** Vem do parâmetro `:tripId` da URL (withComponentInputBinding). */
   readonly tripId = input.required<string>();
 
-  private readonly reload = signal<number>(0);
+  /**
+   * Viagem buscada pelo `tripResolver` antes de a tela aparecer (#36 CA6). `null` quando a busca
+   * falhou ou a viagem está indisponível: a tela consulta de novo e mostra o aviso de hoje.
+   */
+  readonly resolvedTrip = input<PublicTrip | null>(null);
 
-  /** Trocar de `tripId` ou tentar de novo descarta a consulta anterior (switchMap). */
+  private readonly retry = new Subject<void>();
+
+  /**
+   * A primeira carga usa a viagem resolvida, sem buscar de novo; "Tentar novamente" sempre busca.
+   * Trocar de viagem ou tentar de novo descarta a consulta anterior (switchMap).
+   */
   protected readonly state = toSignal(
-    combineLatest([toObservable(this.tripId), toObservable(this.reload)]).pipe(
-      switchMap(([tripId]) => this.loadTrip(tripId)),
+    toObservable(computed(() => ({ tripId: this.tripId(), resolved: this.resolvedTrip() }))).pipe(
+      switchMap(({ tripId, resolved }) =>
+        this.retry.pipe(
+          startWith(undefined),
+          switchMap((_, attempt) =>
+            attempt === 0 && resolved
+              ? of<TripDetailState>({ status: 'loaded', trip: resolved })
+              : this.loadTrip(tripId),
+          ),
+        ),
+      ),
     ),
     { initialValue: { status: 'loading' } as TripDetailState },
   );
@@ -143,7 +170,7 @@ export class TripDetailPage {
     const state = this.state();
     return state.status === 'loaded' ? state.trip : null;
   });
-  /** Viagem inexistente, cancelada, lotada ou que já saiu (CA5). */
+  /** Viagem inexistente (sumiu depois de aberta), cancelada, lotada ou que já saiu (CA5). */
   protected readonly unavailable = computed<TripServiceError | null>(() => {
     const state = this.state();
     return state.status === 'unavailable' ? state.error : null;
@@ -269,7 +296,7 @@ export class TripDetailPage {
   };
 
   onRetry(): void {
-    this.reload.update((count) => count + 1);
+    this.retry.next();
   }
 
   /** Refaz só a consulta de placa e cor; a viagem continua na tela. */
@@ -360,7 +387,7 @@ export class TripDetailPage {
       map((trip): TripDetailState => ({ status: 'loaded', trip })),
       catchError((error: TripServiceError) =>
         of<TripDetailState>(
-          error.code === 'TRIP_UNAVAILABLE'
+          error.code === 'TRIP_UNAVAILABLE' || error.code === 'TRIP_NOT_FOUND'
             ? { status: 'unavailable', error }
             : { status: 'failed', error },
         ),

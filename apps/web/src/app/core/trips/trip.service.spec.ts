@@ -14,6 +14,7 @@ import {
   SCHEDULE_PUBLISH_FAILED_MESSAGE,
   SCHEDULE_PUBLISH_LEFTOVER_MESSAGE,
   SEARCH_FAILED_MESSAGE,
+  isTripServiceError,
   toLocalDateKey,
   TRIP_UNAVAILABLE_MESSAGE,
   TripService,
@@ -571,13 +572,15 @@ describe('TripService', () => {
       expect(outcome.error).toEqual(UNAVAILABLE);
     });
 
-    it('should report a trip that does not exist (404) as unavailable, not as a network failure (CA5)', () => {
+    it('should report a trip that does not exist (404) as TRIP_NOT_FOUND, not as a network failure (#36 CA7)', () => {
       const outcome = fetchTrip('trip-missing');
       httpMock
         .expectOne('http://localhost:3000/trips/trip-missing')
         .flush('Not Found', { status: 404, statusText: 'Not Found' });
 
-      expect(outcome.error).toEqual(UNAVAILABLE);
+      // Código próprio para o resolver mandar à 404; a mensagem continua a de indisponível (CA5).
+      expect(outcome.error).toEqual({ code: 'TRIP_NOT_FOUND', message: TRIP_UNAVAILABLE_MESSAGE });
+      expect(isTripServiceError(outcome.error)).toBe(true);
       expect(TRIP_UNAVAILABLE_MESSAGE).toBe('Esta carona não está mais disponível.');
     });
 

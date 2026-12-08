@@ -91,7 +91,9 @@ export interface PublishedSchedule {
 
 /**
  * `NETWORK_ERROR`: a consulta falhou (servidor fora do ar ou sem internet, CA7).
- * `TRIP_UNAVAILABLE`: a viagem não existe, foi cancelada, lotou ou já saiu (CA5).
+ * `TRIP_UNAVAILABLE`: a viagem foi cancelada, lotou ou já saiu (CA5).
+ * `TRIP_NOT_FOUND`: a viagem não existe (404); mesma mensagem de indisponível, mas o resolver do
+ * detalhe manda para a página 404 (#36 CA7).
  * `PLACE_UNAVAILABLE`: o local escolhido para a busca não existe mais.
  * `PUBLISH_FAILED`: a viagem não foi salva (servidor fora do ar ou sem internet, US05 CA7).
  * `SCHEDULE_PUBLISH_FAILED`: a programação não foi publicada (US06 CA7); a `message` diz se o que esta
@@ -100,6 +102,7 @@ export interface PublishedSchedule {
 export type TripErrorCode =
   | 'NETWORK_ERROR'
   | 'TRIP_UNAVAILABLE'
+  | 'TRIP_NOT_FOUND'
   | 'PLACE_UNAVAILABLE'
   | 'PUBLISH_FAILED'
   | 'SCHEDULE_PUBLISH_FAILED';

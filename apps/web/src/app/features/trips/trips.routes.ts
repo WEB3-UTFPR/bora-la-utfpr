@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { driverGuard, signedInGuard } from '../../core/auth/auth.guards';
+import { tripResolver } from './trip-detail/trip.resolver';
 
 export const tripsRoutes: Routes = [
   {
@@ -14,6 +15,8 @@ export const tripsRoutes: Routes = [
   },
   {
     path: ':tripId',
+    // A viagem chega pronta à tela; a inexistente vai para a 404 (#36 CA6, CA7).
+    resolve: { resolvedTrip: tripResolver },
     loadComponent: () => import('./trip-detail/trip-detail-page').then((m) => m.TripDetailPage),
   },
 ];

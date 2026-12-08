@@ -1,7 +1,8 @@
 import { Component, ErrorHandler } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
-import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
+import { provideRouter, ResolveStart, Router, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, of, Subject, throwError } from 'rxjs';
@@ -13,6 +14,7 @@ import {
   UNEXPECTED_RIDE_REQUEST_ERROR_MESSAGE,
 } from './trip-detail-page';
 import { tripsRoutes } from '../trips.routes';
+import { NotFoundPage } from '../../not-found/not-found-page';
 import { TripSearchStore } from '../../../core/trips/trip-search.store';
 import { AuthService } from '../../../core/auth/auth';
 import { MockAuthAccount, User } from '../../../core/auth/auth.model';
@@ -161,6 +163,7 @@ describe('TripDetailPage', () => {
           [
             { path: 'trips', children: tripsRoutes },
             { path: 'auth/sign-in', component: SignInStub },
+            { path: 'not-found', component: NotFoundPage },
           ],
           withComponentInputBinding(),
         ),
@@ -203,13 +206,33 @@ describe('TripDetailPage', () => {
       .flush([]);
   }
 
-  async function openTrip(): Promise<TripDetailPage> {
-    const page = await harness.navigateByUrl('/trips/trip-1', TripDetailPage);
-    harness.detectChanges();
-    return page;
+  /** Navegação em andamento: o resolver segura a tela até a viagem chegar (#36 CA6). */
+  let navigation: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Começa a abrir `url` e espera o resolver pedir a viagem; o teste responde as consultas e
+   * `settle()` espera a navegação terminar.
+   */
+  async function startNavigation(url: string, state?: Record<string, unknown>): Promise<void> {
+    const router = TestBed.inject(Router);
+    const resolving = new Promise<void>((resolve) => {
+      const subscription = router.events.subscribe((event) => {
+        if (event instanceof ResolveStart) {
+          subscription.unsubscribe();
+          resolve();
+        }
+      });
+    });
+    navigation = router.navigateByUrl(url, { state });
+    await resolving;
+  }
+
+  async function openTrip(): Promise<void> {
+    await startNavigation('/trips/trip-1');
   }
 
   async function settle(): Promise<HTMLElement> {
+    await navigation;
     harness.detectChanges();
     await harness.fixture.whenStable();
     return harness.routeNativeElement as HTMLElement;
@@ -266,8 +289,7 @@ describe('TripDetailPage', () => {
 
   describe('success message after publishing (US05)', () => {
     it('should show "Viagem publicada!" when the person arrives from publishing the trip', async () => {
-      await TestBed.inject(Router).navigateByUrl('/trips/trip-1', { state: { published: true } });
-      harness.detectChanges();
+      await startNavigation('/trips/trip-1', { published: true });
       httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
       answerNoConfirmedReservations();
       const root = await settle();
@@ -292,11 +314,27 @@ describe('TripDetailPage', () => {
   });
 
   it('should receive the tripId from the URL through the input() (ID16, ID17)', async () => {
-    const page = await openTrip();
-
-    expect(page.tripId()).toBe('trip-1');
+    await openTrip();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
     answerNoConfirmedReservations();
+    await settle();
+
+    expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(TripDetailPage);
+    expect((harness.routeDebugElement?.componentInstance as TripDetailPage).tripId()).toBe(
+      'trip-1',
+    );
+  });
+
+  it('should show the trip fetched by the resolver without fetching it again (#36 CA6)', async () => {
+    await openTrip();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').flush(TRIP_RECORD);
+    answerNoConfirmedReservations();
+    const root = await settle();
+    await settle();
+
+    expect(root.textContent).toContain('Centro, Guarapuava');
+    httpMock.expectNone('http://localhost:3000/trips/trip-1');
+    httpMock.expectNone('http://localhost:3000/reservations?tripId=trip-1&status=confirmed');
   });
 
   it('should show origin, destination, date, departure time and available seats, without plate or color (CA4)', async () => {
@@ -319,6 +357,11 @@ describe('TripDetailPage', () => {
 
   it('should show the unavailable message with a link back to the search for a cancelled trip (CA5)', async () => {
     await openTrip();
+    // O resolver entrega `null` para a viagem indisponível; a tela consulta e mostra o aviso.
+    httpMock
+      .expectOne('http://localhost:3000/trips/trip-1')
+      .flush({ ...TRIP_RECORD, status: 'cancelled' });
+    await settle();
     httpMock
       .expectOne('http://localhost:3000/trips/trip-1')
       .flush({ ...TRIP_RECORD, status: 'cancelled' });
@@ -334,19 +377,46 @@ describe('TripDetailPage', () => {
     expect(back.getAttribute('href')).toBe('/trips');
   });
 
-  it('should show the unavailable message when the trip does not exist (CA5)', async () => {
+  it('should show the "Página não encontrada" page, keeping the typed URL, when the trip does not exist (#36 CA7)', async () => {
+    const location = TestBed.inject(Location);
+    // A pessoa digitou o endereço: ele já está na barra quando a navegação começa.
+    location.go('/trips/trip-1');
     await openTrip();
     httpMock
       .expectOne('http://localhost:3000/trips/trip-1')
       .flush('Not Found', { status: 404, statusText: 'Not Found' });
     const root = await settle();
 
+    expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(NotFoundPage);
+    expect(root.textContent).toContain('Página não encontrada');
+    // O endereço digitado fica na barra (a 404 entra sem trocar o endereço).
+    expect(location.path()).toBe('/trips/trip-1');
+  });
+
+  it('should show the unavailable message when the trip disappears before "Tentar novamente" (CA5)', async () => {
+    await openTrip();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').error(new ProgressEvent('error'));
+    await settle();
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').error(new ProgressEvent('error'));
+    const root = await settle();
+
+    findButton(root, 'Tentar novamente')?.click();
+    await settle();
+    httpMock
+      .expectOne('http://localhost:3000/trips/trip-1')
+      .flush('Not Found', { status: 404, statusText: 'Not Found' });
+    await settle();
+
     expect(root.textContent).toContain(UNAVAILABLE_MESSAGE);
     expect(root.textContent).not.toContain(SEARCH_FAILED_MESSAGE);
+    expect(findButton(root, 'Tentar novamente')).toBeUndefined();
   });
 
   it('should show the failure message with "Tentar novamente" that loads the trip again (CA7)', async () => {
     await openTrip();
+    // O resolver entrega `null` na falha de rede; a tela consulta de novo e mostra o aviso.
+    httpMock.expectOne('http://localhost:3000/trips/trip-1').error(new ProgressEvent('error'));
+    await settle();
     httpMock.expectOne('http://localhost:3000/trips/trip-1').error(new ProgressEvent('error'));
     const root = await settle();
 
