@@ -12,7 +12,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Tabela `vehicles` com RLS e a prova entre contas**
+- [x] **Tarefa 1 — Tabela `vehicles` com RLS e a prova entre contas**
   - Cobre: CA2, CA3 (e destrava CA1 e CA4)
   - Teste primeiro: o script `scripts/verificar-rls-veiculos.mjs` cria duas contas de teste, a conta A cadastra um veículo, e o script confere que a conta B não altera nem exclui esse veículo e que um visitante sem login não lê nenhum. Ele falha antes da migração e passa depois.
   - Arquivos previstos: `supabase/migrations/<data>_vehicles.sql`, `scripts/verificar-rls-veiculos.mjs`

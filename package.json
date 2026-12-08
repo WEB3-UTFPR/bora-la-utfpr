@@ -12,7 +12,8 @@
     "lint": "npm run lint -w apps/web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "api": "json-server db.json"
+    "api": "json-server db.json",
+    "verify:rls": "node scripts/verificar-rls-veiculos.mjs"
   },
   "devDependencies": {
     "eslint-config-prettier": "10.1.8",
