@@ -662,6 +662,7 @@ describe('RideService', () => {
         ['accepted', 'confirmed'],
         ['declined', 'declined'],
         ['auto-cancelled', 'auto-cancelled'],
+        ['cancelled', 'cancelled'],
       ] as const)('should show %s before the departure as %s', (status, situation) => {
         expect(situationOf(status, DEPARTURE)).toBe(situation);
       });
@@ -683,6 +684,7 @@ describe('RideService', () => {
         ['accepted', 'confirmed'],
         ['declined', 'declined'],
         ['auto-cancelled', 'auto-cancelled'],
+        ['cancelled', 'cancelled'],
       ] as const)('should keep %s after the departure as %s', (status, situation) => {
         expect(situationOf(status, '2099-01-15T08:59:00.000Z')).toBe(situation);
       });

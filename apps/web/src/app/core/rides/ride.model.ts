@@ -7,7 +7,8 @@ export type RideRequestStatus =
   | 'awaiting-confirmation'
   | 'accepted'
   | 'declined'
-  | 'auto-cancelled';
+  | 'auto-cancelled'
+  | 'cancelled';
 
 /** Pedido de carona (`RideRequest`), como gravado na coleção `rideRequests`. */
 export interface RideRequest {
@@ -52,6 +53,8 @@ export type RideRequestSituation =
   | 'confirmed'
   | 'declined'
   | 'auto-cancelled'
+  // Provisória: a tarefa 3 da #7 troca por `cancelled-by-passenger`/`cancelled-by-driver`.
+  | 'cancelled'
   | 'expired';
 
 /** A viagem de um pedido, só com o que as listas de "Minhas viagens" mostram. */

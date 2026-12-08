@@ -90,9 +90,10 @@ export function isRideServiceError(error: unknown): error is RideServiceError {
 
 /**
  * Só a falha da fonte de dados (`HttpErrorResponse`) vira `RIDE_FAILED` (architecture §2.1).
- * Qualquer outro erro é defeito interno e segue adiante sem disfarce.
+ * Qualquer outro erro é defeito interno e segue adiante sem disfarce. Regra única, usada também
+ * pelo `CancellationService`.
  */
-function toRideFailed(error: unknown): Observable<never> {
+export function toRideFailed(error: unknown): Observable<never> {
   return throwError(() => (error instanceof HttpErrorResponse ? RIDE_FAILED_ERROR : error));
 }
 
@@ -121,7 +122,8 @@ function situationOf(
 /** Até 15 minutos antes da saída, o aceite depende da confirmação do passageiro (RN10). */
 const LAST_MINUTE_MS = 15 * 60 * 1000;
 
-function hasDeparted(trip: TripRecord, now: Date): boolean {
+/** A viagem já saiu: a saída não está no futuro (CA8 da US08, CA11 da US11). Regra única. */
+export function hasDeparted(trip: { departureAt: string }, now: Date): boolean {
   return new Date(trip.departureAt).getTime() <= now.getTime();
 }
 

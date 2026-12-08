@@ -38,6 +38,7 @@ const SITUATION_LABELS: Record<RideRequestSituation, string> = {
   confirmed: 'Confirmado',
   declined: 'Recusado',
   'auto-cancelled': 'Cancelado automaticamente',
+  cancelled: 'Cancelado',
   expired: 'Encerrado: a viagem já saiu',
 };
 

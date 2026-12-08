@@ -258,5 +258,7 @@
   ],
   "recurringSchedules": [],
   "rideRequests": [],
-  "reservations": []
+  "reservations": [],
+  "cancellations": [],
+  "infractions": []
 }

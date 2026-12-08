@@ -26,10 +26,10 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Cancelar pedido pendente no serviço**
+- [x] **Tarefa 1 — Cancelar pedido pendente no serviço**
   - Cobre: CA1, CA6 e CA11 (serviço, pedido pendente) e a base do CA10.
   - Teste primeiro: `cancellation-reason.spec.ts` prova que "", " ", "não vou" e "não vou " são inválidos e "não vou conseguir" é válido. `cancellation.service.spec.ts` prova que `cancelRequest` num pedido `pending` grava o cancelamento (alvo = pedido, `actorId` = passageiro, motivo, `isLate: false`) e muda o pedido para `cancelled`, sem infração; que motivo inválido dá `INVALID_REASON` sem nenhuma gravação; que pedido já cancelado dá `ALREADY_CANCELLED`; que a saída já passada dá `TRIP_DEPARTED`; que pedido de outra pessoa é defeito; que falha de rede vira `RIDE_FAILED`; e que a nova tentativa depois de falha no passo do pedido reaproveita o cancelamento já gravado.
-  - Arquivos previstos: `core/rides/cancellation-reason.ts`, `cancellation.model.ts`, `cancellation.service.ts` e os `.spec.ts`; `core/rides/ride.model.ts` (status `cancelled`); `db.json` (coleções vazias `cancellations` e `infractions`).
+  - Arquivos previstos: `core/rides/cancellation-reason.ts`, `cancellation.model.ts`, `cancellation.service.ts` e os `.spec.ts`; `core/rides/ride.model.ts` (status `cancelled`); `db.json` (coleções vazias `cancellations` e `infractions`); e, decidido por Gabriel durante a tarefa, `RideRequestSituation` ganha a situação provisória `'cancelled'` e `features/my-trips/my-trips-page.ts` o rótulo "Cancelado" (a tarefa 3 troca pelas situações finais).
 
 - [ ] **Tarefa 2 — Cancelar reserva confirmada no serviço, com infração tardia**
   - Cobre: CA2 e CA7 (passageiro) e CA10.

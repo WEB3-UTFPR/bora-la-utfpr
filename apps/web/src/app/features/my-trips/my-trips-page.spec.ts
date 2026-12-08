@@ -398,6 +398,17 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
     expect(texts[6]).toContain('Encerrado: a viagem já saiu');
   });
 
+  it('should show a cancelled request in "Meus pedidos" as "Cancelado" (CA1)', async () => {
+    listMyRequests.mockReturnValue(of([summary('request-1', 'cancelled', 'Ana')]));
+
+    const fixture = await render();
+
+    const texts = items(fixture).map((item) => item.textContent?.replace(/\s+/g, ' ') ?? '');
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain('Cancelado');
+    expect(texts[0]).not.toContain('Cancelado automaticamente');
+  });
+
   it('should make clear that an automatically cancelled request brings no penalty (CA5)', async () => {
     listMyRequests.mockReturnValue(of([summary('request-1', 'auto-cancelled')]));
 
