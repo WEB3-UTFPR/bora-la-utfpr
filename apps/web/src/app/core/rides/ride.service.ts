@@ -231,8 +231,9 @@ export class RideService {
           }
           return forkJoin({
             requests: this.http.get<RideRequest[]>(`${this.apiBaseUrl}/rideRequests?${ownedBy}`),
+            // Só a reserva confirmada impede o novo pedido; a cancelada (US11) não conta.
             reservations: this.http.get<Reservation[]>(
-              `${this.apiBaseUrl}/reservations?${ownedBy}`,
+              `${this.apiBaseUrl}/reservations?${ownedBy}&status=confirmed`,
             ),
           }).pipe(catchError(toRideFailed));
         }),

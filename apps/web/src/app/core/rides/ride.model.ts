@@ -22,6 +22,9 @@ export interface RideRequest {
   decidedAt: string | null;
 }
 
+/** Situação da reserva como fica gravada (glossário §5.1, `Reservation.status`). */
+export type ReservationStatus = 'confirmed' | 'cancelled';
+
 /**
  * Reserva confirmada (`Reservation`), como gravada na coleção `reservations`. `tripId` e
  * `passengerId` repetem os dados do pedido porque o json-server não junta coleções.
@@ -33,7 +36,8 @@ export interface Reservation {
   passengerId: string;
   /** Data e hora (ISO) em que a reserva foi confirmada. */
   confirmedAt: string;
-  status: 'confirmed';
+  /** Só a reserva `confirmed` ocupa vaga; a `cancelled` foi desfeita pelo passageiro (US11). */
+  status: ReservationStatus;
   /** Confirmação final de presença; só preenchida na confirmação de última hora (CA4, RN10). */
   attendanceConfirmedAt: string | null;
   /** Participação apurada na conclusão da viagem (US13). */

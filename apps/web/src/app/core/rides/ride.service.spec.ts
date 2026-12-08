@@ -59,7 +59,7 @@ function requestsUrl(tripId: string): string {
 }
 
 function reservationsUrl(tripId: string): string {
-  return `${API}/reservations?tripId=${tripId}&passengerId=${PASSENGER.id}`;
+  return `${API}/reservations?tripId=${tripId}&passengerId=${PASSENGER.id}&status=confirmed`;
 }
 
 describe('RideService', () => {
@@ -196,6 +196,21 @@ describe('RideService', () => {
 
       expect((outcome.error as RideServiceError).code).toBe('ALREADY_REQUESTED');
       httpMock.expectNone(`${API}/rideRequests`);
+    });
+
+    it('should allow a new request after the passenger cancelled the reservation on the trip (CA9: only confirmed reservations block)', () => {
+      const outcome = request('trip-a');
+
+      httpMock.expectOne(`${API}/trips/trip-a`).flush(tripRecord('trip-a'));
+      httpMock
+        .expectOne(requestsUrl('trip-a'))
+        .flush([{ id: 'req-1', tripId: 'trip-a', passengerId: PASSENGER.id, status: 'cancelled' }]);
+      // A reserva cancelada não entra na conferência: só a confirmada é reserva.
+      httpMock.expectOne(reservationsUrl('trip-a')).flush([]);
+      httpMock.expectOne(`${API}/rideRequests`).flush({ id: 'req-2' });
+
+      expect(outcome.error).toBeNull();
+      expect(outcome.created).toMatchObject({ id: 'req-2' });
     });
 
     it.each(['declined', 'auto-cancelled'] as const)(

@@ -31,10 +31,10 @@
   - Teste primeiro: `cancellation-reason.spec.ts` prova que "", " ", "não vou" e "não vou " são inválidos e "não vou conseguir" é válido. `cancellation.service.spec.ts` prova que `cancelRequest` num pedido `pending` grava o cancelamento (alvo = pedido, `actorId` = passageiro, motivo, `isLate: false`) e muda o pedido para `cancelled`, sem infração; que motivo inválido dá `INVALID_REASON` sem nenhuma gravação; que pedido já cancelado dá `ALREADY_CANCELLED`; que a saída já passada dá `TRIP_DEPARTED`; que pedido de outra pessoa é defeito; que falha de rede vira `RIDE_FAILED`; e que a nova tentativa depois de falha no passo do pedido reaproveita o cancelamento já gravado.
   - Arquivos previstos: `core/rides/cancellation-reason.ts`, `cancellation.model.ts`, `cancellation.service.ts` e os `.spec.ts`; `core/rides/ride.model.ts` (status `cancelled`); `db.json` (coleções vazias `cancellations` e `infractions`); e, decidido por Gabriel durante a tarefa, `RideRequestSituation` ganha a situação provisória `'cancelled'` e `features/my-trips/my-trips-page.ts` o rótulo "Cancelado" (a tarefa 3 troca pelas situações finais).
 
-- [ ] **Tarefa 2 — Cancelar reserva confirmada no serviço, com infração tardia**
+- [x] **Tarefa 2 — Cancelar reserva confirmada no serviço, com infração tardia**
   - Cobre: CA2 e CA7 (passageiro) e CA10.
   - Teste primeiro: `cancellation.service.spec.ts` prova que `cancelRequest` num pedido `accepted` cancela a reserva e o pedido (a vaga volta: a consulta de reservas confirmadas não a traz mais); que faltando menos de 15 minutos grava `isLate: true`, uma infração ligada ao cancelamento e o `infractionCount` recalculado, e devolve que houve infração; que com 15 minutos ou mais não há infração; e que a nova tentativa depois de falha não duplica a infração nem a conta duas vezes.
-  - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`, `ride.model.ts` (status da reserva).
+  - Arquivos previstos: `core/rides/cancellation.service.ts`, `.spec.ts`, `ride.model.ts` (status da reserva); e, pelo apontamento 1 aceito na revisão, `core/rides/ride.service.ts` e `.spec.ts` (o pedido de carona só conta reserva confirmada) e `features/trips/trip-detail/trip-detail-page.spec.ts` (só a URL esperada no teste).
 
 - [ ] **Tarefa 3 — Mostrar quem cancelou e o motivo nas listas (serviço)**
   - Cobre: CA1, CA2 e CA3 ("a outra pessoa vê").

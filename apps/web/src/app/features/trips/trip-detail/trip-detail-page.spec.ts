@@ -519,7 +519,9 @@ describe('TripDetailPage', () => {
       httpMock
         .expectOne(`${API}/rideRequests?tripId=trip-1&passengerId=${user.id}`)
         .flush(requests);
-      httpMock.expectOne(`${API}/reservations?tripId=trip-1&passengerId=${user.id}`).flush([]);
+      httpMock
+        .expectOne(`${API}/reservations?tripId=trip-1&passengerId=${user.id}&status=confirmed`)
+        .flush([]);
     }
 
     function answerCreatedRequest(): void {
