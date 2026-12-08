@@ -41,7 +41,7 @@
   - Teste primeiro: `ride.service.spec.ts` prova que `listMyRequests` e `listReceivedRequests` trazem `cancelled-by-passenger` com o motivo quando o alvo do cancelamento é o pedido, e `cancelled-by-driver` com o motivo quando o alvo é a viagem; e que os outros pedidos seguem com `cancellationReason: null`.
   - Arquivos previstos: `core/rides/ride.model.ts`, `ride.service.ts`, `.spec.ts`; e, para trocar a situação provisória da Tarefa 1, `features/my-trips/my-trips-page.ts` e `.spec.ts` (só os rótulos provisórios; a Tarefa 4 completa a tela).
 
-- [ ] **Tarefa 4 — "Cancelar" em Meus pedidos, com a caixa do motivo**
+- [x] **Tarefa 4 — "Cancelar" em Meus pedidos, com a caixa do motivo**
   - Cobre: CA1, CA2, CA6, CA7 (aviso), CA10 e CA11 (tela do passageiro) e a situação nova em "Pedidos recebidos".
   - Teste primeiro: `cancel-reason-dialog.spec.ts` prova que o botão de confirmar só envia com 3 palavras e mostra "Informe um motivo com pelo menos três palavras."; que fechar não envia nada; e que "Apenas hoje" só aparece quando pedida. `my-trips-page.spec.ts` prova o botão "Cancelar" só em "Pendente" e "Confirmado"; as mensagens "Pedido cancelado.", "Reserva cancelada. O motorista foi avisado." e a da infração; "Cancelado por você" em "Meus pedidos" e "Cancelado pelo passageiro: <motivo>" em "Pedidos recebidos"; as mensagens de já cancelado e já saiu; falha com nova tentativa e botão desabilitado durante o envio.
   - Arquivos previstos: `shared/components/cancel-reason-dialog/` (`.ts`, `.html`, `.spec.ts`), `features/my-trips/my-trips-page.ts`, `.html`, `.spec.ts`, `styles.css`.

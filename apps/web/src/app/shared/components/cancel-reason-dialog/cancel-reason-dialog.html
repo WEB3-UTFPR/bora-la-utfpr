@@ -1,0 +1,50 @@
+<p-dialog
+  [header]="header()"
+  [visible]="visible()"
+  (visibleChange)="visible.set($event)"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  styleClass="cancel-reason-dialog"
+>
+  <form [formGroup]="form" (ngSubmit)="onConfirm()" class="cancel-reason-form" novalidate>
+    <div class="cancel-reason-field">
+      <label for="cancel-reason-text">Motivo do cancelamento</label>
+      <textarea
+        pTextarea
+        id="cancel-reason-text"
+        formControlName="reason"
+        rows="3"
+        aria-describedby="cancel-reason-error"
+        [attr.aria-invalid]="reasonError() ? true : null"
+      ></textarea>
+      @if (reasonError(); as message) {
+        <small id="cancel-reason-error" class="cancel-reason-error" role="alert">{{
+          message
+        }}</small>
+      }
+    </div>
+
+    @if (offerOnlyToday()) {
+      <div class="cancel-reason-only-today">
+        <p-checkbox
+          inputId="cancel-reason-only-today"
+          formControlName="onlyToday"
+          [binary]="true"
+        />
+        <label for="cancel-reason-only-today">Apenas hoje</label>
+      </div>
+    }
+
+    <div class="cancel-reason-actions">
+      <p-button
+        type="button"
+        label="Voltar"
+        severity="secondary"
+        [outlined]="true"
+        (onClick)="onBack()"
+      />
+      <p-button type="submit" label="Confirmar cancelamento" [disabled]="isConfirmDisabled()" />
+    </div>
+  </form>
+</p-dialog>

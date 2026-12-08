@@ -391,6 +391,49 @@ button:focus-visible {
   gap: var(--space-sm);
 }
 
+/* US11: caixa do motivo do cancelamento (CancelReasonDialog). */
+.cancel-reason-dialog {
+  width: min(100%, calc(var(--space-xl) * 14));
+}
+
+.cancel-reason-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.cancel-reason-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.cancel-reason-field label {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.cancel-reason-error {
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+}
+
+.cancel-reason-only-today {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text);
+  font-size: var(--text-compact);
+}
+
+.cancel-reason-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
 .trip-route-map {
   height: calc(var(--space-xl) * 10);
   border: 1px solid var(--color-disabled);

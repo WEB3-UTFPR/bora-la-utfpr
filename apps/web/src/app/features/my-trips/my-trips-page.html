@@ -17,7 +17,7 @@
                 <span class="my-trips-details">
                   Saída: {{ request.trip.departureAt | date: 'dd/MM/yyyy HH:mm' }}
                 </span>
-                <span class="my-trips-situation">{{ situationLabels[request.situation] }}</span>
+                <span class="my-trips-situation">{{ situationLabel(request, 'driver') }}</span>
               </div>
               @if (request.situation === 'pending') {
                 <div class="my-trips-actions">
@@ -72,7 +72,7 @@
                 <span class="my-trips-details">
                   Saída: {{ request.trip.departureAt | date: 'dd/MM/yyyy HH:mm' }}
                 </span>
-                <span class="my-trips-situation">{{ situationLabels[request.situation] }}</span>
+                <span class="my-trips-situation">{{ situationLabel(request, 'passenger') }}</span>
                 @if (request.situation === 'auto-cancelled') {
                   <span class="my-trips-details">
                     Outra reserva sua no mesmo horário foi confirmada. Sem punição.
@@ -97,6 +97,23 @@
                   />
                 </div>
               }
+              @if (request.situation === 'pending' || request.situation === 'confirmed') {
+                <div class="my-trips-actions">
+                  <p-button
+                    type="button"
+                    label="Cancelar"
+                    severity="danger"
+                    [outlined]="true"
+                    [disabled]="answering()"
+                    (onClick)="onCancel(request)"
+                  />
+                </div>
+              }
+              @if (answerSuccess(request.id); as message) {
+                <div role="status">
+                  <p-message severity="success" [text]="message" />
+                </div>
+              }
               @if (answerError(request.id); as message) {
                 <div role="alert">
                   <p-message severity="error" [text]="message" />
@@ -114,5 +131,11 @@
     } @else {
       <p role="status">Carregando os seus pedidos...</p>
     }
+
+    <app-cancel-reason-dialog
+      [header]="cancelDialogHeader()"
+      [(visible)]="cancelDialogVisible"
+      (confirmed)="onConfirmCancel($event)"
+    />
   </section>
 </section>

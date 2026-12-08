@@ -4,11 +4,14 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import {
   MyTripsPage,
   UNEXPECTED_ANSWER_ERROR_MESSAGE,
+  UNEXPECTED_CANCEL_ERROR_MESSAGE,
   UNEXPECTED_DECISION_ERROR_MESSAGE,
   UNEXPECTED_MY_REQUESTS_LOAD_ERROR_MESSAGE,
   UNEXPECTED_RECEIVED_LOAD_ERROR_MESSAGE,
 } from './my-trips-page';
 import { RideService } from '../../core/rides/ride.service';
+import { CancellationService } from '../../core/rides/cancellation.service';
+import { CancellationResult, CancellationServiceError } from '../../core/rides/cancellation.model';
 import {
   RideRequest,
   RideRequestSituation,
@@ -27,10 +30,19 @@ const RIDE_FAILED_MESSAGE =
 
 const RIDE_FAILED: RideServiceError = { code: 'RIDE_FAILED', message: RIDE_FAILED_MESSAGE };
 
+/** Textos da tabela "Mensagens exibidas" da spec da US11. */
+const INVALID_REASON_MESSAGE = 'Informe um motivo com pelo menos três palavras.';
+const REQUEST_CANCELLED_MESSAGE = 'Pedido cancelado.';
+const RESERVATION_CANCELLED_MESSAGE = 'Reserva cancelada. O motorista foi avisado.';
+const INFRACTION_MESSAGE =
+  'Como faltavam menos de 15 minutos para a saída, foi registrada uma infração.';
+const ALREADY_CANCELLED_MESSAGE = 'Este compromisso já foi cancelado.';
+
 function summary(
   id: string,
   situation: RideRequestSituation,
   otherPersonFirstName = 'Bia',
+  cancellationReason: string | null = null,
 ): RideRequestSummary {
   return {
     id,
@@ -42,7 +54,7 @@ function summary(
     },
     otherPersonFirstName,
     situation,
-    cancellationReason: null,
+    cancellationReason,
   };
 }
 
@@ -104,6 +116,7 @@ describe('MyTripsPage — pedidos recebidos (motorista)', () => {
             refuse: vi.fn(),
           },
         },
+        { provide: CancellationService, useValue: { cancelRequest: vi.fn() } },
       ],
     }).compileComponents();
   });
@@ -169,6 +182,26 @@ describe('MyTripsPage — pedidos recebidos (motorista)', () => {
     expect(button(pending, 'Aceitar')).toBeTruthy();
     expect(button(pending, 'Recusar')).toBeTruthy();
     for (const item of others) {
+      expect(item.querySelectorAll('button')).toHaveLength(0);
+    }
+  });
+
+  it('should show who cancelled a received request and the passenger reason (CA1, CA2, CA3)', async () => {
+    listReceivedRequests.mockReturnValue(
+      of([
+        summary('request-1', 'cancelled-by-passenger', 'Bia', 'Peguei outra carona hoje'),
+        summary('request-2', 'cancelled-by-driver', 'Caio', 'Carro quebrou na estrada'),
+      ]),
+    );
+
+    const fixture = await render();
+
+    const texts = items(fixture).map((item) => item.textContent?.replace(/\s+/g, ' ') ?? '');
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain('Cancelado pelo passageiro: Peguei outra carona hoje');
+    expect(texts[1]).toContain('Cancelado por você');
+    expect(texts[1]).not.toContain('Carro quebrou na estrada');
+    for (const item of items(fixture)) {
       expect(item.querySelectorAll('button')).toHaveLength(0);
     }
   });
@@ -354,6 +387,7 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
             decline: vi.fn(),
           },
         },
+        { provide: CancellationService, useValue: { cancelRequest: vi.fn() } },
       ],
     }).compileComponents();
   });
@@ -399,11 +433,11 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
     expect(texts[6]).toContain('Encerrado: a viagem já saiu');
   });
 
-  it('should show who cancelled a request in "Meus pedidos" (CA1, CA3)', async () => {
+  it('should show who cancelled a request in "Meus pedidos" and the driver reason (CA1, CA3)', async () => {
     listMyRequests.mockReturnValue(
       of([
-        summary('request-1', 'cancelled-by-passenger', 'Ana'),
-        summary('request-2', 'cancelled-by-driver', 'Ana'),
+        summary('request-1', 'cancelled-by-passenger', 'Ana', 'Peguei outra carona hoje'),
+        summary('request-2', 'cancelled-by-driver', 'Ana', 'Carro quebrou na estrada'),
       ]),
     );
 
@@ -411,8 +445,12 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
 
     const texts = items(fixture).map((item) => item.textContent?.replace(/\s+/g, ' ') ?? '');
     expect(texts).toHaveLength(2);
-    expect(texts[0]).toContain('Cancelado pelo passageiro');
-    expect(texts[1]).toContain('Viagem cancelada pelo motorista');
+    expect(texts[0]).toContain('Cancelado por você');
+    expect(texts[0]).not.toContain('Peguei outra carona hoje');
+    expect(texts[1]).toContain('Viagem cancelada pelo motorista: Carro quebrou na estrada');
+    for (const item of items(fixture)) {
+      expect(item.querySelectorAll('button')).toHaveLength(0);
+    }
   });
 
   it('should make clear that an automatically cancelled request brings no penalty (CA5)', async () => {
@@ -442,8 +480,10 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
 
     expect(button(awaiting, 'Confirmar')).toBeTruthy();
     expect(button(awaiting, 'Recusar')).toBeTruthy();
+    expect(button(awaiting, 'Cancelar')).toBeUndefined();
     for (const item of others) {
-      expect(item.querySelectorAll('button')).toHaveLength(0);
+      expect(button(item, 'Confirmar')).toBeUndefined();
+      expect(button(item, 'Recusar')).toBeUndefined();
     }
   });
 
@@ -471,7 +511,8 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
     expect(listMyRequests).toHaveBeenCalledTimes(2);
     const [confirmed, cancelled] = items(fixture);
     expect(confirmed.textContent).toContain('Confirmado');
-    expect(confirmed.querySelectorAll('button')).toHaveLength(0);
+    expect(button(confirmed, 'Confirmar')).toBeUndefined();
+    expect(button(confirmed, 'Recusar')).toBeUndefined();
     expect(cancelled.textContent).toContain('Cancelado automaticamente');
   });
 
@@ -625,5 +666,260 @@ describe('MyTripsPage — meus pedidos (passageiro)', () => {
     );
     expect(mine.textContent).not.toContain(RIDE_FAILED_MESSAGE);
     expect(button(mine, 'Tentar novamente')).toBeTruthy();
+  });
+});
+
+describe('MyTripsPage — cancelar em "Meus pedidos" (passageiro, US11)', () => {
+  let listMyRequests: ReturnType<typeof vi.fn<() => Observable<RideRequestSummary[]>>>;
+  let confirm: ReturnType<typeof vi.fn<(requestId: string) => Observable<RideRequest>>>;
+  let cancelRequest: ReturnType<
+    typeof vi.fn<(requestId: string, reason: string) => Observable<CancellationResult>>
+  >;
+
+  beforeEach(async () => {
+    listMyRequests = vi.fn<() => Observable<RideRequestSummary[]>>(() => of([]));
+    confirm = vi.fn<(requestId: string) => Observable<RideRequest>>(() => of(SAVED_REQUEST));
+    cancelRequest = vi.fn<(requestId: string, reason: string) => Observable<CancellationResult>>(
+      () => of({ infractionRecorded: false }),
+    );
+
+    await TestBed.configureTestingModule({
+      imports: [MyTripsPage],
+      providers: [
+        {
+          provide: RideService,
+          useValue: {
+            listMyRequests,
+            confirm,
+            refuse: vi.fn(),
+            listReceivedRequests: () => of([]),
+            accept: vi.fn(),
+            decline: vi.fn(),
+          },
+        },
+        { provide: CancellationService, useValue: { cancelRequest } },
+      ],
+    }).compileComponents();
+  });
+
+  function mySection(fixture: ComponentFixture<MyTripsPage>): HTMLElement {
+    return section(fixture, 'my-requests-heading');
+  }
+
+  function items(fixture: ComponentFixture<MyTripsPage>): HTMLElement[] {
+    return Array.from(mySection(fixture).querySelectorAll<HTMLElement>('li'));
+  }
+
+  function dialog(fixture: ComponentFixture<MyTripsPage>): HTMLElement | null {
+    return (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('[role="dialog"]');
+  }
+
+  function statusText(item: HTMLElement): string {
+    return item.querySelector('[role="status"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  }
+
+  /** Abre a caixa do motivo no pedido, escreve o motivo e confirma. */
+  async function cancelWith(
+    fixture: ComponentFixture<MyTripsPage>,
+    item: HTMLElement,
+    reason: string,
+  ): Promise<void> {
+    button(item, 'Cancelar')?.click();
+    await settle(fixture);
+    const box = dialog(fixture);
+    expect(box).toBeTruthy();
+    const field = box!.querySelector<HTMLTextAreaElement>('textarea')!;
+    field.value = reason;
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('blur'));
+    await settle(fixture);
+    button(box!, 'Confirmar cancelamento')?.click();
+    await settle(fixture);
+  }
+
+  it('should offer "Cancelar" only for "Pendente" and "Confirmado" requests', async () => {
+    listMyRequests.mockReturnValue(
+      of([
+        summary('request-1', 'pending'),
+        summary('request-2', 'confirmed'),
+        summary('request-3', 'awaiting-confirmation'),
+        summary('request-4', 'declined'),
+        summary('request-5', 'auto-cancelled'),
+        summary('request-6', 'cancelled-by-passenger', 'Bia', 'Peguei outra carona hoje'),
+        summary('request-7', 'cancelled-by-driver', 'Bia', 'Carro quebrou na estrada'),
+        summary('request-8', 'expired'),
+      ]),
+    );
+
+    const fixture = await render();
+    const [pending, confirmed, ...others] = items(fixture);
+
+    expect(button(pending, 'Cancelar')).toBeTruthy();
+    expect(button(confirmed, 'Cancelar')).toBeTruthy();
+    for (const item of others) {
+      expect(button(item, 'Cancelar')).toBeUndefined();
+    }
+    expect(dialog(fixture)).toBeNull();
+  });
+
+  it('should cancel a pending request with the reason, show "Pedido cancelado." and "Cancelado por você" (CA1)', async () => {
+    listMyRequests.mockReturnValueOnce(of([summary('request-1', 'pending')]));
+    listMyRequests.mockReturnValueOnce(
+      of([summary('request-1', 'cancelled-by-passenger', 'Bia', 'Peguei outra carona hoje')]),
+    );
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'Peguei outra carona hoje');
+
+    expect(cancelRequest).toHaveBeenCalledWith('request-1', 'Peguei outra carona hoje');
+    expect(listMyRequests).toHaveBeenCalledTimes(2);
+    expect(dialog(fixture)).toBeNull();
+    const [item] = items(fixture);
+    expect(item.textContent).toContain('Cancelado por você');
+    expect(statusText(item)).toBe(REQUEST_CANCELLED_MESSAGE);
+    expect(button(item, 'Cancelar')).toBeUndefined();
+  });
+
+  it('should cancel a confirmed reservation and tell that the driver was told (CA2)', async () => {
+    listMyRequests.mockReturnValueOnce(of([summary('request-1', 'confirmed')]));
+    listMyRequests.mockReturnValueOnce(
+      of([summary('request-1', 'cancelled-by-passenger', 'Bia', 'Tive uma prova hoje')]),
+    );
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'Tive uma prova hoje');
+
+    expect(cancelRequest).toHaveBeenCalledWith('request-1', 'Tive uma prova hoje');
+    const [item] = items(fixture);
+    expect(statusText(item)).toBe(RESERVATION_CANCELLED_MESSAGE);
+    expect(statusText(item)).not.toContain(INFRACTION_MESSAGE);
+  });
+
+  it('should add the infraction warning to the message of a late cancellation (CA7)', async () => {
+    listMyRequests.mockReturnValueOnce(of([summary('request-1', 'confirmed')]));
+    listMyRequests.mockReturnValueOnce(
+      of([summary('request-1', 'cancelled-by-passenger', 'Bia', 'Tive uma prova hoje')]),
+    );
+    cancelRequest.mockReturnValue(of({ infractionRecorded: true }));
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'Tive uma prova hoje');
+
+    const [item] = items(fixture);
+    expect(statusText(item)).toBe(`${RESERVATION_CANCELLED_MESSAGE} ${INFRACTION_MESSAGE}`);
+  });
+
+  it('should not cancel with a reason shorter than three words and show the message in the box (CA6)', async () => {
+    listMyRequests.mockReturnValue(of([summary('request-1', 'pending')]));
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'não vou');
+
+    expect(cancelRequest).not.toHaveBeenCalled();
+    expect(dialog(fixture)?.textContent).toContain(INVALID_REASON_MESSAGE);
+    expect(listMyRequests).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not cancel anything when the box is closed without confirming', async () => {
+    listMyRequests.mockReturnValue(of([summary('request-1', 'pending')]));
+    const fixture = await render();
+
+    button(items(fixture)[0], 'Cancelar')?.click();
+    await settle(fixture);
+    button(dialog(fixture)!, 'Voltar')?.click();
+    await settle(fixture);
+
+    expect(dialog(fixture)).toBeNull();
+    expect(cancelRequest).not.toHaveBeenCalled();
+    const [item] = items(fixture);
+    expect(item.textContent).toContain('Pendente');
+    expect(item.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it.each([
+    ['ALREADY_CANCELLED', ALREADY_CANCELLED_MESSAGE, 'cancelled-by-driver', 'Viagem cancelada'],
+    ['TRIP_DEPARTED', TRIP_DEPARTED_MESSAGE, 'expired', 'Encerrado: a viagem já saiu'],
+  ] as const)(
+    'should show "%s" when cancelling is barred and reload the current situation (CA11)',
+    async (code, message, situationAfter, labelAfter) => {
+      listMyRequests.mockReturnValueOnce(of([summary('request-1', 'confirmed')]));
+      listMyRequests.mockReturnValueOnce(
+        of([summary('request-1', situationAfter, 'Bia', 'Carro quebrou na estrada')]),
+      );
+      cancelRequest.mockReturnValue(
+        throwError(() => ({ code, message }) satisfies CancellationServiceError),
+      );
+      const fixture = await render();
+
+      await cancelWith(fixture, items(fixture)[0], 'Tive uma prova hoje');
+
+      expect(listMyRequests).toHaveBeenCalledTimes(2);
+      const [item] = items(fixture);
+      expect(alertText(item)).toContain(message);
+      expect(item.textContent).toContain(labelAfter);
+      expect(item.querySelector('[role="status"]')).toBeNull();
+    },
+  );
+
+  it('should disable the buttons while the cancellation is being sent (CA10)', async () => {
+    listMyRequests.mockReturnValue(
+      of([summary('request-1', 'pending'), summary('request-2', 'awaiting-confirmation')]),
+    );
+    cancelRequest.mockReturnValue(new Subject<CancellationResult>());
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'Peguei outra carona hoje');
+
+    const [pending, awaiting] = items(fixture);
+    expect(button(pending, 'Cancelar')?.disabled).toBe(true);
+    expect(button(awaiting, 'Confirmar')?.disabled).toBe(true);
+
+    button(pending, 'Cancelar')?.click();
+    await settle(fixture);
+    expect(dialog(fixture)).toBeNull();
+    expect(cancelRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('should tell about a connection failure, keep the situation and let the person try again (CA10)', async () => {
+    listMyRequests.mockReturnValueOnce(of([summary('request-1', 'confirmed')]));
+    listMyRequests.mockReturnValueOnce(
+      of([summary('request-1', 'cancelled-by-passenger', 'Bia', 'Tive uma prova hoje')]),
+    );
+    cancelRequest.mockReturnValueOnce(
+      throwError(() => ({ code: 'RIDE_FAILED', message: RIDE_FAILED_MESSAGE })),
+    );
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'Tive uma prova hoje');
+
+    let [item] = items(fixture);
+    expect(listMyRequests).toHaveBeenCalledTimes(1);
+    expect(alertText(item)).toContain(RIDE_FAILED_MESSAGE);
+    expect(item.textContent).toContain('Confirmado');
+    expect(button(item, 'Cancelar')?.disabled).toBe(false);
+
+    await cancelWith(fixture, item, 'Tive uma prova hoje');
+
+    expect(cancelRequest).toHaveBeenCalledTimes(2);
+    [item] = items(fixture);
+    expect(item.textContent).toContain('Cancelado por você');
+    expect(item.textContent).not.toContain(RIDE_FAILED_MESSAGE);
+    expect(statusText(item)).toBe(RESERVATION_CANCELLED_MESSAGE);
+  });
+
+  it('should send an internal defect while cancelling to the ErrorHandler with a generic message, not as a connection problem', async () => {
+    listMyRequests.mockReturnValue(of([summary('request-1', 'pending')]));
+    const defect = new TypeError('defeito');
+    cancelRequest.mockReturnValue(throwError(() => defect));
+    const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError');
+    const fixture = await render();
+
+    await cancelWith(fixture, items(fixture)[0], 'Peguei outra carona hoje');
+
+    expect(handleError).toHaveBeenCalledWith(defect);
+    const [item] = items(fixture);
+    expect(alertText(item)).toContain(UNEXPECTED_CANCEL_ERROR_MESSAGE);
+    expect(alertText(item)).not.toContain(RIDE_FAILED_MESSAGE);
+    expect(button(item, 'Cancelar')?.disabled).toBe(false);
   });
 });
