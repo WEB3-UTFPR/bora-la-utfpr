@@ -1,5 +1,5 @@
 <section class="vehicle-form-panel" aria-labelledby="vehicle-form-heading">
-  <h2 id="vehicle-form-heading">Cadastrar novo veículo</h2>
+  <h2 id="vehicle-form-heading">{{ isEditing() ? 'Editar veículo' : 'Cadastrar novo veículo' }}</h2>
 
   @if (externalError(); as formError) {
     <div class="vehicle-form-alert" role="alert">
@@ -61,7 +61,7 @@
     <div class="vehicle-form-actions">
       <p-button
         type="submit"
-        [label]="isSubmitting() ? 'Aguarde…' : 'Salvar veículo'"
+        [label]="isSubmitting() ? 'Aguarde…' : isEditing() ? 'Salvar alterações' : 'Salvar veículo'"
         [disabled]="isSubmitDisabled()"
       />
       <p-button
@@ -74,4 +74,3 @@
     </div>
   </form>
 </section>
-

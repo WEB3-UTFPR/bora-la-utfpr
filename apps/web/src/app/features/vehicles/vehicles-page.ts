@@ -1,4 +1,4 @@
-import { computed, Component, inject, input, signal } from '@angular/core';
+import { computed, Component, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Button } from 'primeng/button';
 import { Message } from 'primeng/message';
@@ -25,6 +25,8 @@ export class VehiclesPage {
   protected readonly vehicleService = inject(VehicleService);
 
   readonly showForm = input<boolean>(false);
+  /** Vem do parâmetro `:vehicleId` de `/vehicles/:vehicleId/edit` (withComponentInputBinding). */
+  readonly vehicleId = input<string | undefined>(undefined);
 
   protected readonly maxVehicles = MAX_VEHICLES_PER_USER;
   protected readonly vehicles = this.vehicleService.vehicles;
@@ -41,6 +43,20 @@ export class VehiclesPage {
 
   protected readonly pendingVehicleInput = signal<CreateVehicleInput | null>(null);
 
+  protected readonly editingVehicle = computed<Vehicle | null>(() => {
+    const vehicleId = this.vehicleId();
+    return vehicleId ? (this.vehicles().find((vehicle) => vehicle.id === vehicleId) ?? null) : null;
+  });
+
+  constructor() {
+    // Veículo que não está na lista carregada não se edita: volta para a lista.
+    effect(() => {
+      if (this.vehicleId() && !this.isLoading() && this.editingVehicle() === null) {
+        void this.router.navigateByUrl('/vehicles').catch(() => false);
+      }
+    });
+  }
+
   protected readonly isFormVisible = computed<boolean>(
     () => this.showForm() || this.manualFormVisible() || this.router.url.endsWith('/new'),
   );
@@ -54,6 +70,36 @@ export class VehiclesPage {
     this.formError.set(null);
     this.pendingVehicleInput.set(null);
     this.manualFormVisible.set(false);
+  }
+
+  onEditVehicle(vehicle: Vehicle): void {
+    void this.router.navigateByUrl(`/vehicles/${vehicle.id}/edit`).catch(() => false);
+  }
+
+  onUpdateVehicle(vehicle: Vehicle, vehicleInput: CreateVehicleInput): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+
+    this.formError.set(null);
+    this.isSubmitting.set(true);
+
+    this.vehicleService
+      .updateVehicle(vehicle.id, {
+        color: vehicleInput.color,
+        passengerCapacity: vehicleInput.passengerCapacity,
+      })
+      .subscribe({
+        next: () => {
+          this.isSubmitting.set(false);
+          void this.router.navigateByUrl('/vehicles').catch(() => false);
+        },
+        error: (err: unknown) => {
+          this.isSubmitting.set(false);
+          const serviceError = err as Partial<VehicleServiceError> | undefined;
+          this.formError.set(serviceError?.message ?? SERVER_UNAVAILABLE_MESSAGE);
+        },
+      });
   }
 
   onSaveVehicle(vehicleInput: CreateVehicleInput): void {

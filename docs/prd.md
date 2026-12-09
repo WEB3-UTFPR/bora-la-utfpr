@@ -133,6 +133,7 @@ possa escolher com qual deles oferecerei caronas.
 - [ ] **CA5 — Dado** um veículo sem viagens futuras vinculadas, **quando** eu o excluir, **então** ele deixará de estar disponível e liberará espaço para outro cadastro.
 - [ ] **CA6 — Dado** um veículo com viagem futura vinculada, **quando** eu tentar excluí-lo, **então** o sistema exigirá que eu troque o veículo dessas viagens ou as cancele primeiro.
 - [ ] **CA7 — Dado** que faltam campos obrigatórios ou a capacidade não é um número inteiro positivo, **quando** eu tentar cadastrar, **então** o sistema indicará o que corrigir; a capacidade considera somente passageiros.
+- [ ] **CA8 — Dado** um veículo meu, **quando** eu editar a cor ou a capacidade de passageiros, **então** a mudança é salva e aparece na lista; a placa não muda, e os mesmos erros do CA7 valem para a edição.
 
 **Regras relacionadas:** RN04, RN05.
 

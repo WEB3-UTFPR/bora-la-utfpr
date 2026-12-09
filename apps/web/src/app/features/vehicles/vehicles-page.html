@@ -32,7 +32,15 @@
     </div>
   }
 
-  @if (isFormVisible()) {
+  @if (editingVehicle(); as vehicleToEdit) {
+    <app-vehicle-form
+      [vehicle]="vehicleToEdit"
+      [isSubmitting]="isSubmitting()"
+      [externalError]="formError()"
+      (saveVehicle)="onUpdateVehicle(vehicleToEdit, $event)"
+      (cancelForm)="onCancelForm()"
+    />
+  } @else if (isFormVisible()) {
     <app-vehicle-form
       [isSubmitting]="isSubmitting()"
       [externalError]="formError()"
@@ -60,15 +68,24 @@
               {{ vehicle.passengerCapacity === 1 ? 'passageiro' : 'passageiros' }}
             </span>
           </div>
-          <p-button
-            type="button"
-            class="vehicle-remove-button"
-            label="Remover"
-            severity="danger"
-            [disabled]="removingVehicleId() !== null"
-            [loading]="removingVehicleId() === vehicle.id"
-            (onClick)="onRemoveVehicle(vehicle)"
-          />
+          <div class="vehicle-form-actions">
+            <p-button
+              type="button"
+              class="vehicle-edit-button"
+              label="Editar"
+              severity="secondary"
+              (onClick)="onEditVehicle(vehicle)"
+            />
+            <p-button
+              type="button"
+              class="vehicle-remove-button"
+              label="Remover"
+              severity="danger"
+              [disabled]="removingVehicleId() !== null"
+              [loading]="removingVehicleId() === vehicle.id"
+              (onClick)="onRemoveVehicle(vehicle)"
+            />
+          </div>
         </li>
       }
     </ul>

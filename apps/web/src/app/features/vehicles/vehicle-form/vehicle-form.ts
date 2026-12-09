@@ -1,4 +1,4 @@
-import { computed, Component, inject, input, output, signal } from '@angular/core';
+import { computed, Component, effect, inject, input, output, signal } from '@angular/core';
 import {
   AbstractControl,
   FormControl,
@@ -12,7 +12,7 @@ import { startWith } from 'rxjs';
 import { Button } from 'primeng/button';
 import { InputText } from 'primeng/inputtext';
 import { Message } from 'primeng/message';
-import { CreateVehicleInput } from '../../../core/vehicles/vehicle.model';
+import { CreateVehicleInput, Vehicle } from '../../../core/vehicles/vehicle.model';
 
 export const LICENSE_PLATE_REQUIRED_MESSAGE = 'Informe a placa do veículo.';
 export const LICENSE_PLATE_FORMAT_MESSAGE =
@@ -91,6 +91,9 @@ export class VehicleForm {
 
   readonly isSubmitting = input<boolean>(false);
   readonly externalError = input<string | null>(null);
+  /** Veículo em edição (US04 CA8): preenche o formulário e trava a placa. */
+  readonly vehicle = input<Vehicle | null>(null);
+  readonly isEditing = computed<boolean>(() => this.vehicle() !== null);
 
   readonly saveVehicle = output<CreateVehicleInput>();
   readonly cancelForm = output<void>();
@@ -111,6 +114,21 @@ export class VehicleForm {
   });
 
   private readonly interactionVersion = signal<number>(0);
+
+  constructor() {
+    effect(() => {
+      const vehicle = this.vehicle();
+      if (vehicle === null) {
+        return;
+      }
+      this.vehicleForm.setValue({
+        licensePlate: vehicle.licensePlate,
+        color: vehicle.color,
+        passengerCapacity: String(vehicle.passengerCapacity),
+      });
+      this.vehicleForm.controls.licensePlate.disable();
+    });
+  }
 
   private readonly formEvents = toSignal(this.vehicleForm.events.pipe(startWith(null)), {
     initialValue: null,

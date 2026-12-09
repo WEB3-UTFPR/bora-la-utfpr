@@ -447,4 +447,81 @@ describe('VehicleService no Supabase (#36)', () => {
       expect(service.vehicles()).toEqual([vehicleA]);
     });
   });
+
+  describe('edição (#41)', () => {
+    it('should update only color and capacity of the vehicle by id in the Supabase and replace it in the list (CA1)', async () => {
+      setup('user-demo-1');
+      const vehicleA = vehicleOf('user-demo-1', 'vehicle-1', 'AAA1111');
+      const vehicleB = vehicleOf('user-demo-1', 'vehicle-2', 'BBB2222');
+      await loadWith([vehicleA, vehicleB]);
+
+      let updated: Vehicle | undefined;
+      service
+        .updateVehicle('vehicle-1', { color: '  Prata  ', passengerCapacity: 2 })
+        .subscribe((vehicle) => (updated = vehicle));
+
+      const update = database.expectOne('vehicles', 'update');
+      expect(update.values).toEqual({ color: 'Prata', passenger_capacity: 2 });
+      expect(update.filters).toEqual([{ column: 'id', value: 'vehicle-1' }]);
+      expect(update.columns).toBe(VEHICLE_COLUMNS);
+      expect(update.single).toBe(true);
+      const saved = { ...vehicleA, color: 'Prata', passengerCapacity: 2 };
+      update.respond(row(saved));
+      await settle();
+
+      expect(updated).toEqual(saved);
+      expect(service.vehicles()).toEqual([saved, vehicleB]);
+    });
+
+    it('should keep the vehicle and report NETWORK_ERROR when the update answers with an error (CA4)', async () => {
+      setup('user-demo-1');
+      const vehicleA = vehicleOf('user-demo-1', 'vehicle-1');
+      await loadWith([vehicleA]);
+
+      let error: unknown;
+      service
+        .updateVehicle('vehicle-1', { color: 'Prata', passengerCapacity: 2 })
+        .subscribe({ error: (err: unknown) => (error = err) });
+      database.expectOne('vehicles', 'update').fail();
+      await settle();
+
+      expect(error).toEqual({ code: 'NETWORK_ERROR', message: SERVER_UNAVAILABLE });
+      expect(service.vehicles()).toEqual([vehicleA]);
+    });
+
+    it('should keep the vehicle and report NETWORK_ERROR when the update returns no row (CA4)', async () => {
+      setup('user-demo-1');
+      const vehicleA = vehicleOf('user-demo-1', 'vehicle-1');
+      await loadWith([vehicleA]);
+
+      let error: unknown;
+      let completed = false;
+      service.updateVehicle('vehicle-1', { color: 'Prata', passengerCapacity: 2 }).subscribe({
+        next: () => (completed = true),
+        error: (err: unknown) => (error = err),
+      });
+      database.expectOne('vehicles', 'update').respond(null);
+      await settle();
+
+      expect(completed).toBe(false);
+      expect(error).toEqual({ code: 'NETWORK_ERROR', message: SERVER_UNAVAILABLE });
+      expect(service.vehicles()).toEqual([vehicleA]);
+    });
+
+    it('should keep the vehicle and report NETWORK_ERROR when the update request is rejected (CA4)', async () => {
+      setup('user-demo-1');
+      const vehicleA = vehicleOf('user-demo-1', 'vehicle-1');
+      await loadWith([vehicleA]);
+
+      let error: unknown;
+      service
+        .updateVehicle('vehicle-1', { color: 'Prata', passengerCapacity: 2 })
+        .subscribe({ error: (err: unknown) => (error = err) });
+      database.expectOne('vehicles', 'update').reject();
+      await settle();
+
+      expect(error).toEqual({ code: 'NETWORK_ERROR', message: SERVER_UNAVAILABLE });
+      expect(service.vehicles()).toEqual([vehicleA]);
+    });
+  });
 });
