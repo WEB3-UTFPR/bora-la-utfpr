@@ -4,6 +4,7 @@ import { Drawer } from 'primeng/drawer';
 import { Header } from '../header/header';
 import { Footer } from '../footer/footer';
 import { Navigation } from '../navigation/navigation';
+import { ServerStatusService } from '../../../core/api/server-status.service';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 
 @Component({
@@ -15,6 +16,7 @@ import { ConnectivityService } from '../../../core/connectivity/connectivity.ser
 export class AppShell {
   readonly drawerOpen = signal<boolean>(false);
   readonly isOnline = inject(ConnectivityService).isOnline;
+  readonly serverUnavailable = inject(ServerStatusService).isUnavailable;
 
   openDrawer(): void {
     this.drawerOpen.set(true);

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AppShell } from './app-shell';
+import { ServerStatusService } from '../../../core/api/server-status.service';
 import { Component } from '@angular/core';
 
 @Component({
@@ -179,5 +180,28 @@ describe('AppShell — Aviso de sem conexão (CA8)', () => {
     fixture.detectChanges();
 
     expect(compiled.textContent).not.toContain('Você está sem conexão');
+  });
+});
+
+describe('AppShell — Aviso de servidor indisponível (#39)', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppShell],
+      providers: [provideRouter([])],
+    }).compileComponents();
+  });
+
+  it('should show the notice when the server is marked unavailable', () => {
+    const fixture = TestBed.createComponent(AppShell);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.server-notice')).toBeNull();
+
+    TestBed.inject(ServerStatusService).markUnavailable();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('.server-notice')?.textContent?.trim()).toBe(
+      'Servidor indisponível no momento. Tente de novo em instantes.',
+    );
   });
 });
