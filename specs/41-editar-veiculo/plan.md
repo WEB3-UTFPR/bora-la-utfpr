@@ -13,7 +13,7 @@
   - Teste primeiro: `vehicle.service.spec.ts`: `updateVehicle` envia só `color` e `passenger_capacity` com filtro por `id` e troca o veículo na lista; erro ou resposta vazia devolve `NETWORK_ERROR` e a lista não muda.
   - Arquivos previstos: `core/vehicles/vehicle.service.ts` (+ spec), `core/vehicles/vehicle.model.ts`
 
-- [ ] **Tarefa 2 — Botão "Editar" e formulário em modo edição**
+- [x] **Tarefa 2 — Botão "Editar" e formulário em modo edição**
   - Cobre: CA1 (tela), CA2, CA3, CA4 (mensagem)
   - Teste primeiro: `vehicles-page.spec.ts` e `vehicle-form.spec.ts`: "Editar" abre o formulário com os valores atuais e a placa desabilitada; salvar chama `updateVehicle` e volta para `/vehicles` com a lista atualizada; capacidade inválida desliga o botão; falha mostra a mensagem de conexão.
   - Arquivos previstos: `features/vehicles/vehicles-page.*`, `features/vehicles/vehicle-form/*`, `features/vehicles/vehicles.routes.ts`
