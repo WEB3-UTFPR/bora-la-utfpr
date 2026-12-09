@@ -1,6 +1,6 @@
 ---
 issue: 41
-status: rascunho   # rascunho | aprovada
+status: aprovada   # rascunho | aprovada
 ---
 
 # US04 (CA8) — Editar cor e capacidade de um veículo
