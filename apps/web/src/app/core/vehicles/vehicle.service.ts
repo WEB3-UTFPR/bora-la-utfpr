@@ -16,7 +16,13 @@ import {
 import { API_BASE_URL } from '../api/api-base-url';
 import { AuthService } from '../auth/auth';
 import { SUPABASE_CLIENT } from '../auth/supabase-client';
-import { CreateVehicleInput, TripSummary, Vehicle, VehicleServiceError } from './vehicle.model';
+import {
+  CreateVehicleInput,
+  TripSummary,
+  UpdateVehicleInput,
+  Vehicle,
+  VehicleServiceError,
+} from './vehicle.model';
 
 export const MAX_VEHICLES_PER_USER = 3;
 export const VEHICLE_LIMIT_REACHED_MESSAGE =
@@ -198,6 +204,37 @@ export class VehicleService {
       map(toVehicle),
       tap((createdVehicle) => {
         this.loadedVehiclesState.update((vehicles) => [...vehicles, createdVehicle]);
+      }),
+      catchError(() => throwError(() => NETWORK_ERROR)),
+    );
+  }
+
+  /** Só cor e capacidade mudam; a placa fica (US04 CA8). */
+  updateVehicle(vehicleId: string, input: UpdateVehicleInput): Observable<Vehicle> {
+    const changes: Pick<VehicleRow, 'color' | 'passenger_capacity'> = {
+      color: input.color.trim(),
+      passenger_capacity: Number(input.passengerCapacity),
+    };
+
+    return this.query<VehicleRow | null>(() =>
+      this.supabase
+        .from('vehicles')
+        .update(changes)
+        .eq('id', vehicleId)
+        .select(VEHICLE_COLUMNS)
+        .single(),
+    ).pipe(
+      map((updatedRow) => {
+        // O RLS barra o UPDATE sem erro, só sem linha: a ausência é falha.
+        if (!updatedRow) {
+          throw NETWORK_ERROR;
+        }
+        return toVehicle(updatedRow);
+      }),
+      tap((updatedVehicle) => {
+        this.loadedVehiclesState.update((vehicles) =>
+          vehicles.map((vehicle) => (vehicle.id === vehicleId ? updatedVehicle : vehicle)),
+        );
       }),
       catchError(() => throwError(() => NETWORK_ERROR)),
     );

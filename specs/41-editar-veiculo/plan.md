@@ -8,7 +8,7 @@
 
 ## Tarefas
 
-- [ ] **Tarefa 1 — Editar no VehicleService**
+- [x] **Tarefa 1 — Editar no VehicleService**
   - Cobre: CA1 (gravação), CA4
   - Teste primeiro: `vehicle.service.spec.ts`: `updateVehicle` envia só `color` e `passenger_capacity` com filtro por `id` e troca o veículo na lista; erro ou resposta vazia devolve `NETWORK_ERROR` e a lista não muda.
   - Arquivos previstos: `core/vehicles/vehicle.service.ts` (+ spec), `core/vehicles/vehicle.model.ts`
