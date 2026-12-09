@@ -1,5 +1,9 @@
 <section class="trip-detail-page" aria-labelledby="trip-detail-heading">
-  <a routerLink="/trips" class="trip-detail-back">{{ backLabel() }}</a>
+  <a routerLink="/trips" class="trip-detail-back"
+    ><svg class="trip-detail-back-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M19 12H5M11 18l-6-6 6-6" /></svg
+    >{{ backLabel() }}</a
+  >
   <h1 id="trip-detail-heading">Detalhes da carona</h1>
 
   @if (published) {
@@ -20,11 +24,11 @@
 
   @if (trip(); as trip) {
     <dl class="trip-detail-info">
-      <div class="trip-detail-item">
+      <div class="trip-detail-item trip-detail-stop trip-detail-stop-origin">
         <dt>Origem</dt>
         <dd>{{ trip.origin }}</dd>
       </div>
-      <div class="trip-detail-item">
+      <div class="trip-detail-item trip-detail-stop trip-detail-stop-destination">
         <dt>Destino</dt>
         <dd>{{ trip.destination }}</dd>
       </div>
@@ -32,7 +36,7 @@
         <dt>Data</dt>
         <dd>{{ trip.departureAt | date: 'dd/MM/yyyy' }}</dd>
       </div>
-      <div class="trip-detail-item">
+      <div class="trip-detail-item trip-detail-item-highlight">
         <dt>Horário de saída</dt>
         <dd>{{ trip.departureAt | date: 'HH:mm' }}</dd>
       </div>

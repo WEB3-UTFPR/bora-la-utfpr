@@ -307,8 +307,8 @@ describe('App', () => {
     expect(links.map((link) => link.textContent?.trim())).toEqual([
       'Caronas',
       'Oferecer carona',
-      'Meus veículos',
       'Minhas viagens',
+      'Meus veículos',
     ]);
     expect(compiled.querySelector('h1')?.textContent).toContain('Meus veículos');
   });
@@ -379,7 +379,8 @@ describe('App', () => {
     await fixture.whenStable();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    const headerNav = () => compiled.querySelector('header nav') as HTMLElement;
+    // Destinos e ações de conta ficam em <nav> distintas dentro do cabeçalho (#43).
+    const headerNav = () => compiled.querySelector('header') as HTMLElement;
     const headerLinks = () =>
       Array.from(headerNav().querySelectorAll('a')).map((link) => link.textContent?.trim());
     const signOutButton = () =>
@@ -1012,7 +1013,7 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
   }
 
   async function signOut(): Promise<void> {
-    buttonIn(root().querySelector('header nav'), 'Sair').click();
+    buttonIn(root().querySelector('header'), 'Sair').click();
     await until(() => expect(navLink('Entrar')).toBeTruthy());
     expect(router.url).toBe('/trips');
   }

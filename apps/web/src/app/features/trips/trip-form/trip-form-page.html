@@ -22,260 +22,268 @@
       novalidate
       (ngSubmit)="publish()"
     >
-      <div class="trip-form-field">
-        <span id="trip-form-frequency-label" class="trip-form-label">Frequência</span>
-        <p-selectbutton
-          [formControl]="scheduleForm.controls.frequency"
-          [options]="frequencyOptions"
-          optionLabel="label"
-          optionValue="value"
-          [allowEmpty]="false"
-          ariaLabelledBy="trip-form-frequency-label"
-        />
-      </div>
-
-      <div class="trip-form-field">
-        <span id="trip-form-direction-label" class="trip-form-label">Sentido</span>
-        <p-selectbutton
-          formControlName="direction"
-          [options]="directionOptions"
-          optionLabel="label"
-          optionValue="value"
-          [allowEmpty]="false"
-          ariaLabelledBy="trip-form-direction-label"
-        />
-      </div>
-
-      <dl class="trip-form-endpoints">
-        <div class="trip-form-endpoint">
-          <dt>Origem</dt>
-          <dd>{{ origin() }}</dd>
-        </div>
-        <div class="trip-form-endpoint">
-          <dt>Destino</dt>
-          <dd>{{ destination() }}</dd>
-        </div>
-      </dl>
-
-      <fieldset class="trip-form-address">
-        <legend class="trip-form-label">Endereço de encontro</legend>
-
+      <div class="trip-form-section">
         <div class="trip-form-field">
-          <label for="trip-form-cep" class="trip-form-label">CEP</label>
-          <input
-            pInputText
-            id="trip-form-cep"
-            type="text"
-            inputmode="numeric"
-            autocomplete="postal-code"
-            maxlength="9"
-            placeholder="00000-000"
-            formControlName="cep"
-          />
-          @if (cepFormatError(); as message) {
-            <small class="trip-form-field-error" role="alert">{{ message }}</small>
-          }
-          @if (cepLookupError(); as message) {
-            <p-message severity="warn" [text]="message" />
-          }
-        </div>
-
-        <div class="trip-form-field">
-          <label for="trip-form-street" class="trip-form-label">Rua</label>
-          <input
-            pInputText
-            id="trip-form-street"
-            type="text"
-            autocomplete="address-line1"
-            formControlName="street"
-          />
-          @if (fieldErrors().street; as message) {
-            <small class="trip-form-field-error" role="alert">{{ message }}</small>
-          }
-        </div>
-
-        <div class="trip-form-field">
-          <label for="trip-form-number" class="trip-form-label">Número</label>
-          <input pInputText id="trip-form-number" type="text" formControlName="number" />
-          @if (fieldErrors().number; as message) {
-            <small class="trip-form-field-error" role="alert">{{ message }}</small>
-          }
-        </div>
-
-        <div class="trip-form-field">
-          <label for="trip-form-neighborhood" class="trip-form-label">Bairro</label>
-          <input
-            pInputText
-            id="trip-form-neighborhood"
-            type="text"
-            formControlName="neighborhood"
-          />
-          @if (fieldErrors().neighborhood; as message) {
-            <small class="trip-form-field-error" role="alert">{{ message }}</small>
-          }
-        </div>
-
-        <div class="trip-form-field">
-          <label for="trip-form-city" class="trip-form-label">Cidade</label>
-          <input
-            pInputText
-            id="trip-form-city"
-            type="text"
-            autocomplete="address-level2"
-            formControlName="city"
-          />
-          @if (fieldErrors().city; as message) {
-            <small class="trip-form-field-error" role="alert">{{ message }}</small>
-          }
-        </div>
-      </fieldset>
-
-      <div class="trip-form-field">
-        <label for="trip-form-place" class="trip-form-label">Ponto no mapa</label>
-        <p-select
-          inputId="trip-form-place"
-          formControlName="placeId"
-          [options]="places()"
-          optionLabel="name"
-          optionValue="id"
-          placeholder="Escolha o ponto de referência mais próximo"
-        />
-        @if (fieldErrors().placeId; as message) {
-          <small class="trip-form-field-error" role="alert">{{ message }}</small>
-        }
-        @if (placesError(); as message) {
-          <div class="trip-form-places-alert" role="alert">
-            <p-message severity="error" [text]="message" />
-            <p-button
-              type="button"
-              [label]="reloadPlacesLabel"
-              severity="secondary"
-              (onClick)="reloadPlaces()"
-            />
-          </div>
-        }
-      </div>
-
-      <div class="trip-form-field">
-        <label for="trip-form-date" class="trip-form-label">
-          {{ isRecurring() ? 'Começa em' : 'Data da viagem' }}
-        </label>
-        <input pInputText id="trip-form-date" type="date" formControlName="date" />
-        @if (fieldErrors().date; as message) {
-          <small class="trip-form-field-error" role="alert">{{ message }}</small>
-        }
-        @if (startDateError(); as message) {
-          <small class="trip-form-field-error" role="alert">{{ message }}</small>
-        }
-      </div>
-
-      @if (isRecurring()) {
-        <div class="trip-form-field">
-          <span id="trip-form-weekdays-label" class="trip-form-label">Dias da semana</span>
+          <span id="trip-form-frequency-label" class="trip-form-label">Frequência</span>
           <p-selectbutton
-            class="trip-form-weekdays"
-            [formControl]="scheduleForm.controls.weekdays"
-            [options]="weekdayOptions"
+            [formControl]="scheduleForm.controls.frequency"
+            [options]="frequencyOptions"
             optionLabel="label"
             optionValue="value"
-            [multiple]="true"
-            ariaLabelledBy="trip-form-weekdays-label"
+            [allowEmpty]="false"
+            ariaLabelledBy="trip-form-frequency-label"
           />
-          @if (weekdaysError(); as message) {
-            <small class="trip-form-field-error" role="alert">{{ message }}</small>
-          }
-          @if (validUntil(); as until) {
-            <p class="trip-form-valid-until" role="status">
-              Válido até {{ until | date: 'dd/MM/yyyy' }}
-            </p>
-          }
         </div>
 
-        <div class="trip-form-time-per-day-option">
-          <p-toggleswitch
-            inputId="trip-form-time-per-day"
-            [formControl]="scheduleForm.controls.timePerDay"
-          />
-          <label
-            id="trip-form-time-per-day-label"
-            for="trip-form-time-per-day"
-            class="trip-form-label"
-          >
-            Horário diferente por dia
-          </label>
-        </div>
-      }
-
-      @if (!isRecurring() || !timePerDay()) {
         <div class="trip-form-field">
-          <label for="trip-form-time" class="trip-form-label">Horário de saída</label>
-          <input pInputText id="trip-form-time" type="time" formControlName="time" />
-          @if (fieldErrors().time; as message) {
+          <span id="trip-form-direction-label" class="trip-form-label">Sentido</span>
+          <p-selectbutton
+            formControlName="direction"
+            [options]="directionOptions"
+            optionLabel="label"
+            optionValue="value"
+            [allowEmpty]="false"
+            ariaLabelledBy="trip-form-direction-label"
+          />
+        </div>
+
+        <dl class="trip-form-endpoints">
+          <div class="trip-form-endpoint">
+            <dt>Origem</dt>
+            <dd>{{ origin() }}</dd>
+          </div>
+          <div class="trip-form-endpoint">
+            <dt>Destino</dt>
+            <dd>{{ destination() }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="trip-form-section">
+        <fieldset class="trip-form-address">
+          <legend class="trip-form-label">Endereço de encontro</legend>
+
+          <div class="trip-form-field">
+            <label for="trip-form-cep" class="trip-form-label">CEP</label>
+            <input
+              pInputText
+              id="trip-form-cep"
+              type="text"
+              inputmode="numeric"
+              autocomplete="postal-code"
+              maxlength="9"
+              placeholder="00000-000"
+              formControlName="cep"
+            />
+            @if (cepFormatError(); as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+            @if (cepLookupError(); as message) {
+              <p-message severity="warn" [text]="message" />
+            }
+          </div>
+
+          <div class="trip-form-field">
+            <label for="trip-form-street" class="trip-form-label">Rua</label>
+            <input
+              pInputText
+              id="trip-form-street"
+              type="text"
+              autocomplete="address-line1"
+              formControlName="street"
+            />
+            @if (fieldErrors().street; as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+          </div>
+
+          <div class="trip-form-field">
+            <label for="trip-form-number" class="trip-form-label">Número</label>
+            <input pInputText id="trip-form-number" type="text" formControlName="number" />
+            @if (fieldErrors().number; as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+          </div>
+
+          <div class="trip-form-field">
+            <label for="trip-form-neighborhood" class="trip-form-label">Bairro</label>
+            <input
+              pInputText
+              id="trip-form-neighborhood"
+              type="text"
+              formControlName="neighborhood"
+            />
+            @if (fieldErrors().neighborhood; as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+          </div>
+
+          <div class="trip-form-field">
+            <label for="trip-form-city" class="trip-form-label">Cidade</label>
+            <input
+              pInputText
+              id="trip-form-city"
+              type="text"
+              autocomplete="address-level2"
+              formControlName="city"
+            />
+            @if (fieldErrors().city; as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+          </div>
+        </fieldset>
+
+        <div class="trip-form-field">
+          <label for="trip-form-place" class="trip-form-label">Ponto no mapa</label>
+          <p-select
+            inputId="trip-form-place"
+            formControlName="placeId"
+            [options]="places()"
+            optionLabel="name"
+            optionValue="id"
+            placeholder="Escolha o ponto de referência mais próximo"
+          />
+          @if (fieldErrors().placeId; as message) {
             <small class="trip-form-field-error" role="alert">{{ message }}</small>
           }
-        </div>
-      } @else {
-        <fieldset class="trip-form-times-by-day" aria-labelledby="trip-form-time-per-day-label">
-          @for (day of markedWeekdays(); track day.value) {
-            <div class="trip-form-field">
-              <label [for]="'trip-form-time-' + day.value" class="trip-form-label">
-                Horário de {{ day.name }}
-              </label>
-              <input
-                pInputText
-                [id]="'trip-form-time-' + day.value"
-                type="time"
-                [formControl]="day.time"
+          @if (placesError(); as message) {
+            <div class="trip-form-places-alert" role="alert">
+              <p-message severity="error" [text]="message" />
+              <p-button
+                type="button"
+                [label]="reloadPlacesLabel"
+                severity="secondary"
+                (onClick)="reloadPlaces()"
               />
-              @if (day.error; as message) {
-                <small class="trip-form-field-error" role="alert">{{ message }}</small>
-              }
             </div>
           }
-        </fieldset>
-      }
+        </div>
+      </div>
 
-      @if (departureError(); as message) {
-        <small class="trip-form-field-error" role="alert">{{ message }}</small>
-      }
+      <div class="trip-form-section">
+        <div class="trip-form-field">
+          <label for="trip-form-date" class="trip-form-label">
+            {{ isRecurring() ? 'Começa em' : 'Data da viagem' }}
+          </label>
+          <input pInputText id="trip-form-date" type="date" formControlName="date" />
+          @if (fieldErrors().date; as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
+          @if (startDateError(); as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
+        </div>
 
-      <div class="trip-form-field">
-        <label for="trip-form-vehicle" class="trip-form-label">Veículo</label>
-        <p-select
-          inputId="trip-form-vehicle"
-          formControlName="vehicleId"
-          [options]="vehicles()"
-          optionValue="id"
-          placeholder="Escolha um dos seus veículos"
-        >
-          <ng-template #selectedItem let-vehicle>
-            {{ vehicle.licensePlate | licensePlate }} · {{ vehicle.color }}
-          </ng-template>
-          <ng-template #item let-vehicle>
-            {{ vehicle.licensePlate | licensePlate }} · {{ vehicle.color }}
-          </ng-template>
-        </p-select>
-        @if (fieldErrors().vehicleId; as message) {
+        @if (isRecurring()) {
+          <div class="trip-form-field">
+            <span id="trip-form-weekdays-label" class="trip-form-label">Dias da semana</span>
+            <p-selectbutton
+              class="trip-form-weekdays"
+              [formControl]="scheduleForm.controls.weekdays"
+              [options]="weekdayOptions"
+              optionLabel="label"
+              optionValue="value"
+              [multiple]="true"
+              ariaLabelledBy="trip-form-weekdays-label"
+            />
+            @if (weekdaysError(); as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+            @if (validUntil(); as until) {
+              <p class="trip-form-valid-until" role="status">
+                Válido até {{ until | date: 'dd/MM/yyyy' }}
+              </p>
+            }
+          </div>
+
+          <div class="trip-form-time-per-day-option">
+            <p-toggleswitch
+              inputId="trip-form-time-per-day"
+              [formControl]="scheduleForm.controls.timePerDay"
+            />
+            <label
+              id="trip-form-time-per-day-label"
+              for="trip-form-time-per-day"
+              class="trip-form-label"
+            >
+              Horário diferente por dia
+            </label>
+          </div>
+        }
+
+        @if (!isRecurring() || !timePerDay()) {
+          <div class="trip-form-field">
+            <label for="trip-form-time" class="trip-form-label">Horário de saída</label>
+            <input pInputText id="trip-form-time" type="time" formControlName="time" />
+            @if (fieldErrors().time; as message) {
+              <small class="trip-form-field-error" role="alert">{{ message }}</small>
+            }
+          </div>
+        } @else {
+          <fieldset class="trip-form-times-by-day" aria-labelledby="trip-form-time-per-day-label">
+            @for (day of markedWeekdays(); track day.value) {
+              <div class="trip-form-field">
+                <label [for]="'trip-form-time-' + day.value" class="trip-form-label">
+                  Horário de {{ day.name }}
+                </label>
+                <input
+                  pInputText
+                  [id]="'trip-form-time-' + day.value"
+                  type="time"
+                  [formControl]="day.time"
+                />
+                @if (day.error; as message) {
+                  <small class="trip-form-field-error" role="alert">{{ message }}</small>
+                }
+              </div>
+            }
+          </fieldset>
+        }
+
+        @if (departureError(); as message) {
           <small class="trip-form-field-error" role="alert">{{ message }}</small>
         }
       </div>
 
-      <div class="trip-form-field">
-        <label for="trip-form-seats" class="trip-form-label">Vagas oferecidas</label>
-        <input
-          pInputText
-          id="trip-form-seats"
-          type="number"
-          min="1"
-          step="1"
-          formControlName="offeredSeats"
-        />
-        @if (fieldErrors().offeredSeats; as message) {
-          <small class="trip-form-field-error" role="alert">{{ message }}</small>
-        }
+      <div class="trip-form-section">
+        <div class="trip-form-field">
+          <label for="trip-form-vehicle" class="trip-form-label">Veículo</label>
+          <p-select
+            inputId="trip-form-vehicle"
+            formControlName="vehicleId"
+            [options]="vehicles()"
+            optionValue="id"
+            placeholder="Escolha um dos seus veículos"
+          >
+            <ng-template #selectedItem let-vehicle>
+              {{ vehicle.licensePlate | licensePlate }} · {{ vehicle.color }}
+            </ng-template>
+            <ng-template #item let-vehicle>
+              {{ vehicle.licensePlate | licensePlate }} · {{ vehicle.color }}
+            </ng-template>
+          </p-select>
+          @if (fieldErrors().vehicleId; as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
+        </div>
+
+        <div class="trip-form-field">
+          <label for="trip-form-seats" class="trip-form-label">Vagas oferecidas</label>
+          <input
+            pInputText
+            id="trip-form-seats"
+            type="number"
+            min="1"
+            step="1"
+            formControlName="offeredSeats"
+          />
+          @if (fieldErrors().offeredSeats; as message) {
+            <small class="trip-form-field-error" role="alert">{{ message }}</small>
+          }
+        </div>
       </div>
 
-      <div class="trip-form-route-step">
+      <div class="trip-form-route-step trip-form-section">
         <p-button
           type="button"
           label="Calcular rota"
