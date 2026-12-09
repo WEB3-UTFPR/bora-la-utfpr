@@ -7,6 +7,8 @@ import { Vehicle } from '../../core/vehicles/vehicle.model';
 import { signal } from '@angular/core';
 import { AuthService } from '../../core/auth/auth';
 import { User } from '../../core/auth/auth.model';
+import { SUPABASE_CLIENT } from '../../core/auth/supabase-client';
+import { createFakeSupabase, FakeDatabase } from '../../core/auth/testing/supabase-client.stub';
 
 /** Sessão de quem entrou: as telas de motorista só abrem com login (US02). */
 const SIGNED_IN_SESSION = {
@@ -25,16 +27,39 @@ const SIGNED_IN_SESSION = {
   },
 };
 
+/** Deixa a resposta do Supabase de mentira (uma promessa) chegar ao serviço. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve));
+
+/** Responde a listagem de veículos da dona da sessão no Supabase de mentira, em snake_case. */
+async function answerVehicles(database: FakeDatabase, vehicles: Vehicle[]): Promise<void> {
+  const query = database.expectOne('vehicles', 'select');
+  expect(query.filters).toEqual([{ column: 'owner_id', value: 'auth-demo-driver' }]);
+  query.respond(
+    vehicles.map((vehicle) => ({
+      id: vehicle.id,
+      user_id: vehicle.userId,
+      license_plate: vehicle.licensePlate,
+      color: vehicle.color,
+      passenger_capacity: vehicle.passengerCapacity,
+    })),
+  );
+  await settle();
+}
+
 describe('VehiclesPage', () => {
   let httpMock: HttpTestingController;
+  let database: FakeDatabase;
 
   beforeEach(async () => {
+    const supabase = createFakeSupabase();
+    database = supabase.database;
     await TestBed.configureTestingModule({
       imports: [VehiclesPage],
       providers: [
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: SUPABASE_CLIENT, useValue: supabase.client },
         SIGNED_IN_SESSION,
       ],
     }).compileComponents();
@@ -44,12 +69,12 @@ describe('VehiclesPage', () => {
 
   afterEach(() => {
     httpMock.verify();
+    database.verify();
   });
 
   it('should display empty state orientation when the user has no registered vehicles (CA4)', async () => {
     const fixture = TestBed.createComponent(VehiclesPage);
-    const req = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    req.flush([]);
+    await answerVehicles(database, []);
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -80,8 +105,7 @@ describe('VehiclesPage', () => {
       },
     ];
 
-    const req = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    req.flush(mockVehicles);
+    await answerVehicles(database, mockVehicles);
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -96,10 +120,9 @@ describe('VehiclesPage', () => {
     expect(compiled.textContent).toContain('Habilitado como motorista para oferecer viagens');
   });
 
-  it('should submit a valid vehicle, persist via POST /vehicles with normalized plate, display it formatted by LicensePlatePipe and enable driver account (CA1)', async () => {
+  it('should submit a valid vehicle, persist in the Supabase with normalized plate, display it formatted by LicensePlatePipe and enable driver account (CA1)', async () => {
     const fixture = TestBed.createComponent(VehiclesPage);
-    const initialReq = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    initialReq.flush([]);
+    await answerVehicles(database, []);
 
     fixture.componentInstance.openForm();
     fixture.detectChanges();
@@ -121,22 +144,22 @@ describe('VehiclesPage', () => {
     formElement.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
-    const postReq = httpMock.expectOne('http://localhost:3000/vehicles');
-    expect(postReq.request.method).toBe('POST');
-    expect(postReq.request.body).toEqual({
-      userId: 'user-demo-1',
-      licensePlate: 'ABC1234',
+    const insert = database.expectOne('vehicles', 'insert');
+    expect(insert.values).toEqual({
+      user_id: 'user-demo-1',
+      license_plate: 'ABC1234',
       color: 'Azul',
-      passengerCapacity: 4,
+      passenger_capacity: 4,
     });
 
-    postReq.flush({
+    insert.respond({
       id: 'vehicle-created-1',
-      userId: 'user-demo-1',
-      licensePlate: 'ABC1234',
+      user_id: 'user-demo-1',
+      license_plate: 'ABC1234',
       color: 'Azul',
-      passengerCapacity: 4,
+      passenger_capacity: 4,
     });
+    await settle();
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -147,10 +170,9 @@ describe('VehiclesPage', () => {
     expect(compiled.textContent).toContain('Habilitado como motorista para oferecer viagens');
   });
 
-  it('should prevent POST /vehicles, display limit message and preserve form values when user already has 3 vehicles (CA2)', async () => {
+  it('should not call the Supabase, display limit message and preserve form values when user already has 3 vehicles (CA2)', async () => {
     const fixture = TestBed.createComponent(VehiclesPage);
-    const initialReq = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    initialReq.flush([
+    await answerVehicles(database, [
       {
         id: 'v1',
         userId: 'user-demo-1',
@@ -194,8 +216,7 @@ describe('VehiclesPage', () => {
     formElement.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
-    const postRequests = httpMock.match('http://localhost:3000/vehicles');
-    expect(postRequests.length).toBe(0);
+    database.expectNone('vehicles');
     expect(compiled.textContent).toContain(
       'Você já atingiu o limite máximo de 3 veículos cadastrados.',
     );
@@ -204,10 +225,9 @@ describe('VehiclesPage', () => {
     expect(capacityInput.value).toBe('2');
   });
 
-  it('should prevent POST /vehicles, display duplicate plate message and preserve form values when plate already exists (CA2)', async () => {
+  it('should not call the Supabase, display duplicate plate message and preserve form values when plate already exists (CA2)', async () => {
     const fixture = TestBed.createComponent(VehiclesPage);
-    const initialReq = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    initialReq.flush([
+    await answerVehicles(database, [
       {
         id: 'v1',
         userId: 'user-demo-1',
@@ -237,8 +257,7 @@ describe('VehiclesPage', () => {
     formElement.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
-    const postRequests = httpMock.match('http://localhost:3000/vehicles');
-    expect(postRequests.length).toBe(0);
+    database.expectNone('vehicles');
     expect(compiled.textContent).toContain('Esta placa já está cadastrada nos seus veículos.');
     expect(plateInput.value).toBe('abc-1234');
     expect(colorInput.value).toBe('Cinza');
@@ -247,8 +266,7 @@ describe('VehiclesPage', () => {
 
   it('should disable submit button against double-click while submitting and preserve form values showing server unavailable message on network failure (CA9)', async () => {
     const fixture = TestBed.createComponent(VehiclesPage);
-    const initialReq = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    initialReq.flush([]);
+    await answerVehicles(database, []);
 
     fixture.componentInstance.openForm();
     fixture.detectChanges();
@@ -279,8 +297,8 @@ describe('VehiclesPage', () => {
     formElement.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
-    const postReq = httpMock.expectOne('http://localhost:3000/vehicles');
-    postReq.error(new ProgressEvent('error'));
+    database.expectOne('vehicles', 'insert').reject();
+    await settle();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -296,6 +314,7 @@ describe('VehiclesPage', () => {
 
 describe('VehiclesPage removal', () => {
   let httpMock: HttpTestingController;
+  let database: FakeDatabase;
   const vehicleA: Vehicle = {
     id: 'vehicle-1',
     userId: 'user-demo-1',
@@ -305,12 +324,15 @@ describe('VehiclesPage removal', () => {
   };
 
   beforeEach(async () => {
+    const supabase = createFakeSupabase();
+    database = supabase.database;
     await TestBed.configureTestingModule({
       imports: [VehiclesPage],
       providers: [
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: SUPABASE_CLIENT, useValue: supabase.client },
         SIGNED_IN_SESSION,
       ],
     }).compileComponents();
@@ -319,11 +341,12 @@ describe('VehiclesPage removal', () => {
 
   afterEach(() => {
     httpMock.verify();
+    database.verify();
   });
 
   async function setup() {
     const fixture = TestBed.createComponent(VehiclesPage);
-    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([vehicleA]);
+    await answerVehicles(database, [vehicleA]);
     fixture.detectChanges();
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
@@ -342,7 +365,8 @@ describe('VehiclesPage removal', () => {
 
     const tripsReq = httpMock.expectOne('http://localhost:3000/trips?vehicleId=vehicle-1');
     tripsReq.flush([]);
-    httpMock.expectOne('http://localhost:3000/vehicles/vehicle-1').flush({});
+    database.expectOne('vehicles', 'delete').respond([{ id: 'vehicle-1' }]);
+    await settle();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -362,7 +386,7 @@ describe('VehiclesPage removal', () => {
         status: 'scheduled',
       },
     ]);
-    httpMock.expectNone('http://localhost:3000/vehicles/vehicle-1');
+    database.expectNone('vehicles');
     fixture.detectChanges();
 
     expect(compiled.textContent).toContain('ABC-1234');

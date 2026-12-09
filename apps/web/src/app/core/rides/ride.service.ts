@@ -3,6 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { catchError, defer, forkJoin, map, Observable, of, switchMap, throwError } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
 import { AuthService } from '../auth/auth';
+import { SUPABASE_CLIENT } from '../auth/supabase-client';
 import { Cancellation } from './cancellation.model';
 import {
   Reservation,
@@ -40,10 +41,9 @@ interface TripRecord {
   status: 'scheduled' | 'active' | 'completed' | 'cancelled';
 }
 
-/** Só o que o passageiro confirmado vê do veículo (`/vehicles`); o resto nunca sai daqui. */
-interface VehicleRecord {
-  id: string;
-  licensePlate: string;
+/** Só o que o passageiro confirmado vê do veículo (tabela `vehicles` do Supabase, #36). */
+interface VehicleRow {
+  license_plate: string;
   color: string;
 }
 
@@ -209,6 +209,7 @@ export class RideService {
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly authService = inject(AuthService);
+  private readonly supabase = inject(SUPABASE_CLIENT);
   private readonly clock = inject(RIDE_CLOCK);
 
   /** Perfil da sessão para consultar os pedidos; qualquer conta conectada pode consultar (RN03). */
@@ -611,10 +612,12 @@ export class RideService {
   /**
    * Placa e cor do veículo da viagem para a pessoa da sessão (CA10, RN28): só com reserva
    * confirmada nela e antes da saída; nos outros casos devolve `null`, que não é erro. A viagem
-   * pública (`PublicTrip`) nunca leva esses campos. Só erro HTTP vira `RIDE_FAILED`.
+   * pública (`PublicTrip`) nunca leva esses campos. Só falha da fonte de dados (HTTP ou Supabase)
+   * vira `RIDE_FAILED`.
    *
-   * TODO #22: Na E3, uma consulta protegida do Supabase libera os campos conforme a reserva (RLS e
-   * exposição seletiva de colunas); aqui a conferência é só do app.
+   * TODO #22: Reservas e viagens continuam no json-server; o veículo já vem do Supabase (#36), mas
+   * a tabela libera a leitura a qualquer conta conectada. Quando as reservas forem para o Supabase,
+   * o RLS passa a liberar os campos só ao passageiro confirmado; aqui a conferência é só do app.
    *
    * TODO #12: Placa e cor valem até a saída; o encerramento da viagem (US13) passa a definir esse
    * limite.
@@ -637,15 +640,33 @@ export class RideService {
           switchMap((record) =>
             !record || hasDeparted(record, this.clock())
               ? of(null)
-              : this.http
-                  .get<VehicleRecord>(
-                    `${this.apiBaseUrl}/vehicles/${encodeURIComponent(record.vehicleId)}`,
-                  )
-                  .pipe(map(({ licensePlate, color }) => ({ licensePlate, color }))),
+              : this.vehicleOf(record.vehicleId),
           ),
           catchError(toRideFailed),
         );
     });
+  }
+
+  /**
+   * Placa e cor lidas da tabela `vehicles` do Supabase (#36, CA4). Veículo ausente, `error`
+   * preenchido ou promessa rejeitada (rede caída) viram `RIDE_FAILED`.
+   */
+  private vehicleOf(vehicleId: string): Observable<ConfirmedVehicle> {
+    return defer(() =>
+      this.supabase.from('vehicles').select('license_plate,color').eq('id', vehicleId),
+    ).pipe(
+      map(({ data, error }) => {
+        if (error) {
+          throw error;
+        }
+        const [row] = (data ?? []) as VehicleRow[];
+        if (!row) {
+          throw RIDE_FAILED_ERROR;
+        }
+        return { licensePlate: row.license_plate, color: row.color };
+      }),
+      catchError(() => throwError(() => RIDE_FAILED_ERROR)),
+    );
   }
 
   /** Pedidos feitos pela pessoa da sessão ("Meus pedidos"), com o primeiro nome do motorista. */
