@@ -10,6 +10,17 @@
   --color-danger: #ba1a1a;
   --color-success: #16a34a;
   --color-disabled: #e2e4e9;
+  --color-background: #f9f9ff;
+  --color-field: #f1f3ff;
+  --color-secondary: #e9edfe;
+  --color-border-subtle: #dee2f2;
+  --color-focus: #805600;
+
+  --radius-card: 20px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 3px rgb(22 28 39 / 6%), 0 1px 2px rgb(22 28 39 / 4%);
+  --control-height: 48px;
 
   --space-xs: 4px;
   --space-sm: 8px;
@@ -33,7 +44,7 @@ body {
   font-family: var(--font-body);
   font-size: var(--text-body);
   color: var(--color-text);
-  background: var(--color-surface);
+  background: var(--color-background);
 }
 
 h1,
@@ -71,6 +82,60 @@ button:focus-visible {
   background: var(--color-disabled);
   border-color: var(--color-disabled);
   color: var(--color-text-muted);
+}
+
+.p-button:not(.p-button-icon-only) {
+  min-height: var(--control-height);
+}
+
+/* Secundário contornado com fundo claro, como no protótipo. O Aura fixa
+   `background: transparent` no contornado e não expõe token para isso. */
+.p-button-outlined.p-button-secondary:not(:disabled) {
+  background: var(--color-secondary);
+}
+
+/* Campos: fundo azulado, sem borda dura, cantos de 12px, altura de 48px. */
+.p-inputtext,
+.p-select,
+.p-textarea,
+.p-datepicker-input {
+  min-height: var(--control-height);
+  box-sizing: border-box;
+}
+
+.p-select {
+  align-items: center;
+}
+
+/* Escolha segmentada em pílula; a opção ativa fica amarela. */
+.p-selectbutton {
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  background: var(--color-secondary);
+  border-radius: var(--radius-pill);
+}
+
+.p-selectbutton .p-togglebutton,
+.p-selectbutton .p-togglebutton:first-child,
+.p-selectbutton .p-togglebutton:last-child {
+  flex: 1;
+  min-height: 40px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-compact);
+}
+
+.p-selectbutton .p-togglebutton-content {
+  flex: 1;
+  justify-content: center;
+}
+
+.p-selectbutton .p-togglebutton.p-togglebutton-checked {
+  box-shadow: var(--shadow-card);
+}
+
+.p-togglebutton:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
 }
 
 /* App Shell and Layout Structure */
@@ -193,7 +258,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .trip-search-field {
@@ -228,7 +295,9 @@ button:focus-visible {
   gap: var(--space-xs);
   padding: var(--space-md);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .trip-result p {
@@ -284,7 +353,9 @@ button:focus-visible {
   margin: 0;
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .trip-detail-item dt {
@@ -336,7 +407,9 @@ button:focus-visible {
   padding: var(--space-lg);
   color: var(--color-text-muted);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .my-trips-list {
@@ -354,7 +427,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-md);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .my-trips-card-info {
@@ -436,7 +511,9 @@ button:focus-visible {
 
 .trip-route-map {
   height: calc(var(--space-xl) * 10);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  overflow: hidden;
 }
 
 .trip-route-line {
@@ -448,7 +525,9 @@ button:focus-visible {
   padding: var(--space-lg);
   color: var(--color-text-muted);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .trip-form-page {
@@ -473,7 +552,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .trip-form-no-vehicle p {
@@ -491,7 +572,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .trip-form-field {
@@ -623,7 +706,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .vehicles-empty-state h2,
@@ -651,7 +736,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-md);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .vehicle-card-info {
@@ -677,7 +764,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .vehicle-form-panel h2 {
@@ -733,7 +822,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .sign-in-field {
@@ -805,7 +896,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .forgot-password-field {
@@ -846,6 +939,7 @@ button:focus-visible {
   gap: var(--space-sm);
   padding: var(--space-md);
   border: 1px dashed var(--color-text-muted);
+  border-radius: var(--radius-card);
   background: var(--color-surface);
   font-size: var(--text-compact);
 }
@@ -921,7 +1015,9 @@ button:focus-visible {
   gap: var(--space-md);
   padding: var(--space-lg);
   background: var(--color-surface);
-  border: 1px solid var(--color-disabled);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .reset-password-field {

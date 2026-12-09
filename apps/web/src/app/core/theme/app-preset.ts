@@ -11,6 +11,11 @@ export const appPreset = definePreset(Aura, {
       color: 'var(--color-text)',
       offset: '2px',
     },
+    formField: {
+      paddingX: 'var(--space-md)',
+      paddingY: '12px',
+      borderRadius: 'var(--radius-control)',
+    },
     colorScheme: {
       light: {
         primary: {
@@ -28,7 +33,21 @@ export const appPreset = definePreset(Aura, {
           color: 'var(--color-text)',
         },
         formField: {
-          background: 'var(--color-surface)',
+          background: 'var(--color-field)',
+          filledBackground: 'var(--color-field)',
+          filledHoverBackground: 'var(--color-secondary)',
+          filledFocusBackground: 'var(--color-surface)',
+          borderColor: 'transparent',
+          hoverBorderColor: 'var(--color-border-subtle)',
+          focusBorderColor: 'var(--color-primary)',
+          shadow: 'none',
+          focusRing: {
+            width: '2px',
+            style: 'solid',
+            color: 'var(--color-focus)',
+            offset: '2px',
+            shadow: 'none',
+          },
           color: 'var(--color-text)',
           disabledBackground: 'var(--color-disabled)',
           disabledColor: 'var(--color-text-muted)',
@@ -39,7 +58,12 @@ export const appPreset = definePreset(Aura, {
   },
   components: {
     button: {
-      root: { label: { fontWeight: '600' } },
+      root: {
+        borderRadius: 'var(--radius-control)',
+        paddingX: 'var(--space-lg)',
+        paddingY: '12px',
+        label: { fontWeight: '600' },
+      },
       colorScheme: {
         light: {
           root: {
@@ -54,6 +78,17 @@ export const appPreset = definePreset(Aura, {
               activeBorderColor: 'var(--color-primary-hover)',
               activeColor: 'var(--color-text)',
               focusRing: { color: 'var(--color-text)' },
+            },
+            secondary: {
+              background: 'var(--color-secondary)',
+              borderColor: 'var(--color-secondary)',
+              color: 'var(--color-text)',
+              hoverBackground: 'var(--color-border-subtle)',
+              hoverBorderColor: 'var(--color-border-subtle)',
+              hoverColor: 'var(--color-text)',
+              activeBackground: 'var(--color-border-subtle)',
+              activeBorderColor: 'var(--color-border-subtle)',
+              activeColor: 'var(--color-text)',
             },
             danger: {
               background: 'var(--color-danger)',
@@ -75,6 +110,56 @@ export const appPreset = definePreset(Aura, {
               hoverBackground: 'var(--color-surface)',
               activeBackground: 'var(--color-surface)',
             },
+            secondary: {
+              borderColor: 'var(--color-secondary)',
+              color: 'var(--color-text)',
+              hoverBackground: 'var(--color-border-subtle)',
+              activeBackground: 'var(--color-border-subtle)',
+            },
+          },
+        },
+      },
+    },
+    togglebutton: {
+      root: {
+        padding: '0',
+        borderRadius: 'var(--radius-pill)',
+        fontWeight: '600',
+      },
+      content: {
+        padding: 'var(--space-sm)',
+        borderRadius: 'var(--radius-pill)',
+        checkedShadow: 'none',
+      },
+      colorScheme: {
+        light: {
+          root: {
+            background: 'transparent',
+            borderColor: 'transparent',
+            hoverBackground: 'transparent',
+            color: 'var(--color-text-muted)',
+            hoverColor: 'var(--color-text)',
+            checkedBackground: 'var(--color-primary)',
+            checkedBorderColor: 'var(--color-primary)',
+            checkedColor: 'var(--color-text)',
+          },
+          content: {
+            checkedBackground: 'var(--color-primary)',
+          },
+        },
+      },
+    },
+    selectbutton: {
+      root: { borderRadius: 'var(--radius-pill)' },
+    },
+    checkbox: {
+      // The checkbox keeps a visible border; the text field does not.
+      root: { borderRadius: '6px' },
+      colorScheme: {
+        light: {
+          root: {
+            borderColor: 'var(--color-text-muted)',
+            hoverBorderColor: 'var(--color-text)',
           },
         },
       },
