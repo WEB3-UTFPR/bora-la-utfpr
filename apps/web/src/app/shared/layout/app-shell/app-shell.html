@@ -1,5 +1,8 @@
 <div class="app-shell">
   <app-header [menuOpen]="drawerOpen()" (openMenu)="openDrawer()" />
+  @if (!isOnline()) {
+    <p class="offline-notice" role="status">Você está sem conexão</p>
+  }
   <main class="app-main">
     <router-outlet />
   </main>

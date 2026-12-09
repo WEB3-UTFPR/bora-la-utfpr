@@ -11,6 +11,8 @@ import { MockAuthAccount, User } from './core/auth/auth.model';
 import { hashPassword } from './core/auth/password-hash';
 import { SUPABASE_CLIENT } from './core/auth/supabase-client';
 import {
+  FakeDatabase,
+  fakeSupabaseOf,
   FakeSupabaseAccount,
   provideFakeSupabase,
   SUPABASE_STORAGE_KEY,
@@ -212,6 +214,17 @@ async function signInAs(
   applyBlock(account);
 }
 
+/** O banco do Supabase de mentira por trás do `SUPABASE_CLIENT` do teste. */
+function fakeDatabase(): FakeDatabase {
+  return fakeSupabaseOf(TestBed.inject(SUPABASE_CLIENT)).database;
+}
+
+/** Responde que a pessoa não tem veículos no Supabase e deixa a resposta chegar ao serviço. */
+async function answerNoVehicles(): Promise<void> {
+  fakeDatabase().expectOne('vehicles', 'select').respond([]);
+  await new Promise((resolve) => setTimeout(resolve));
+}
+
 describe('App', () => {
   let httpMock: HttpTestingController;
 
@@ -235,6 +248,7 @@ describe('App', () => {
 
   afterEach(() => {
     httpMock.verify();
+    fakeDatabase().verify();
     localStorage.clear();
     sessionStorage.clear();
   });
@@ -284,7 +298,7 @@ describe('App', () => {
     await router.navigateByUrl('/vehicles');
     fixture.detectChanges();
     await fixture.whenStable();
-    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    await answerNoVehicles();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -320,7 +334,7 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     await fixture.whenStable();
-    httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+    await answerNoVehicles();
     httpMock.expectNone('http://localhost:3000/trips/new');
     fixture.detectChanges();
     await fixture.whenStable();
@@ -337,8 +351,7 @@ describe('App', () => {
     await router.navigateByUrl('/vehicles');
     fixture.detectChanges();
     await fixture.whenStable();
-    const req = httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1');
-    req.flush([]);
+    await answerNoVehicles();
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -444,12 +457,12 @@ describe('App', () => {
       await settle(fixture);
 
       expect(router.url).toBe('/auth/sign-in?returnUrl=%2Fvehicles');
-      httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
+      fakeDatabase().expectNone('vehicles');
 
       await submitSignIn(fixture, account);
       await vi.waitFor(() => expect(router.url).toBe('/vehicles'));
       await settle(fixture);
-      httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+      await answerNoVehicles();
       await settle(fixture);
 
       expect((fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent).toContain(
@@ -478,7 +491,7 @@ describe('App', () => {
       await submitSignIn(fixture, account);
       await vi.waitFor(() => expect(router.url).toBe('/trips/new'));
       await settle(fixture);
-      httpMock.expectOne('http://localhost:3000/vehicles?userId=user-demo-1').flush([]);
+      await answerNoVehicles();
       await settle(fixture);
 
       expect((fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent).toContain(
@@ -542,7 +555,7 @@ describe('App', () => {
         ).find((button) => button.textContent?.trim() === 'Reenviar link de confirmação');
         expect(resend).toBeTruthy();
       }
-      httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
+      fakeDatabase().expectNone('vehicles');
     });
 
     it('should take a blocked person to the search with the blocked notice instead of /vehicles or /trips/new (CA6, RN18)', async () => {
@@ -566,7 +579,7 @@ describe('App', () => {
           ),
         ).toBe(true);
       }
-      httpMock.expectNone('http://localhost:3000/vehicles?userId=user-demo-1');
+      fakeDatabase().expectNone('vehicles');
     });
   });
 
@@ -833,9 +846,6 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
         },
       ],
       places: [{ id: 'place-centro', name: 'Centro', lat: -25.39, lng: -51.46 }],
-      vehicles: [
-        { id: 'vehicle-ana', userId: 'user-ana', licensePlate: 'ABC1D23', color: 'Prata' },
-      ],
       trips: [tripRecord('trip-1', CENTRO, 3)],
       rideRequests: [],
       reservations: [],
@@ -871,13 +881,31 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
   async function serve(): Promise<void> {
     for (let round = 0; round < 50; round++) {
       fixture.detectChanges();
-      await fixture.whenStable();
-      if (answerFromDb(httpMock, db, unexpected) === 0) {
+      const answeredWhileWaiting = await stabilize();
+      if (answerFromDb(httpMock, db, unexpected) === 0 && answeredWhileWaiting === 0) {
         fixture.detectChanges();
         return;
       }
     }
     unexpected.push('O app não parou de fazer requisições.');
+  }
+
+  /**
+   * Espera o app estabilizar respondendo o que ele pedir no caminho: a navegação conta como
+   * tarefa pendente e, com o resolver do detalhe (#36 CA6), só termina depois de a viagem chegar.
+   * Devolve quantas requisições respondeu.
+   */
+  async function stabilize(): Promise<number> {
+    let stable = false;
+    const whenStable = fixture.whenStable().then(() => (stable = true));
+    let answered = 0;
+    while (!stable) {
+      await Promise.race([whenStable, new Promise((resolve) => setTimeout(resolve))]);
+      if (!stable) {
+        answered += answerFromDb(httpMock, db, unexpected);
+      }
+    }
+    return answered;
   }
 
   /**
@@ -1108,6 +1136,12 @@ describe('US08 — do pedido à reserva, ponta a ponta', () => {
     await until(() => expect(situation('Meus pedidos', CENTRO)).toBe('Confirmado'));
     await openSearch(CENTRO, '2 vagas disponíveis');
     searchResult(CENTRO).click();
+    // Placa e cor vêm da tabela `vehicles` do Supabase (#36 CA4).
+    await until(() => {
+      const query = fakeDatabase().expectOne('vehicles', 'select');
+      expect(query.filters).toEqual([{ column: 'id', value: 'vehicle-ana' }]);
+      query.respond([{ license_plate: 'ABC1D23', color: 'Prata' }]);
+    });
     await until(() => expect(detail('Placa')).toBe('ABC1D23'));
     expect(detail('Cor')).toBe('Prata');
     expect(detail('Vagas')).toBe('2 vagas disponíveis');

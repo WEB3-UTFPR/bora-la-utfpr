@@ -145,3 +145,39 @@ describe('AppShell — Drawer (CA16/CA17)', () => {
     expect(main?.querySelector('router-outlet')).toBeTruthy();
   });
 });
+
+describe('AppShell — Aviso de sem conexão (CA8)', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppShell],
+      providers: [provideRouter([])],
+    }).compileComponents();
+  });
+
+  it('should show "Você está sem conexão" when the window fires offline', () => {
+    const fixture = TestBed.createComponent(AppShell);
+    window.dispatchEvent(new Event('online'));
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).not.toContain('Você está sem conexão');
+
+    window.dispatchEvent(new Event('offline'));
+    fixture.detectChanges();
+
+    const notice = compiled.querySelector('[role="status"]');
+    expect(notice?.textContent?.trim()).toBe('Você está sem conexão');
+  });
+
+  it('should hide the notice when the window fires online', () => {
+    const fixture = TestBed.createComponent(AppShell);
+    window.dispatchEvent(new Event('offline'));
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('Você está sem conexão');
+
+    window.dispatchEvent(new Event('online'));
+    fixture.detectChanges();
+
+    expect(compiled.textContent).not.toContain('Você está sem conexão');
+  });
+});

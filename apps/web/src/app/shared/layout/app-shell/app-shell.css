@@ -1,0 +1,8 @@
+.offline-notice {
+  margin: 0;
+  padding: var(--space-sm) var(--layout-margin);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: var(--text-compact);
+  text-align: center;
+}

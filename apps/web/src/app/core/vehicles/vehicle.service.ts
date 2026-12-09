@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   catchError,
+  defer,
   distinctUntilChanged,
   map,
   Observable,
@@ -14,6 +15,7 @@ import {
 } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
 import { AuthService } from '../auth/auth';
+import { SUPABASE_CLIENT } from '../auth/supabase-client';
 import { CreateVehicleInput, TripSummary, Vehicle, VehicleServiceError } from './vehicle.model';
 
 export const MAX_VEHICLES_PER_USER = 3;
@@ -29,6 +31,38 @@ export function normalizeLicensePlate(plate: string): string {
   return plate.replace(/[\s-]/g, '').toUpperCase();
 }
 
+/** Colunas da tabela `vehicles` que o app lê; `owner_id` fica só no banco (RLS). */
+const VEHICLE_COLUMNS = 'id,user_id,license_plate,color,passenger_capacity';
+
+interface VehicleRow {
+  id: string;
+  user_id: string;
+  license_plate: string;
+  color: string;
+  passenger_capacity: number;
+}
+
+function toVehicle(row: VehicleRow): Vehicle {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    licensePlate: row.license_plate,
+    color: row.color,
+    passengerCapacity: row.passenger_capacity,
+  };
+}
+
+/** Quem entrou: o perfil do json-server e o usuário do Supabase, dono das linhas (RLS). */
+interface VehicleOwner {
+  userId: string;
+  ownerId: string;
+}
+
+const NETWORK_ERROR: VehicleServiceError = {
+  code: 'NETWORK_ERROR',
+  message: SERVER_UNAVAILABLE_MESSAGE,
+};
+
 @Injectable({
   providedIn: 'root',
 })
@@ -36,11 +70,16 @@ export class VehicleService {
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly authService = inject(AuthService);
+  private readonly supabase = inject(SUPABASE_CLIENT);
 
-  // Perfil de quem entrou (US02 CA1); sem sessão, ninguém: nada é carregado nem cadastrado.
-  // TODO #22: Substituir as chamadas ao json-server pelas tabelas do Supabase com RLS na Entrega 3.
-  private readonly activeUserId = computed<string | null>(() =>
-    this.authService.isSignedIn() ? (this.authService.currentUser()?.id ?? null) : null,
+  // Quem entrou (US02 CA1); sem sessão, ninguém: nada é carregado nem cadastrado.
+  // Os veículos moram no Supabase (#36); TODO #22: só as viagens continuam no json-server.
+  private readonly activeOwner = computed<VehicleOwner | null>(
+    () => {
+      const user = this.authService.isSignedIn() ? this.authService.currentUser() : null;
+      return user ? { userId: user.id, ownerId: user.authUserId } : null;
+    },
+    { equal: (a, b) => a?.userId === b?.userId && a?.ownerId === b?.ownerId },
   );
   private readonly reloadTrigger = signal<number>(0);
   private listedUserId: string | null = null;
@@ -51,7 +90,7 @@ export class VehicleService {
 
   private readonly queryParams$ = toObservable(
     computed(() => ({
-      userId: this.activeUserId(),
+      owner: this.activeOwner(),
       reload: this.reloadTrigger(),
     })),
   );
@@ -59,13 +98,14 @@ export class VehicleService {
   private readonly initialLoad = toSignal(
     this.queryParams$.pipe(
       startWith({
-        userId: this.activeUserId(),
+        owner: this.activeOwner(),
         reload: this.reloadTrigger(),
       }),
       distinctUntilChanged(
-        (prev, curr) => prev.userId === curr.userId && prev.reload === curr.reload,
+        (prev, curr) => prev.owner === curr.owner && prev.reload === curr.reload,
       ),
-      tap(({ userId }) => {
+      tap(({ owner }) => {
+        const userId = owner?.userId ?? null;
         // A lista de outra pessoa não fica à vista enquanto a nova carrega.
         if (userId !== this.listedUserId) {
           this.listedUserId = userId;
@@ -74,26 +114,27 @@ export class VehicleService {
         this.isLoadingState.set(userId !== null);
         this.errorState.set(null);
       }),
-      switchMap(({ userId }) =>
-        userId === null
+      switchMap(({ owner }) =>
+        owner === null
           ? of([] as Vehicle[])
-          : this.http
-              .get<Vehicle[]>(`${this.apiBaseUrl}/vehicles?userId=${encodeURIComponent(userId)}`)
-              .pipe(
-                map((items) => items.filter((vehicle) => vehicle.userId === userId)),
-                tap((items) => {
-                  this.loadedVehiclesState.set(items);
-                  this.isLoadingState.set(false);
-                }),
-                catchError(() => {
-                  this.isLoadingState.set(false);
-                  this.errorState.set({
-                    code: 'NETWORK_ERROR',
-                    message: SERVER_UNAVAILABLE_MESSAGE,
-                  });
-                  return of([] as Vehicle[]);
-                }),
-              ),
+          : this.query<VehicleRow[]>(() =>
+              this.supabase
+                .from('vehicles')
+                .select(VEHICLE_COLUMNS)
+                .eq('owner_id', owner.ownerId)
+                .order('created_at', { ascending: true }),
+            ).pipe(
+              map((rows) => rows.map(toVehicle)),
+              tap((items) => {
+                this.loadedVehiclesState.set(items);
+                this.isLoadingState.set(false);
+              }),
+              catchError(() => {
+                this.isLoadingState.set(false);
+                this.errorState.set(NETWORK_ERROR);
+                return of([] as Vehicle[]);
+              }),
+            ),
       ),
     ),
     { initialValue: [] as Vehicle[] },
@@ -116,7 +157,7 @@ export class VehicleService {
   }
 
   createVehicle(input: CreateVehicleInput): Observable<Vehicle> {
-    const userId = this.activeUserId();
+    const userId = this.activeOwner()?.userId ?? null;
     if (userId === null) {
       // As telas de veículos exigem sessão (signedInGuard): chegar aqui sem ela é defeito.
       return throwError(() => new Error('Cadastro de veículo sem pessoa conectada.'));
@@ -143,32 +184,26 @@ export class VehicleService {
       return throwError(() => duplicateError);
     }
 
-    const payload: Omit<Vehicle, 'id'> = {
-      userId,
-      licensePlate: normalizedPlate,
+    // `owner_id` não vai: o banco grava `auth.uid()` e o RLS confere.
+    const payload: Omit<VehicleRow, 'id'> = {
+      user_id: userId,
+      license_plate: normalizedPlate,
       color: input.color.trim(),
-      passengerCapacity: Number(input.passengerCapacity),
+      passenger_capacity: Number(input.passengerCapacity),
     };
 
-    return this.http.post<Vehicle>(`${this.apiBaseUrl}/vehicles`, payload).pipe(
+    return this.query<VehicleRow>(() =>
+      this.supabase.from('vehicles').insert(payload).select(VEHICLE_COLUMNS).single(),
+    ).pipe(
+      map(toVehicle),
       tap((createdVehicle) => {
         this.loadedVehiclesState.update((vehicles) => [...vehicles, createdVehicle]);
       }),
-      catchError(() => {
-        const networkError: VehicleServiceError = {
-          code: 'NETWORK_ERROR',
-          message: SERVER_UNAVAILABLE_MESSAGE,
-        };
-        return throwError(() => networkError);
-      }),
+      catchError(() => throwError(() => NETWORK_ERROR)),
     );
   }
 
   removeVehicle(vehicleId: string): Observable<void> {
-    const networkError: VehicleServiceError = {
-      code: 'NETWORK_ERROR',
-      message: SERVER_UNAVAILABLE_MESSAGE,
-    };
     const blockedError: VehicleServiceError = {
       code: 'VEHICLE_HAS_ACTIVE_FUTURE_TRIPS',
       message: VEHICLE_HAS_FUTURE_TRIPS_MESSAGE,
@@ -177,7 +212,7 @@ export class VehicleService {
     return this.http
       .get<TripSummary[]>(`${this.apiBaseUrl}/trips?vehicleId=${encodeURIComponent(vehicleId)}`)
       .pipe(
-        catchError(() => throwError(() => networkError)),
+        catchError(() => throwError(() => NETWORK_ERROR)),
         switchMap((trips) => {
           const now = Date.now();
           const hasActiveFutureTrip = trips.some(
@@ -190,9 +225,18 @@ export class VehicleService {
           if (hasActiveFutureTrip) {
             return throwError(() => blockedError);
           }
-          return this.http
-            .delete<unknown>(`${this.apiBaseUrl}/vehicles/${encodeURIComponent(vehicleId)}`)
-            .pipe(catchError(() => throwError(() => networkError)));
+          // O RLS não devolve erro ao barrar um DELETE, só nenhuma linha apagada: pedimos
+          // a linha de volta e tratamos a ausência como falha.
+          return this.query<{ id: string }[] | null>(() =>
+            this.supabase.from('vehicles').delete().eq('id', vehicleId).select('id'),
+          ).pipe(
+            map((deletedRows) => {
+              if (!deletedRows?.length) {
+                throw NETWORK_ERROR;
+              }
+            }),
+            catchError(() => throwError(() => NETWORK_ERROR)),
+          );
         }),
         tap(() => {
           this.loadedVehiclesState.update((vehicles) =>
@@ -201,5 +245,20 @@ export class VehicleService {
         }),
         map(() => undefined),
       );
+  }
+
+  /**
+   * Uma consulta ao Supabase como Observable: sai só na inscrição; `error` preenchido ou a
+   * promessa rejeitada (rede caída) viram erro, que cada chamada traduz em `NETWORK_ERROR`.
+   */
+  private query<T>(run: () => PromiseLike<{ data: unknown; error: unknown }>): Observable<T> {
+    return defer(() => run()).pipe(
+      map(({ data, error }) => {
+        if (error) {
+          throw error;
+        }
+        return data as T;
+      }),
+    );
   }
 }

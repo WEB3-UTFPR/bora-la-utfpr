@@ -33,6 +33,17 @@ export const routes: Routes = [
         canActivate: [signedInGuard],
         loadComponent: () => import('./features/my-trips/my-trips-page').then((m) => m.MyTripsPage),
       },
+      {
+        path: 'not-found',
+        loadComponent: () =>
+          import('./features/not-found/not-found-page').then((m) => m.NotFoundPage),
+      },
+      {
+        // Endereço inexistente (CA7): precisa ser a última rota.
+        path: '**',
+        loadComponent: () =>
+          import('./features/not-found/not-found-page').then((m) => m.NotFoundPage),
+      },
     ],
   },
 ];
