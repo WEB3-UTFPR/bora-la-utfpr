@@ -66,6 +66,25 @@ h2 {
   font-weight: 600;
 }
 
+/* Hierarquia do protótipo (#43): títulos compactos, sem a margem padrão do navegador
+   (o espaçamento vem do gap de cada página). */
+h1,
+h2 {
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* Estados vazios e indisponíveis: caixa arredondada de fundo suave (#43). */
+.trips-empty,
+.trip-detail-unavailable,
+.my-trips-empty {
+  margin: 0;
+  padding: var(--space-lg);
+  color: var(--color-text-muted);
+  background: var(--color-secondary);
+  border-radius: var(--radius-card);
+}
+
 button,
 input,
 select,
@@ -383,6 +402,10 @@ button:focus-visible {
   gap: var(--space-lg);
 }
 
+.trips-page h1 {
+  margin: 0;
+}
+
 .trip-search-form {
   display: flex;
   flex-direction: column;
@@ -411,6 +434,15 @@ button:focus-visible {
   gap: var(--space-sm);
 }
 
+/* Botão principal largo: largura total no celular. */
+.trip-search-actions > * {
+  flex: 1;
+}
+
+.trip-search-actions .p-button {
+  width: 100%;
+}
+
 .trip-results {
   list-style: none;
   margin: 0;
@@ -421,26 +453,35 @@ button:focus-visible {
 }
 
 .trip-result {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-md);
   background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
 
+.trip-result:hover {
+  border-color: var(--color-primary);
+}
+
 .trip-result p {
   margin: 0;
 }
 
+/* O cartão inteiro é o link: horário em destaque, rota com marcadores, pílulas e a
+   seta de ação à direita, como no protótipo (#43). */
 .trip-result-link {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
   color: inherit;
   text-decoration: none;
+}
+
+/* Selo "Passa perto de você" no topo do cartão, sem esticar. */
+.trip-result-link > p-tag {
+  align-self: flex-start;
 }
 
 .trip-result-link:focus-visible {
@@ -448,12 +489,150 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+.trip-result-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* Horário em cima, na mesma ordem do HTML. */
+.trip-result-time {
+  display: flex;
+  flex-direction: column;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.trip-result-time strong {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: normal;
+  color: var(--color-text);
+}
+
+/* Rota origem → destino: caixa suave com marcador vazado (origem), marcador cheio
+   (destino) e a linha que liga os dois. */
+.trip-result-route {
+  --route-gap: var(--space-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--route-gap);
+  padding: var(--space-md);
+  background: var(--color-field);
+  border-radius: var(--radius-control);
+}
+
+.trip-result-stop,
+.trip-detail-stop,
+.trip-form-endpoint {
+  position: relative;
+  padding-left: var(--space-lg);
+}
+
+.trip-result-stop {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+.trip-result-stop strong {
+  display: block;
+  color: var(--color-text);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.trip-result-stop::before,
+.trip-detail-stop::before,
+.trip-form-endpoint::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 3px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 3px solid var(--color-primary);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+}
+
+.trip-result-stop-destination::before,
+.trip-detail-stop-destination::before,
+.trip-form-endpoint:last-child::before {
+  border-color: var(--color-text);
+  background: var(--color-text);
+}
+
+.trip-result-stop-origin::after,
+.trip-detail-stop-origin::after,
+.trip-form-endpoint:first-child::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 17px;
+  /* Desce até o marcador do destino: o espaço do contêiner (--route-gap) mais o
+     recuo do marcador (top: 3px). Cada contêiner declara o próprio --route-gap. */
+  bottom: calc(-1 * var(--route-gap) - 3px);
+  width: 2px;
+  background: var(--color-border-subtle);
+}
+
+.trip-result-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
 .trip-result-details {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-md);
+  align-items: center;
+  gap: var(--space-sm);
   color: var(--color-text-muted);
   font-size: var(--text-compact);
+}
+
+/* Pílula de informação curta (vagas, situação). */
+.trip-result-chip,
+.my-trips-situation {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-xs) 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-secondary);
+  color: var(--color-text);
+  font-size: var(--text-compact);
+  font-weight: 600;
+}
+
+.trip-result-go {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-text);
+}
+
+.trip-result-go svg,
+.trip-detail-back-icon,
+.vehicle-card-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .trip-detail-page {
@@ -467,9 +646,18 @@ button:focus-visible {
 }
 
 .trip-detail-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
   align-self: flex-start;
+  min-height: 44px;
   color: var(--color-text);
   font-weight: 600;
+  text-decoration: none;
+}
+
+.trip-detail-back:hover {
+  text-decoration: underline;
 }
 
 .trip-detail-back:focus-visible {
@@ -477,10 +665,13 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Origem e destino ocupam a linha toda, com os marcadores da rota; os dados curtos
+   ficam em duas colunas. */
 .trip-detail-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
+  --route-gap: var(--space-md);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--route-gap);
   margin: 0;
   padding: var(--space-lg);
   background: var(--color-surface);
@@ -500,10 +691,31 @@ button:focus-visible {
   color: var(--color-text);
 }
 
+.trip-detail-stop {
+  grid-column: 1 / -1;
+}
+
+.trip-detail-stop dd {
+  font-weight: 600;
+}
+
+.trip-detail-item-highlight dd {
+  font-family: var(--font-heading);
+  font-size: var(--text-section);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+/* Ações da carona: largura total no celular. */
+.trip-detail-request .p-button,
+.trip-detail-cancel .p-button {
+  width: 100%;
+}
+
 .trip-detail-request {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--space-sm);
 }
 
@@ -531,16 +743,6 @@ button:focus-visible {
 .my-trips-page h1,
 .my-trips-section h2 {
   margin: 0;
-}
-
-.my-trips-empty {
-  margin: 0;
-  padding: var(--space-lg);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
 }
 
 .my-trips-list {
@@ -580,8 +782,14 @@ button:focus-visible {
   font-size: var(--text-compact);
 }
 
-.my-trips-situation {
+.my-trips-card-info a {
+  color: var(--color-text);
   font-weight: 600;
+}
+
+.my-trips-situation {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
 }
 
 .my-trips-actions {
@@ -685,10 +893,8 @@ button:focus-visible {
   align-items: flex-start;
   gap: var(--space-md);
   padding: var(--space-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-subtle);
+  background: var(--color-secondary);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
 }
 
 .trip-form-no-vehicle p {
@@ -700,7 +906,14 @@ button:focus-visible {
   text-decoration: none;
 }
 
+/* O formulário agrupa os campos em cartões por seção, como no protótipo (#43). */
 .trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.trip-form-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -709,6 +922,17 @@ button:focus-visible {
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
+}
+
+.trip-form-route-step {
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.trip-form-route {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
 }
 
 .trip-form-field {
@@ -724,10 +948,14 @@ button:focus-visible {
 }
 
 .trip-form-endpoints {
+  --route-gap: var(--space-sm);
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--route-gap);
   margin: 0;
+  padding: var(--space-md);
+  background: var(--color-field);
+  border-radius: var(--radius-control);
 }
 
 .trip-form-endpoint dt {
@@ -753,6 +981,8 @@ button:focus-visible {
 .trip-form-address legend {
   margin-bottom: var(--space-sm);
   padding: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-body);
 }
 
 .trip-form-field-error {
@@ -760,9 +990,16 @@ button:focus-visible {
   font-size: var(--text-caption);
 }
 
+/* Botão principal largo: largura total no celular. */
 .trip-form-actions {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-sm);
+}
+
+.trip-form-actions .p-button {
+  width: 100%;
 }
 
 /* US06: dias da semana como botões alternáveis (aria-pressed), lado a lado. */
@@ -823,6 +1060,10 @@ button:focus-visible {
   gap: var(--space-md);
 }
 
+.vehicles-header h1 {
+  margin: 0;
+}
+
 .vehicles-subtitle {
   margin: var(--space-xs) 0 0;
   color: var(--color-text-muted);
@@ -833,16 +1074,18 @@ button:focus-visible {
   text-decoration: none;
 }
 
+.vehicles-header .vehicles-add-link .p-button {
+  width: 100%;
+}
+
 .vehicles-empty-state {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-md);
   padding: var(--space-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-subtle);
+  background: var(--color-secondary);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
 }
 
 .vehicles-empty-state h2,
@@ -863,9 +1106,11 @@ button:focus-visible {
   gap: var(--space-md);
 }
 
+/* Cartão de veículo: ícone decorativo, placa em destaque e ações embaixo no celular. */
 .vehicle-card {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
   padding: var(--space-md);
@@ -875,15 +1120,48 @@ button:focus-visible {
   box-shadow: var(--shadow-card);
 }
 
+.vehicle-card-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--color-secondary);
+  color: var(--color-text);
+}
+
+.vehicle-card-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
 .vehicle-card-info {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-xs);
+  min-width: 0;
+}
+
+.vehicle-card .vehicle-form-actions {
+  flex-basis: 100%;
+}
+
+.vehicle-card .vehicle-form-actions > * {
+  flex: 1;
+}
+
+.vehicle-card .vehicle-form-actions .p-button {
+  width: 100%;
 }
 
 .vehicle-plate {
   font-family: var(--font-heading);
   font-size: var(--text-section);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
   color: var(--color-text);
 }
 
@@ -936,6 +1214,15 @@ button:focus-visible {
   gap: var(--space-sm);
 }
 
+/* Formulário de veículo: botões empilhados e largos no celular. */
+.vehicle-form .vehicle-form-actions {
+  flex-direction: column;
+}
+
+.vehicle-form .vehicle-form-actions .p-button {
+  width: 100%;
+}
+
 /* US02: tela de entrada (/auth/sign-in), mobile-first. */
 .sign-in-page {
   display: flex;
@@ -948,6 +1235,7 @@ button:focus-visible {
 
 .sign-in-page h1 {
   margin: 0;
+  text-align: center;
 }
 
 .sign-in-form {
@@ -999,6 +1287,15 @@ button:focus-visible {
 .sign-in-sign-up a {
   color: var(--color-text);
   font-weight: 600;
+}
+
+/* "Esqueci minha senha?" alinhado à direita do campo; "Criar conta" centralizado. */
+.sign-in-field .sign-in-sign-up {
+  text-align: right;
+}
+
+.sign-in-page > .sign-in-sign-up {
+  text-align: center;
 }
 
 /* US03: tela "Esqueci minha senha" (/auth/forgot-password), mobile-first.
@@ -1249,7 +1546,41 @@ button:focus-visible {
 
   .vehicle-card {
     flex-direction: row;
+    flex-wrap: nowrap;
     align-items: center;
+  }
+
+  .vehicle-card .vehicle-form-actions {
+    flex-basis: auto;
+  }
+
+  .trip-search-actions > * {
+    flex: none;
+  }
+
+  .trip-search-actions .p-button,
+  .vehicles-header .vehicles-add-link .p-button,
+  .trip-detail-request .p-button,
+  .trip-detail-cancel .p-button,
+  .vehicle-form .vehicle-form-actions .p-button {
+    width: auto;
+  }
+
+  .trip-detail-request {
+    align-items: flex-start;
+  }
+
+  .vehicle-form .vehicle-form-actions {
+    flex-direction: row;
+  }
+
+  .trip-form-actions {
+    align-items: flex-end;
+  }
+
+  .trip-form-actions .p-button {
+    width: auto;
+    min-width: calc(var(--space-xl) * 6);
   }
 }
 

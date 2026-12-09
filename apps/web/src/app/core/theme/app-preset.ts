@@ -117,6 +117,13 @@ export const appPreset = definePreset(Aura, {
               activeBackground: 'var(--color-border-subtle)',
             },
           },
+          // Botão só texto ("Sair"): texto escuro, porque o amarelo sobre branco não
+          // tem contraste (#43). No Aura, a variante text.primary só define `color`.
+          text: {
+            primary: {
+              color: 'var(--color-text)',
+            },
+          },
         },
       },
     },
@@ -151,6 +158,13 @@ export const appPreset = definePreset(Aura, {
     },
     selectbutton: {
       root: { borderRadius: 'var(--radius-pill)' },
+    },
+    // Avisos (sucesso, erro, alerta) e etiquetas com os cantos do protótipo (#43).
+    message: {
+      root: { borderRadius: 'var(--radius-control)' },
+    },
+    tag: {
+      root: { borderRadius: 'var(--radius-pill)', padding: 'var(--space-xs) var(--space-sm)' },
     },
     checkbox: {
       // The checkbox keeps a visible border; the text field does not.

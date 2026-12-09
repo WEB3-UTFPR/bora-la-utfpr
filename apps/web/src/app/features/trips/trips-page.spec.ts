@@ -264,6 +264,11 @@ describe('TripsPage', () => {
     expect(items.length).toBe(2);
     expect(items[0].textContent).toContain('Centro, Guarapuava');
     expect(items[0].textContent).toContain('Passa perto de você');
+    // O selo é lido antes da rota (#43): a ordem do DOM é a de leitura.
+    const nearText = items[0].textContent ?? '';
+    expect(nearText.indexOf('Passa perto de você')).toBeLessThan(
+      nearText.indexOf('Centro, Guarapuava'),
+    );
     expect(items[1].textContent).toContain('Trianon, Guarapuava');
     expect(items[1].textContent).not.toContain('Passa perto de você');
   });
