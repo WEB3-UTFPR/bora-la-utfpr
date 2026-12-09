@@ -133,5 +133,13 @@ serão implementados nas respectivas histórias.
 
 ## Telas da aplicação
 
-As imagens serão adicionadas depois da criação e aprovação do protótipo e da
-implementação das primeiras interfaces.
+Capturas da aplicação no celular (Mobile-First), com o layout inspirado no
+protótipo aprovado (#43).
+
+|                                          Entrar                                          |                                   Criar conta                                   |                                                    Encontrar caronas                                                     |
+| :--------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------: |
+| <img src="docs/telas/01-entrar.png" alt="Tela de entrar com e-mail e senha" width="240"> | <img src="docs/telas/02-criar-conta.png" alt="Tela de criar conta" width="240"> | <img src="docs/telas/03-encontrar-caronas.png" alt="Busca de caronas por sentido, ponto de embarque e data" width="240"> |
+
+|                                                     Oferecer carona                                                      |                                                            Minhas viagens                                                            |                                           Meus veículos                                            |
+| :----------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------: |
+| <img src="docs/telas/04-oferecer-carona.png" alt="Tela de oferecer carona pedindo o cadastro de um veículo" width="240"> | <img src="docs/telas/05-minhas-viagens.png" alt="Minhas viagens: viagens que ofereço, pedidos recebidos e meus pedidos" width="240"> | <img src="docs/telas/06-meus-veiculos.png" alt="Meus veículos sem veículo cadastrado" width="240"> |
