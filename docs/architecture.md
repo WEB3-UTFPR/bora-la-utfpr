@@ -213,8 +213,9 @@ Organização confirmada pela equipe:
 - `shared/`: componentes reutilizáveis de apresentação e pipes, sem acesso direto
   ao servidor.
 - `features/`: uma pasta por domínio, com as páginas e os componentes da funcionalidade.
-- `shared/layout/`: a casca comum da aplicação (`AppShell`, cabeçalho, navegação,
-  rodapé e gaveta no celular), usada como rota pai das features (US07 e US01). Não
+- `shared/layout/`: a casca comum da aplicação (`AppShell`, cabeçalho, navegação
+  e rodapé; no celular, os destinos ficam numa barra de navegação inferior fixa;
+  destinos e ações de conta vêm em duas `<nav>`), usada como rota pai das features (US07 e US01). Não
   acessa o servidor e não importa features.
 
 **Dependências:** cada feature pode importar `core/` e `shared/`, mas não outra
@@ -430,7 +431,7 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 | US06 (#8) | `/trips/new` | `TripFormPage` com a escolha "Viagem Avulsa" / "Recorrente (Semestre)", dias de segunda a sábado e horário único ou por dia | `TripService.publishSchedule` (`POST /recurringSchedules` e um `POST /trips` por ocorrência; na nova tentativa, `GET`, `PUT` e acerto das viagens); `buildOccurrences` (`core/trips/recurrence.ts`) | `db.json`: coleção `recurringSchedules`; `trips` com `recurringScheduleId` |
 | US06 (#8) | `/trips` | `TripsPage` mostra "Programação publicada: N viagens até DD/MM/AAAA." quando chega pelo `state` da navegação, com a busca da primeira ocorrência | `TripSearchStore` | — |
 | US02 (#11, #22) | `/auth/sign-in` | `SignIn` (`features/auth/sign-in/`): e-mail, senha e "Lembrar de mim neste aparelho"; volta ao `returnUrl` interno ou vai para `/trips` | `AuthService.signIn` (Supabase Auth `signInWithPassword` pelo `SUPABASE_CLIENT`, `core/auth/supabase-client.ts`; depois `GET /users?authUserId=<id do Supabase>`, criando o perfil a partir dos metadados se faltar) | Supabase Auth (projeto `lwzpfulqjrtpllrdmvos`, São Paulo); `db.json`: `users.authUserId` |
-| US02 (#11, #22) | todas | `Navigation` (`shared/layout/navigation/`): desconectado, "Entrar" e "Criar conta"; conectado, primeiro nome e "Sair" | `AuthService.signOut` (`auth.signOut({ scope: 'local' })`), `restoreSession` (`auth.getSession`, no `provideAppInitializer`); `RememberMeStorage` (`core/auth/remember-me-storage.ts`) | navegador: sessão do Supabase (`sb-<projeto>-auth-token`) no `localStorage` (lembrar) ou no `sessionStorage` |
+| US02 (#11, #22) | todas | `Navigation` (`shared/layout/navigation/`), com duas `<nav>` ("Navegação principal" com os destinos e "Conta"): desconectado, "Entrar" e "Criar conta"; conectado, primeiro nome e "Sair" | `AuthService.signOut` (`auth.signOut({ scope: 'local' })`), `restoreSession` (`auth.getSession`, no `provideAppInitializer`); `RememberMeStorage` (`core/auth/remember-me-storage.ts`) | navegador: sessão do Supabase (`sb-<projeto>-auth-token`) no `localStorage` (lembrar) ou no `sessionStorage` |
 | US02 (#11) | `/vehicles`, `/trips/new` | `signedInGuard` e `driverGuard` (`core/auth/auth.guards.ts`) | sem sessão → `/auth/sign-in?returnUrl=`; pendente ou bloqueado → `/trips` | — |
 | US02 (#11) | `/trips` | `TripsPage` mostra "Você saiu da sua conta." (pelo `state` da navegação) e o aviso de e-mail pendente (com reenvio) ou de conta suspensa | `AuthService.accountNotice`, `AuthService.resendConfirmation` | — |
 | #22 | todas as chamadas ao `API_BASE_URL` | — | `authInterceptor` (`core/auth/auth.interceptor.ts`, `withInterceptors` no `app.config.ts`): conectado, acrescenta `Authorization: Bearer <token do Supabase>`; ViaCEP e mapas não recebem o token | — |
@@ -541,6 +542,7 @@ infração.
 | 2026-12-08 | 1.11.0 | #36: veículos na tabela `vehicles` do Supabase; §2.1 passa a dizer que, na E3, os Services leem e gravam os dados do Supabase pelo `SUPABASE_CLIENT` (supabase-js) e convertem os erros ao padrão do app, com o `HttpClient` e o interceptor só para o json-server. Também: exceção temporária de leitura de `vehicles` (§2.1), `tripResolver` em `/trips/:tripId`, `NotFoundPage` e aviso de sem conexão (§6). |
 | 2026-12-09 | 1.12.0 | #39: `errorInterceptor` funcional com aviso global de servidor indisponível (ID23); `isOurApi` compartilhado em `core/api/`. |
 | 2026-12-09 | 1.13.0 | #41: editar cor e capacidade do veículo (US04 CA8) em `/vehicles/:vehicleId/edit`, com `VehicleService.updateVehicle` no Supabase (§4 e §6). |
+| 2026-12-09 | 1.14.0 | #43 (manutenção): layout do protótipo; no celular, os destinos vão para uma barra de navegação inferior fixa no lugar da gaveta, e `Navigation` separa destinos e ações de conta em duas `<nav>` (§3 e §6). |
 
 ## Conferência das declarações exigidas pela disciplina
 

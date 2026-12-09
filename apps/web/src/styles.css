@@ -140,60 +140,216 @@ button:focus-visible {
 
 /* App Shell and Layout Structure */
 .app-shell {
+  --bottom-nav-height: 72px;
+
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
 }
 
+/* Cabeçalho branco translúcido, fixo no topo (#43). O desfoque fica num
+   pseudo-elemento: `backdrop-filter` no próprio cabeçalho viraria o bloco de
+   contenção da barra inferior (position: fixed) que mora dentro dele. */
 .app-header {
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-disabled);
+  position: sticky;
+  top: 0;
+  z-index: 10;
   width: 100%;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  box-shadow: var(--shadow-card);
+}
+
+.app-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  backdrop-filter: blur(12px);
 }
 
 .header-container {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-sm);
   max-width: var(--layout-max-width);
   margin-inline: auto;
-  padding: var(--space-md) var(--layout-margin);
+  padding: var(--space-sm) var(--layout-margin);
 }
 
 .app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
   font-family: var(--font-heading);
   font-size: var(--text-section);
   font-weight: 700;
+  line-height: 1;
   color: var(--color-text);
-  text-decoration: none;
+  white-space: nowrap;
 }
 
-.app-nav .nav-list {
+/* Selo "UTFPR": pílula amarela com texto escuro, como no protótipo. */
+.brand-badge {
+  padding: 2px var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* O componente de navegação some como caixa: as duas <nav> dele entram direto
+   no flex do cabeçalho. */
+.header-nav {
+  display: contents;
+}
+
+.app-nav .nav-list,
+.account-nav .account-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-md);
 }
 
-.app-nav .nav-link {
-  text-decoration: none;
-  color: var(--color-text);
+.app-nav .nav-link,
+.account-nav .account-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  color: var(--color-text-muted);
   font-weight: 600;
-  font-size: var(--text-body);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: 4px;
+  text-decoration: none;
 }
 
-.app-nav .nav-link:hover {
-  color: var(--color-primary-hover);
+.app-nav .nav-link:hover,
+.account-nav .account-link:hover {
+  color: var(--color-text);
+}
+
+.app-nav .nav-link:focus-visible,
+.account-nav .account-link:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.app-nav .nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-nav .nav-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .app-nav .nav-link.active {
-  color: var(--color-primary);
+  color: var(--color-text);
   font-weight: 700;
-  border-bottom: 2px solid var(--color-primary);
+}
+
+/* Ações de conta: compactas, à direita do cabeçalho. */
+.account-nav .account-list {
+  gap: var(--space-xs);
+}
+
+.account-nav .account-link {
+  padding-inline: var(--space-sm);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  font-size: var(--text-compact);
+}
+
+.account-nav .account-link-primary {
+  padding-inline: var(--space-md);
+  background: var(--color-primary);
+}
+
+.account-nav .account-link-primary:hover {
+  background: var(--color-primary-hover);
+}
+
+/* Tela ativa (US02 CA15): "Entrar" ganha peso e sublinhado; a pílula
+   "Criar conta" ganha um anel na cor do texto. */
+.account-nav .account-link.active {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.account-nav .account-link-primary.active {
+  text-decoration: none;
+  box-shadow: inset 0 0 0 2px var(--color-text);
+}
+
+.account-nav .nav-user {
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* Celular (Mobile-First): os destinos viram a barra inferior fixa, com ícone e
+   rótulo; o ativo ganha a pílula amarela atrás do ícone. O conteúdo e o
+   rodapé ganham espaço embaixo para a barra não cobrir nada. */
+.app-shell {
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+}
+
+.app-nav {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: color-mix(in srgb, var(--color-surface) 95%, transparent);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.app-nav .nav-list {
+  justify-content: space-around;
+  max-width: 512px;
+  min-height: var(--bottom-nav-height);
+  margin-inline: auto;
+  padding-inline: var(--space-xs);
+}
+
+.app-nav .nav-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-nav .nav-link {
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-xs) 2px;
+  font-size: var(--text-caption);
+  line-height: 1.2;
+  text-align: center;
+  border-radius: var(--radius-control);
+}
+
+.app-nav .nav-icon {
+  width: 48px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+}
+
+.app-nav .nav-link.active .nav-icon {
+  background: var(--color-primary);
 }
 
 .app-main {
@@ -219,31 +375,6 @@ button:focus-visible {
   text-align: center;
   color: var(--color-text-muted);
   font-size: var(--text-compact);
-}
-
-/* Mobile Drawer — hamburger button and navigation visibility. */
-/* Mobile-first: hamburger visible, inline nav hidden. */
-.hamburger-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-size: var(--text-section);
-  color: var(--color-text);
-  padding: var(--space-xs);
-  line-height: 1;
-}
-
-.hamburger-btn:focus-visible {
-  outline: 3px solid var(--color-text);
-  outline-offset: 2px;
-}
-
-/* Inline nav (inside header) hidden on mobile */
-.header-nav {
-  display: none;
 }
 
 .trips-page {
@@ -509,7 +640,10 @@ button:focus-visible {
   gap: var(--space-sm);
 }
 
+/* Contexto de empilhamento próprio: os z-index do Leaflet (200 a 1000) não
+   passam por cima do cabeçalho fixo nem da barra inferior. */
 .trip-route-map {
+  isolation: isolate;
   height: calc(var(--space-xl) * 10);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card);
@@ -1056,13 +1190,55 @@ button:focus-visible {
     --layout-margin: 32px;
   }
 
-  /* At md+: show inline nav, hide hamburger */
-  .header-nav {
-    display: flex;
+  /* A partir do md: sem barra inferior; os destinos voltam ao cabeçalho, em linha. */
+  .app-shell {
+    padding-bottom: 0;
   }
 
-  .hamburger-btn {
-    display: none;
+  .app-nav {
+    position: static;
+    flex: 1;
+    padding-bottom: 0;
+    background: none;
+    border-top: none;
+  }
+
+  .app-nav .nav-list {
+    justify-content: center;
+    gap: var(--space-xs);
+    max-width: none;
+    min-height: 0;
+    padding-inline: 0;
+  }
+
+  .app-nav .nav-item {
+    flex: none;
+  }
+
+  .app-nav .nav-link {
+    flex-direction: row;
+    gap: var(--space-xs);
+    padding: 0 var(--space-md);
+    font-size: var(--text-compact);
+    border-radius: var(--radius-pill);
+  }
+
+  .app-nav .nav-icon {
+    width: auto;
+    height: auto;
+  }
+
+  .app-nav .nav-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .app-nav .nav-link.active {
+    background: var(--color-primary);
+  }
+
+  .app-nav .nav-link.active .nav-icon {
+    background: none;
   }
 
   .vehicles-header {

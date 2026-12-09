@@ -1,5 +1,5 @@
 <div class="app-shell">
-  <app-header [menuOpen]="drawerOpen()" (openMenu)="openDrawer()" />
+  <app-header />
   @if (!isOnline()) {
     <p class="offline-notice" role="status">Você está sem conexão</p>
   }
@@ -12,15 +12,4 @@
     <router-outlet />
   </main>
   <app-footer />
-
-  <p-drawer
-    id="app-drawer"
-    position="left"
-    [modal]="true"
-    [visible]="drawerOpen()"
-    (visibleChange)="drawerOpen.set($event)"
-    (onHide)="onDrawerHide()"
-  >
-    <app-navigation (linkSelected)="onNavigationSelected()" />
-  </p-drawer>
 </div>

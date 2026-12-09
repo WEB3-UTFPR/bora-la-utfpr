@@ -18,59 +18,25 @@ describe('Header', () => {
     const header = compiled.querySelector('header');
     expect(header).toBeTruthy();
 
-    const brand = compiled.querySelector('.app-brand');
-    expect(brand?.textContent?.trim()).toBe('Bora Lá');
-
     const navigation = compiled.querySelector('app-navigation');
     expect(navigation).toBeTruthy();
   });
 
-  it('should render a hamburger button with aria-label "Abrir menu"', () => {
+  it('should show the brand "Bora Lá" with the "UTFPR" badge, read as "Bora Lá UTFPR" (#43)', () => {
     const fixture = TestBed.createComponent(Header);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
 
-    const btn = compiled.querySelector('button[aria-label="Abrir menu"]');
-    expect(btn).toBeTruthy();
+    const brand = compiled.querySelector('.app-brand');
+    expect(brand?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Bora Lá UTFPR');
+    expect(brand?.querySelector('.brand-badge')?.textContent?.trim()).toBe('UTFPR');
   });
 
-  it('should emit openMenu when hamburger button is clicked', () => {
+  it('should not render a hamburger button: the mobile menu is the bottom bar (#43)', () => {
     const fixture = TestBed.createComponent(Header);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
 
-    let emitted = false;
-    fixture.componentInstance.openMenu.subscribe(() => {
-      emitted = true;
-    });
-
-    const btn = compiled.querySelector('button[aria-label="Abrir menu"]') as HTMLButtonElement;
-    btn.click();
-    fixture.detectChanges();
-
-    expect(emitted).toBe(true);
-  });
-
-  it('should set aria-expanded on hamburger button according to menuOpen input', () => {
-    const fixture = TestBed.createComponent(Header);
-    fixture.componentRef.setInput('menuOpen', false);
-    fixture.detectChanges();
-    const compiled = fixture.nativeElement as HTMLElement;
-
-    const btn = compiled.querySelector('button[aria-label="Abrir menu"]') as HTMLButtonElement;
-    expect(btn.getAttribute('aria-expanded')).toBe('false');
-
-    fixture.componentRef.setInput('menuOpen', true);
-    fixture.detectChanges();
-    expect(btn.getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('should have aria-controls on hamburger button pointing to the drawer', () => {
-    const fixture = TestBed.createComponent(Header);
-    fixture.detectChanges();
-    const compiled = fixture.nativeElement as HTMLElement;
-
-    const btn = compiled.querySelector('button[aria-label="Abrir menu"]') as HTMLButtonElement;
-    expect(btn.getAttribute('aria-controls')).toBeTruthy();
+    expect(compiled.querySelector('button[aria-label="Abrir menu"]')).toBeNull();
   });
 });
