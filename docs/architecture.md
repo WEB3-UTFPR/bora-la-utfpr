@@ -449,6 +449,8 @@ buscado nem gravado.
 
 Apoio da #36: `NotFoundPage` (`features/not-found/`) nas rotas `/not-found` e `**`, e `ConnectivityService` (`core/connectivity/`) com o aviso "Você está sem conexão" no `AppShell` (ID3).
 
+Apoio da #39 (ID23): `errorInterceptor` (`core/api/`) marca o `ServerStatusService` quando o `API_BASE_URL` responde com status 0 ou 5xx, e o `AppShell` mostra "Servidor indisponível no momento"; o erro segue para o Service.
+
 Apoio da US07: a URL base do json-server fica num único `InjectionToken`
 (`API_BASE_URL`, `core/api/`), usado por todos os Services (`// TODO #22`).
 O valor vem de `environment.apiBaseUrl`: `environments/environment.ts` (produção,
@@ -536,6 +538,7 @@ infração.
 | 2026-12-08 | 1.10.0 | #22 (Atividade 14): entrar, lembrar, sair e criar conta pelo Supabase Auth (`SUPABASE_CLIENT`, `RememberMeStorage`, `environments/environment.ts` só com a chave publicável); `authInterceptor` leva o token só ao `API_BASE_URL`; perfil continua no json-server ligado por `authUserId`. Confirmação de e-mail e redefinição de senha seguem simuladas (`// TODO #22`). |
 | 2026-12-08 | 1.10.1 | Publicação (manutenção): app na Vercel (`vercel.json`, fallback SPA) e json-server de demonstração no Render (§5.3); `API_BASE_URL` lê `environment.apiBaseUrl`, com `environment.development.ts` por `fileReplacements`. |
 | 2026-12-08 | 1.11.0 | #36: veículos na tabela `vehicles` do Supabase; §2.1 passa a dizer que, na E3, os Services leem e gravam os dados do Supabase pelo `SUPABASE_CLIENT` (supabase-js) e convertem os erros ao padrão do app, com o `HttpClient` e o interceptor só para o json-server. Também: exceção temporária de leitura de `vehicles` (§2.1), `tripResolver` em `/trips/:tripId`, `NotFoundPage` e aviso de sem conexão (§6). |
+| 2026-12-09 | 1.12.0 | #39: `errorInterceptor` funcional com aviso global de servidor indisponível (ID23); `isOurApi` compartilhado em `core/api/`. |
 
 ## Conferência das declarações exigidas pela disciplina
 
