@@ -3,6 +3,11 @@
   @if (!isOnline()) {
     <p class="offline-notice" role="status">Você está sem conexão</p>
   }
+  @if (serverUnavailable()) {
+    <p class="server-notice" role="status">
+      Servidor indisponível no momento. Tente de novo em instantes.
+    </p>
+  }
   <main class="app-main">
     <router-outlet />
   </main>
