@@ -252,7 +252,7 @@ português. Esta tabela é planejamento, não evidência de telas implementadas.
 | Autenticação | `/auth/confirm-email` | retorno de confirmação | US01 |
 | Autenticação | `/auth/sign-in` | público | US02 |
 | Autenticação | `/auth/forgot-password`, `/auth/reset-password` | público / link de recuperação válido | US03 |
-| Veículos | `/vehicles`, `/vehicles/new` | autenticado, e-mail confirmado | US04 |
+| Veículos | `/vehicles`, `/vehicles/new`, `/vehicles/:vehicleId/edit` | autenticado, e-mail confirmado | US04 |
 | Viagens | `/trips` | público; destino inicial de `/` | US07 |
 | Viagens | `/trips/new` | motorista com e-mail confirmado, sem bloqueio | US05, US06 |
 | Viagens | `/trips/:tripId` | consulta pública; ações e campos privados conforme autorização | US07, US08 |
@@ -419,8 +419,9 @@ Uma linha por história implementada; o mapa de rotas **planejadas** está na se
 
 | História | Rota | Componente | Service / contrato | Dados (MVP) |
 | :------- | :--- | :--------- | :----------------- | :---------- |
-| US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `removeVehicle` | Supabase: tabela `vehicles` com RLS (#36); `db.json`: `trips` |
+| US04 (#5) | `/vehicles` | `VehiclesPage` (`features/vehicles/`) | `VehicleService` (`core/vehicles/`): lista, `createVehicle`, `updateVehicle`, `removeVehicle` | Supabase: tabela `vehicles` com RLS (#36); `db.json`: `trips` |
 | US04 (#5) | `/vehicles/new` | `VehiclesPage` com `VehicleForm` (`showForm` via rota) | idem | idem |
+| US04 CA8 (#41) | `/vehicles/:vehicleId/edit` | `VehiclesPage` com `VehicleForm` em modo edição (input `vehicle`, placa desabilitada); id fora da lista volta para `/vehicles` | `VehicleService.updateVehicle` (update de `color` e `passenger_capacity` filtrado por `id`) | Supabase: tabela `vehicles` (RLS: só a dona altera) |
 | US07 (#9) | `/` → `/trips` | `AppShell` (`shared/layout/`) como rota pai, com rotas filhas `trips` e `vehicles` | — | — |
 | US07 (#9) | `/trips` | `TripsPage` com `TripSearchForm` (`features/trips/`) | `TripService` (`core/trips/`): `getPlaces`, `search`; `TripSearchStore`: última busca no `localStorage` | `db.json`: coleções `places` e `trips` (com `direction` e `route`) |
 | US07 (#9) | `/trips/:tripId` | `TripDetailPage`, com `TripRouteMap` (Leaflet) dentro de `@defer`; desde a #36, `tripResolver` busca a viagem antes da tela e manda a viagem inexistente (`TRIP_NOT_FOUND`) para `/not-found` | `TripService.getPublicTrip`; `TripSearchStore` | `db.json`: `trips` |
@@ -539,6 +540,7 @@ infração.
 | 2026-12-08 | 1.10.1 | Publicação (manutenção): app na Vercel (`vercel.json`, fallback SPA) e json-server de demonstração no Render (§5.3); `API_BASE_URL` lê `environment.apiBaseUrl`, com `environment.development.ts` por `fileReplacements`. |
 | 2026-12-08 | 1.11.0 | #36: veículos na tabela `vehicles` do Supabase; §2.1 passa a dizer que, na E3, os Services leem e gravam os dados do Supabase pelo `SUPABASE_CLIENT` (supabase-js) e convertem os erros ao padrão do app, com o `HttpClient` e o interceptor só para o json-server. Também: exceção temporária de leitura de `vehicles` (§2.1), `tripResolver` em `/trips/:tripId`, `NotFoundPage` e aviso de sem conexão (§6). |
 | 2026-12-09 | 1.12.0 | #39: `errorInterceptor` funcional com aviso global de servidor indisponível (ID23); `isOurApi` compartilhado em `core/api/`. |
+| 2026-12-09 | 1.13.0 | #41: editar cor e capacidade do veículo (US04 CA8) em `/vehicles/:vehicleId/edit`, com `VehicleService.updateVehicle` no Supabase (§4 e §6). |
 
 ## Conferência das declarações exigidas pela disciplina
 
