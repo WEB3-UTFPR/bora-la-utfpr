@@ -1,6 +1,7 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { API_BASE_URL } from '../api/api-base-url';
+import { isOurApi } from '../api/is-our-api';
 import { AuthService } from './auth';
 
 /**
@@ -20,14 +21,3 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
 
   return next(request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));
 };
-
-// Depois do prefixo só pode vir `/`, `?` ou o fim: `http://localhost:3000.evil.com` não é nosso.
-function isOurApi(url: string, baseUrl: string): boolean {
-  const base = baseUrl.replace(/\/+$/, '');
-  if (!url.startsWith(base)) {
-    return false;
-  }
-
-  const next = url.charAt(base.length);
-  return next === '' || next === '/' || next === '?';
-}

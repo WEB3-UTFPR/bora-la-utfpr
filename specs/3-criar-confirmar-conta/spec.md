@@ -42,8 +42,8 @@ aprovação automática destes acréscimos.
 - [ ] **CA13 — Dado** que estou preenchendo o cadastro e continuo na página, **quando** uma falha de rede impedir o envio, **então** os dados preenchidos serão preservados, o problema será informado e poderei tentar novamente; durante uma operação em andamento, novos cliques de envio serão impedidos.
 - [ ] **CA14 — Dado** que acesso uma tela desta história, inclusive diretamente pela URL, **quando** a página for apresentada, **então** seu conteúdo aparecerá na área principal da App Shell, entre um cabeçalho e um rodapé, preservados ao navegar entre cadastro e confirmação de e-mail.
 - [ ] **CA15 — Dado** que utilizo a aplicação em uma largura de 768 pixels ou mais, **quando** eu acessar a navegação da App Shell, **então** encontrarei o link “Criar conta” para `/auth/sign-up`, poderei acioná-lo sem recarregar a aplicação e reconhecerei quando essa tela estiver ativa; a navegação não oferecerá links para funcionalidades ainda indisponíveis.
-- [ ] **CA16 — Dado** que utilizo a aplicação no celular, em largura inferior a 768 pixels, **quando** eu tocar no botão ☰ do cabeçalho, identificado como “Abrir menu”, **então** uma gaveta lateral esquerda será aberta com a navegação da aplicação; ela começará fechada e também poderá ser aberta pelo teclado.
-- [ ] **CA17 — Dado** que a gaveta está aberta no celular, **quando** eu tocar no link “Criar conta”, **então** a gaveta será fechada e a aplicação navegará para `/auth/sign-up`, exibindo a tela dentro da mesma App Shell, inclusive quando esse já for o endereço atual.
+- [ ] **CA16 — Dado** que utilizo a aplicação no celular, em largura inferior a 768 pixels, **quando** a tela carregar, **então** verei uma barra de navegação fixa na parte de baixo com os destinos da aplicação, cada um com ícone e rótulo, e o destino atual destacado; ela também poderá ser usada pelo teclado.
+- [ ] **CA17 — Dado** que utilizo a aplicação no celular, **quando** eu tocar no link "Criar conta" do cabeçalho, **então** a aplicação navegará para `/auth/sign-up`, exibindo a tela dentro da mesma App Shell, inclusive quando esse já for o endereço atual.
 
 ## Fora de escopo
 

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AppShell } from './app-shell';
+import { ServerStatusService } from '../../../core/api/server-status.service';
 import { Component } from '@angular/core';
 
 @Component({
@@ -15,7 +16,7 @@ class FakeSignUp {}
 })
 class FakeConfirmEmail {}
 
-describe('AppShell — Drawer (CA16/CA17)', () => {
+describe('AppShell — Estrutura e navegação', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [AppShell],
@@ -28,100 +29,14 @@ describe('AppShell — Drawer (CA16/CA17)', () => {
     }).compileComponents();
   });
 
-  it('should start with drawer closed', () => {
+  it('should render a single main navigation and no drawer or hamburger (#43)', () => {
     const fixture = TestBed.createComponent(AppShell);
     fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
 
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
-  });
-
-  it('should open drawer when header emits openMenu', () => {
-    const fixture = TestBed.createComponent(AppShell);
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
-
-    const headerEl = fixture.nativeElement.querySelector('app-header') as HTMLElement;
-    const btn = headerEl?.querySelector('button[aria-label="Abrir menu"]') as HTMLButtonElement;
-    btn?.click();
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.drawerOpen()).toBe(true);
-  });
-
-  it('should close drawer when navigation emits linkSelected', () => {
-    const fixture = TestBed.createComponent(AppShell);
-    fixture.detectChanges();
-
-    fixture.componentInstance.drawerOpen.set(true);
-    fixture.detectChanges();
-    expect(fixture.componentInstance.drawerOpen()).toBe(true);
-
-    fixture.componentInstance.onNavigationSelected();
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
-  });
-
-  it('should close drawer when drawerOpen is synced on Drawer hide event', () => {
-    const fixture = TestBed.createComponent(AppShell);
-    fixture.detectChanges();
-
-    fixture.componentInstance.drawerOpen.set(true);
-    fixture.detectChanges();
-
-    fixture.componentInstance.onDrawerHide();
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
-  });
-
-  it('should set aria-expanded on header button matching drawerOpen state', () => {
-    const fixture = TestBed.createComponent(AppShell);
-    fixture.detectChanges();
-
-    const btn = fixture.nativeElement.querySelector(
-      'button[aria-label="Abrir menu"]',
-    ) as HTMLButtonElement;
-    expect(btn).toBeTruthy();
-    expect(btn.getAttribute('aria-expanded')).toBe('false');
-
-    fixture.componentInstance.drawerOpen.set(true);
-    fixture.detectChanges();
-    expect(btn.getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('should close drawer when navigation link is selected (CA17)', () => {
-    const fixture = TestBed.createComponent(AppShell);
-    fixture.detectChanges();
-
-    fixture.componentInstance.drawerOpen.set(true);
-    fixture.detectChanges();
-
-    fixture.componentInstance.onNavigationSelected();
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
-  });
-
-  it('should close drawer even when already at current URL (CA17 idempotent)', () => {
-    const fixture = TestBed.createComponent(AppShell);
-    fixture.detectChanges();
-
-    fixture.componentInstance.drawerOpen.set(true);
-    fixture.detectChanges();
-    expect(fixture.componentInstance.drawerOpen()).toBe(true);
-
-    // clicking link when already at that URL: navigation doesn't change route
-    // but onNavigationSelected still fires and drawer closes
-    fixture.componentInstance.onNavigationSelected();
-    fixture.detectChanges();
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
-
-    // calling again when already closed is safe
-    fixture.componentInstance.onNavigationSelected();
-    fixture.detectChanges();
-    expect(fixture.componentInstance.drawerOpen()).toBe(false);
+    expect(compiled.querySelectorAll('nav[aria-label="Navegação principal"]').length).toBe(1);
+    expect(compiled.querySelector('p-drawer')).toBeNull();
+    expect(compiled.querySelector('button[aria-label="Abrir menu"]')).toBeNull();
   });
 
   it('should render header, main with router-outlet, and footer in sequence', () => {
@@ -179,5 +94,28 @@ describe('AppShell — Aviso de sem conexão (CA8)', () => {
     fixture.detectChanges();
 
     expect(compiled.textContent).not.toContain('Você está sem conexão');
+  });
+});
+
+describe('AppShell — Aviso de servidor indisponível (#39)', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppShell],
+      providers: [provideRouter([])],
+    }).compileComponents();
+  });
+
+  it('should show the notice when the server is marked unavailable', () => {
+    const fixture = TestBed.createComponent(AppShell);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.server-notice')).toBeNull();
+
+    TestBed.inject(ServerStatusService).markUnavailable();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('.server-notice')?.textContent?.trim()).toBe(
+      'Servidor indisponível no momento. Tente de novo em instantes.',
+    );
   });
 });

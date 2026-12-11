@@ -1,8 +1,8 @@
 # 🎨 Tokens de Design
 
 **Projeto:** Bora Lá UTFPR
-**Versão:** 0.2.0 · nomes semânticos alinhados ao código na Atividade 07
-**Última atualização:** 2026-10-24
+**Versão:** 0.3.0 · base visual do protótipo (fundo, campos, cantos e sombra) na #43
+**Última atualização:** 2026-12-09
 
 > 🤖 **Este documento existe para a IA parar de inventar um botão diferente a cada
 > tela.** Não é um design system — é o mínimo que dá à prototipagem assistida algo a
@@ -32,6 +32,21 @@ pela equipe foram preservados. No CSS, cores usam o prefixo `--color-`.
 | `danger` | `#BA1A1A` | erro e exclusão; confirmado pela equipe |
 | `success` | `#16A34A` | confirmação; confirmado pela equipe |
 | `disabled` | `#E2E4E9` | fundo de controle inativo; confirmado pela equipe |
+| `background` | `#F9F9FF` | fundo da página, azulado claro do protótipo (#43); confirmado pela equipe |
+| `field` | `#F1F3FF` | fundo de campo de formulário (input, select, textarea) (#43); confirmado pela equipe |
+| `secondary` | `#E9EDFE` | botão secundário (sólido e contornado) e trilho da escolha segmentada (#43); confirmado pela equipe |
+| `border-subtle` | `#DEE2F2` | borda sutil de card e painel; hover do botão secundário (#43); confirmado pela equipe |
+| `focus` | `#805600` | contorno de foco dos campos (âmbar escuro, contraste ≥ 3:1) (#43); confirmado pela equipe |
+
+Forma (#43), extraída do protótipo:
+
+| Token | Valor | Onde se usa |
+| --- | --- | --- |
+| `--radius-card` | `20px` | card e painel; confirmado pela equipe |
+| `--radius-control` | `12px` | campo e botão; confirmado pela equipe |
+| `--radius-pill` | `9999px` | escolha segmentada (pílula); confirmado pela equipe |
+| `--shadow-card` | `0 1px 3px rgb(22 28 39 / 6%), 0 1px 2px rgb(22 28 39 / 4%)` | sombra leve de card; confirmado pela equipe |
+| `--control-height` | `48px` | altura mínima de campo e botão; confirmado pela equipe |
 
 ## Escala de espaçamento
 

@@ -32,7 +32,15 @@
     </div>
   }
 
-  @if (isFormVisible()) {
+  @if (editingVehicle(); as vehicleToEdit) {
+    <app-vehicle-form
+      [vehicle]="vehicleToEdit"
+      [isSubmitting]="isSubmitting()"
+      [externalError]="formError()"
+      (saveVehicle)="onUpdateVehicle(vehicleToEdit, $event)"
+      (cancelForm)="onCancelForm()"
+    />
+  } @else if (isFormVisible()) {
     <app-vehicle-form
       [isSubmitting]="isSubmitting()"
       [externalError]="formError()"
@@ -53,6 +61,13 @@
     <ul class="vehicles-list" aria-label="Lista de veículos cadastrados">
       @for (vehicle of vehicles(); track vehicle.id) {
         <li class="vehicle-card">
+          <span class="vehicle-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="M5 17h14M5 17v2M19 17v2M4 13l2-6h12l2 6M4 13h16v4H4z" />
+              <circle cx="8" cy="15" r="0.5" />
+              <circle cx="16" cy="15" r="0.5" />
+            </svg>
+          </span>
           <div class="vehicle-card-info">
             <strong class="vehicle-plate">{{ vehicle.licensePlate | licensePlate }}</strong>
             <span class="vehicle-details">
@@ -60,15 +75,24 @@
               {{ vehicle.passengerCapacity === 1 ? 'passageiro' : 'passageiros' }}
             </span>
           </div>
-          <p-button
-            type="button"
-            class="vehicle-remove-button"
-            label="Remover"
-            severity="danger"
-            [disabled]="removingVehicleId() !== null"
-            [loading]="removingVehicleId() === vehicle.id"
-            (onClick)="onRemoveVehicle(vehicle)"
-          />
+          <div class="vehicle-form-actions">
+            <p-button
+              type="button"
+              class="vehicle-edit-button"
+              label="Editar"
+              severity="secondary"
+              (onClick)="onEditVehicle(vehicle)"
+            />
+            <p-button
+              type="button"
+              class="vehicle-remove-button"
+              label="Remover"
+              severity="danger"
+              [disabled]="removingVehicleId() !== null"
+              [loading]="removingVehicleId() === vehicle.id"
+              (onClick)="onRemoveVehicle(vehicle)"
+            />
+          </div>
         </li>
       }
     </ul>

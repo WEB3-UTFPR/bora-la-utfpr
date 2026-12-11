@@ -12,6 +12,11 @@ export interface CreateVehicleInput {
   passengerCapacity: number;
 }
 
+export interface UpdateVehicleInput {
+  color: string;
+  passengerCapacity: number;
+}
+
 export type TripStatus = 'scheduled' | 'active' | 'completed' | 'cancelled';
 
 export interface TripSummary {

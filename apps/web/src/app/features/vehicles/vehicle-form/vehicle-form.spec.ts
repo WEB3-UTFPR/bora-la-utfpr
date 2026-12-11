@@ -3,7 +3,7 @@ import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { VehicleForm } from './vehicle-form';
-import { CreateVehicleInput } from '../../../core/vehicles/vehicle.model';
+import { CreateVehicleInput, Vehicle } from '../../../core/vehicles/vehicle.model';
 
 describe('VehicleForm', () => {
   let httpMock: HttpTestingController;
@@ -220,5 +220,79 @@ describe('VehicleForm', () => {
       color: 'Azul',
       passengerCapacity: '4',
     });
+  });
+});
+
+describe('VehicleForm in edit mode (US04 CA8)', () => {
+  const vehicle: Vehicle = {
+    id: 'vehicle-1',
+    userId: 'user-demo-1',
+    licensePlate: 'ABC1D23',
+    color: 'Prata',
+    passengerCapacity: 4,
+  };
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [VehicleForm],
+      providers: [provideRouter([])],
+    }).compileComponents();
+  });
+
+  function setup() {
+    const fixture = TestBed.createComponent(VehicleForm);
+    fixture.componentRef.setInput('vehicle', vehicle);
+    fixture.detectChanges();
+    return { fixture, compiled: fixture.nativeElement as HTMLElement };
+  }
+
+  it('should show the current values, keep the plate disabled and label the save as "Salvar alterações" (CA3)', () => {
+    const { fixture, compiled } = setup();
+
+    const form = fixture.componentInstance.vehicleForm;
+    expect(form.getRawValue()).toEqual({
+      licensePlate: 'ABC1D23',
+      color: 'Prata',
+      passengerCapacity: '4',
+    });
+    expect((compiled.querySelector('#licensePlate') as HTMLInputElement).disabled).toBe(true);
+    expect(compiled.textContent).toContain('Editar veículo');
+    expect(compiled.textContent).toContain('Salvar alterações');
+    const submitButton = compiled.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(false);
+  });
+
+  it('should disable saving and tell what to fix when color is empty or capacity invalid (CA2)', () => {
+    const { fixture, compiled } = setup();
+    const form = fixture.componentInstance.vehicleForm;
+    const submitButton = compiled.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+    form.controls.color.setValue('');
+    form.controls.color.markAsTouched();
+    fixture.detectChanges();
+    expect(submitButton.disabled).toBe(true);
+    expect(compiled.textContent).toContain('Informe a cor do veículo.');
+
+    form.controls.color.setValue('Azul');
+    form.controls.passengerCapacity.setValue('2.5');
+    form.controls.passengerCapacity.markAsTouched();
+    fixture.detectChanges();
+    expect(submitButton.disabled).toBe(true);
+    expect(compiled.textContent).toContain(
+      'A capacidade deve ser um número inteiro entre 1 e 6 passageiros.',
+    );
+  });
+
+  it('should emit the edited color and capacity keeping the original plate (CA1)', () => {
+    const { fixture } = setup();
+    const emitted: CreateVehicleInput[] = [];
+    fixture.componentInstance.saveVehicle.subscribe((payload) => emitted.push(payload));
+
+    const form = fixture.componentInstance.vehicleForm;
+    form.controls.color.setValue(' Azul ');
+    form.controls.passengerCapacity.setValue('2');
+    fixture.componentInstance.onSubmit();
+
+    expect(emitted).toEqual([{ licensePlate: 'ABC1D23', color: 'Azul', passengerCapacity: 2 }]);
   });
 });

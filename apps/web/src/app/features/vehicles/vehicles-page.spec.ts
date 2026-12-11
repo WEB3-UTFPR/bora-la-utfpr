@@ -1,9 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { VehiclesPage } from './vehicles-page';
 import { Vehicle } from '../../core/vehicles/vehicle.model';
+import { VehicleService } from '../../core/vehicles/vehicle.service';
 import { signal } from '@angular/core';
 import { AuthService } from '../../core/auth/auth';
 import { User } from '../../core/auth/auth.model';
@@ -410,5 +411,178 @@ describe('VehiclesPage removal', () => {
       'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',
     );
     expect(button().disabled).toBe(false);
+  });
+});
+
+describe('VehiclesPage editing (US04 CA8)', () => {
+  let httpMock: HttpTestingController;
+  let database: FakeDatabase;
+  let router: Router;
+  const vehicleA: Vehicle = {
+    id: 'vehicle-1',
+    userId: 'user-demo-1',
+    licensePlate: 'ABC1234',
+    color: 'Prata',
+    passengerCapacity: 4,
+  };
+
+  beforeEach(async () => {
+    const supabase = createFakeSupabase();
+    database = supabase.database;
+    await TestBed.configureTestingModule({
+      imports: [VehiclesPage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SUPABASE_CLIENT, useValue: supabase.client },
+        SIGNED_IN_SESSION,
+      ],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+  });
+
+  afterEach(() => {
+    httpMock.verify();
+    database.verify();
+  });
+
+  /** Abre a página como em `/vehicles/:vehicleId/edit` (input binding de rota). */
+  async function openEdit(vehicleId: string) {
+    const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(VehiclesPage);
+    fixture.componentRef.setInput('vehicleId', vehicleId);
+    await answerVehicles(database, [vehicleA]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    return { fixture, compiled, navigateSpy };
+  }
+
+  function typeInto(input: HTMLInputElement, value: string): void {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  it('should navigate to the edit route when tapping "Editar" on a vehicle (CA1)', async () => {
+    const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(VehiclesPage);
+    await answerVehicles(database, [vehicleA]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const editButton = compiled.querySelector('.vehicle-edit-button button') as HTMLButtonElement;
+    expect(editButton.textContent).toContain('Editar');
+    editButton.click();
+
+    expect(navigateSpy).toHaveBeenCalledWith('/vehicles/vehicle-1/edit');
+  });
+
+  it('should open the form with the current values and the license plate disabled (CA3)', async () => {
+    const { compiled } = await openEdit('vehicle-1');
+
+    const plateInput = compiled.querySelector('#licensePlate') as HTMLInputElement;
+    const colorInput = compiled.querySelector('#color') as HTMLInputElement;
+    const capacityInput = compiled.querySelector('#passengerCapacity') as HTMLInputElement;
+    expect(plateInput.value).toBe('ABC1234');
+    expect(plateInput.disabled).toBe(true);
+    expect(colorInput.value).toBe('Prata');
+    expect(capacityInput.value).toBe('4');
+    expect(compiled.textContent).toContain('Salvar alterações');
+  });
+
+  it('should save with updateVehicle, return to /vehicles and show the updated list (CA1)', async () => {
+    const { fixture, compiled, navigateSpy } = await openEdit('vehicle-1');
+
+    typeInto(compiled.querySelector('#color') as HTMLInputElement, 'Azul');
+    typeInto(compiled.querySelector('#passengerCapacity') as HTMLInputElement, '2');
+    fixture.detectChanges();
+    (compiled.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const update = database.expectOne('vehicles', 'update');
+    expect(update.values).toEqual({ color: 'Azul', passenger_capacity: 2 });
+    expect(update.filters).toEqual([{ column: 'id', value: 'vehicle-1' }]);
+    update.respond({
+      id: 'vehicle-1',
+      user_id: 'user-demo-1',
+      license_plate: 'ABC1234',
+      color: 'Azul',
+      passenger_capacity: 2,
+    });
+    await settle();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(navigateSpy).toHaveBeenCalledWith('/vehicles');
+    const details = compiled.querySelector('.vehicle-details') as HTMLElement;
+    expect(details.textContent).toContain('Azul');
+    expect(details.textContent).toContain('2 passageiros');
+  });
+
+  it('should disable saving when the capacity becomes invalid (CA2)', async () => {
+    const { fixture, compiled } = await openEdit('vehicle-1');
+
+    const capacityInput = compiled.querySelector('#passengerCapacity') as HTMLInputElement;
+    typeInto(capacityInput, '0');
+    fixture.detectChanges();
+
+    const submitButton = compiled.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(true);
+    expect(compiled.textContent).toContain(
+      'A capacidade deve ser um número inteiro entre 1 e 6 passageiros.',
+    );
+  });
+
+  it('should show the connection failure message and keep the vehicle as it was (CA4)', async () => {
+    const { fixture, compiled, navigateSpy } = await openEdit('vehicle-1');
+
+    typeInto(compiled.querySelector('#color') as HTMLInputElement, 'Azul');
+    fixture.detectChanges();
+    (compiled.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    database.expectOne('vehicles', 'update').reject();
+    await settle();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(compiled.textContent).toContain(
+      'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.',
+    );
+    const details = compiled.querySelector('.vehicle-details') as HTMLElement;
+    expect(details.textContent).toContain('Prata');
+    expect(navigateSpy).not.toHaveBeenCalledWith('/vehicles');
+  });
+
+  it('should not save anything, return to /vehicles and keep the list as it was when cancelling the edit (abandono)', async () => {
+    const { fixture, compiled, navigateSpy } = await openEdit('vehicle-1');
+    const updateSpy = vi.spyOn(TestBed.inject(VehicleService), 'updateVehicle');
+
+    typeInto(compiled.querySelector('#color') as HTMLInputElement, 'Azul');
+    typeInto(compiled.querySelector('#passengerCapacity') as HTMLInputElement, '2');
+    fixture.detectChanges();
+
+    const cancelButton = Array.from(compiled.querySelectorAll('form button')).find((button) =>
+      button.textContent?.includes('Cancelar'),
+    ) as HTMLButtonElement;
+    cancelButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(updateSpy).not.toHaveBeenCalled();
+    database.expectNone('vehicles');
+    expect(navigateSpy).toHaveBeenCalledWith('/vehicles');
+    const details = compiled.querySelector('.vehicle-details') as HTMLElement;
+    expect(details.textContent).toContain('Prata');
+    expect(details.textContent).toContain('4 passageiros');
+  });
+
+  it('should return to /vehicles when the vehicle is not in the loaded list', async () => {
+    const { navigateSpy } = await openEdit('vehicle-unknown');
+
+    expect(navigateSpy).toHaveBeenCalledWith('/vehicles');
   });
 });

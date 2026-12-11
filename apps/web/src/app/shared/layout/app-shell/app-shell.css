@@ -1,4 +1,5 @@
-.offline-notice {
+.offline-notice,
+.server-notice {
   margin: 0;
   padding: var(--space-sm) var(--layout-margin);
   background: var(--color-text);
